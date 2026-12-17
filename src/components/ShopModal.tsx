@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, Lock, MapPin, Sparkles, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Check, Compass, Lock, MapPin, ShoppingBag, Users, X } from 'lucide-react';
 import { SHOP_CHARACTERS, SHOP_LOCATIONS } from '../game/rules';
 import type { BiomeType, CharacterId, PlayerProgress } from '../game/types';
 
@@ -61,7 +61,6 @@ export const AnimalPortrait: React.FC<{ id: CharacterId; className?: string }> =
         <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
           <circle cx="32" cy="37" r="19" fill="#162235" stroke="#0f172a" strokeWidth="2.5" />
           <path d="M19 41 C19 28 27 26 32 32 C37 26 45 28 45 41 C45 50 39 54 32 54 C25 54 19 50 19 41 Z" fill="#fafcff" />
-          {/* Crimson winter beanie + white brim + pom-pom */}
           <path d="M16 26 C18 11 46 11 48 26 Z" fill="#dc2626" stroke="#0f172a" strokeWidth="2.2" />
           <rect x="14" y="23" width="36" height="6" rx="3" fill="#f8fafc" stroke="#0f172a" strokeWidth="2" />
           <circle cx="32" cy="10" r="5" fill="#f8fafc" stroke="#0f172a" strokeWidth="2" />
@@ -152,6 +151,49 @@ export const AnimalPortrait: React.FC<{ id: CharacterId; className?: string }> =
   }
 };
 
+export const LocationEmblem: React.FC<{ id: BiomeType; accent: string }> = ({ id, accent }) => {
+  if (id === 'china') {
+    return (
+      <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
+        <path d="M9 17 Q24 10 39 17 L35 20 H13 Z" fill="#065f46" stroke="#0f172a" strokeWidth="2" strokeLinejoin="round" />
+        <rect x="15" y="20" width="18" height="8" fill="#dc2626" stroke="#0f172a" strokeWidth="1.8" />
+        <path d="M7 28 Q24 22 41 28 L37 31 H11 Z" fill="#065f46" stroke="#0f172a" strokeWidth="2" strokeLinejoin="round" />
+        <rect x="13" y="31" width="22" height="10" fill="#dc2626" stroke="#0f172a" strokeWidth="1.8" />
+        <rect x="20" y="34" width="8" height="7" fill="#fbbf24" />
+        <circle cx="24" cy="9" r="2.2" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.4" />
+      </svg>
+    );
+  }
+  if (id === 'america') {
+    return (
+      <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
+        <path d="M12 10 H36 L39 17 L34 37 L24 42 L14 37 L9 17 Z" fill="#f8fafc" stroke="#0f172a" strokeWidth="2.2" strokeLinejoin="round" />
+        <path d="M11 16 H37 L38 11 H10 Z" fill="#1d4ed8" />
+        <rect x="14" y="21" width="20" height="3.5" fill="#dc2626" />
+        <rect x="16" y="27" width="16" height="3.5" fill="#dc2626" />
+        <text x="24" y="36" textAnchor="middle" fontSize="8" fontWeight="900" fill="#0f172a">66</text>
+      </svg>
+    );
+  }
+  if (id === 'india') {
+    return (
+      <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
+        <line x1="24" y1="6" x2="24" y2="11" stroke="#fbbf24" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M16 23 C16 14 21 11 24 10 C27 11 32 14 32 23 Z" fill="#f8fafc" stroke="#0f172a" strokeWidth="2" />
+        <rect x="13" y="23" width="22" height="16" fill="#f8fafc" stroke="#0f172a" strokeWidth="2" />
+        <path d="M20 39 V31 C20 28.5 28 28.5 28 31 V39 Z" fill="#334155" />
+        <rect x="7" y="17" width="4" height="22" rx="1" fill="#f1f5f9" stroke="#0f172a" strokeWidth="1.8" />
+        <rect x="37" y="17" width="4" height="22" rx="1" fill="#f1f5f9" stroke="#0f172a" strokeWidth="1.8" />
+        <rect x="5" y="38" width="38" height="4" rx="1" fill="#d97706" stroke="#0f172a" strokeWidth="1.5" />
+      </svg>
+    );
+  }
+  return <MapPin className="h-7 w-7" style={{ color: accent }} aria-hidden="true" />;
+};
+
+const COUNTRY_FILTERS = ['All', 'Nepal', 'China', 'America', 'India'] as const;
+type CountryFilter = (typeof COUNTRY_FILTERS)[number];
+
 export const ShopModal: React.FC<ShopModalProps> = ({
   open,
   progress,
@@ -160,85 +202,189 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   onSelectLocation,
 }) => {
   const [tab, setTab] = useState<'characters' | 'locations'>('characters');
+  const [countryFilter, setCountryFilter] = useState<CountryFilter>('All');
+
+  const activeChar = useMemo(
+    () => SHOP_CHARACTERS.find((c) => c.id === progress.selectedCharacter) ?? SHOP_CHARACTERS[0],
+    [progress.selectedCharacter]
+  );
+  const activeLoc = useMemo(
+    () => SHOP_LOCATIONS.find((l) => l.id === progress.selectedLocation) ?? SHOP_LOCATIONS[0],
+    [progress.selectedLocation]
+  );
+  const filteredLocations = useMemo(
+    () => (countryFilter === 'All' ? SHOP_LOCATIONS : SHOP_LOCATIONS.filter((l) => l.country === countryFilter)),
+    [countryFilter]
+  );
 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 p-3 sm:p-5">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/75 p-3 sm:p-5">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="shop-heading"
-        className="flex w-full max-w-3xl max-h-[88dvh] flex-col overflow-hidden rounded-3xl bg-[#162231] border-2 border-amber-400/80 text-white shadow-2xl"
+        className="flex w-full max-w-4xl max-h-[90dvh] flex-col overflow-hidden rounded-[28px] bg-[#0f172a] border-[3px] border-amber-400 text-white shadow-[0_24px_64px_rgba(2,6,23,0.85)]"
       >
-        {/* Sticky Top Bar */}
-        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-6 sm:py-4">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="h-5 w-5 text-amber-400" aria-hidden="true" />
-            <h2 id="shop-heading" className="font-display text-xl sm:text-2xl font-extrabold tracking-tight">
-              Himalayan Shop
-            </h2>
-          </div>
+        {/* Expedition Market Header with Himalayan Skyline */}
+        <div
+          className="relative overflow-hidden border-b border-white/10 px-4 pt-4 pb-5 sm:px-6 sm:pt-5 sm:pb-6"
+          style={{
+            background: 'linear-gradient(135deg, #172554 0%, #1e293b 55%, #312e81 100%)',
+          }}
+        >
+          {/* Decorative Mountain Silhouette Trim */}
+          <svg
+            viewBox="0 0 800 54"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-7 w-full opacity-35"
+            aria-hidden="true"
+          >
+            <path
+              d="M0 54 L0 36 L85 16 L160 38 L255 8 L345 34 L435 12 L520 35 L615 6 L710 30 L800 18 L800 54 Z"
+              fill="#0f172a"
+            />
+          </svg>
 
-          <div className="flex items-center gap-3">
-            <div
-              className="flex items-center gap-1.5 rounded-xl bg-slate-900/90 px-3 py-1.5 border border-amber-400/40"
-              aria-label={`Coins balance: ${progress.coinsBank}`}
-            >
-              <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
-                <circle cx="12" cy="12" r="9.5" fill="#fbbf24" stroke="#0f172a" strokeWidth="2.4" />
-                <rect x="9.5" y="9.5" width="5" height="5" transform="rotate(45 12 12)" fill="#78350f" />
-              </svg>
-              <span data-testid="shop-coins" className="font-mono-num text-sm font-extrabold text-amber-300">
-                {progress.coinsBank}
-              </span>
+          <div className="relative flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-slate-950 border-2 border-slate-950 shadow-[0_3px_0_#0f172a]">
+                <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2 id="shop-heading" className="font-display text-xl sm:text-2xl font-extrabold tracking-tight leading-none text-white">
+                  World Tour Market
+                </h2>
+                <p className="mt-1 text-xs font-medium text-sky-200/90 truncate">
+                  Unlock animal racers &amp; scenic global tracks
+                </p>
+              </div>
             </div>
 
-            <button
-              type="button"
-              aria-label="Close Shop"
-              onClick={onClose}
-              className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 border border-white/15"
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div
+                className="flex items-center gap-2 rounded-xl bg-slate-950/85 px-3.5 py-2 border border-amber-400/50"
+                aria-label={`Coins balance: ${progress.coinsBank}`}
+              >
+                <svg viewBox="0 0 24 24" className="h-4.5 w-4.5 shrink-0" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.5" fill="#fbbf24" stroke="#0f172a" strokeWidth="2.4" />
+                  <rect x="9.5" y="9.5" width="5" height="5" transform="rotate(45 12 12)" fill="#78350f" />
+                </svg>
+                <span data-testid="shop-coins" className="font-mono-num text-sm sm:text-base font-extrabold text-amber-300">
+                  {progress.coinsBank}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Close Shop"
+                onClick={onClose}
+                className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 text-slate-200 border border-white/20 transition-transform"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Active Loadout Strip (Unboxed Hairline Summary) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 border-b border-white/10 px-4 py-2.5 sm:px-6 text-xs sm:text-sm">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-500/20 border border-sky-400/40">
+              <AnimalPortrait id={activeChar.id} className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block leading-none">
+                Active Racer
+              </span>
+              <span className="font-display font-bold text-white truncate block">{activeChar.name}</span>
+            </div>
+          </div>
+
+          <div className="hidden sm:block h-6 w-px bg-white/10" aria-hidden="true" />
+
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/15"
+              style={{ backgroundColor: `${activeLoc.accent}33` }}
             >
-              <X className="h-5 w-5" />
-            </button>
+              <LocationEmblem id={activeLoc.id} accent={activeLoc.accent} />
+            </div>
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block leading-none">
+                Start Route
+              </span>
+              <span className="font-display font-bold text-amber-200 truncate block">
+                {activeLoc.country} · {activeLoc.name}
+              </span>
+            </div>
           </div>
         </div>
 
         {/* Category Tabs */}
-        <div role="tablist" aria-label="Shop Categories" className="grid grid-cols-2 gap-2 px-4 pt-3 sm:px-6">
+        <div role="tablist" aria-label="Shop Categories" className="grid grid-cols-2 gap-2.5 px-4 pt-3.5 sm:px-6">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'characters'}
             onClick={() => setTab('characters')}
-            className={`touch-manipulation rounded-xl py-2.5 font-display text-sm sm:text-base font-bold transition-colors ${
+            className={`touch-manipulation flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 font-display text-sm sm:text-base font-extrabold transition-colors whitespace-nowrap ${
               tab === 'characters'
-                ? 'bg-amber-500 text-slate-950 border-2 border-slate-950 shadow-[0_3px_0_#0f172a]'
+                ? 'bg-amber-400 text-slate-950 border-2 border-slate-950 shadow-[0_3px_0_#0f172a]'
                 : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800 border border-white/10'
             }`}
           >
-            Cute Animals ({progress.unlockedCharacters.length}/{SHOP_CHARACTERS.length})
+            <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Racers <span className="font-mono-num">({progress.unlockedCharacters.length}/{SHOP_CHARACTERS.length})</span>
+            </span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'locations'}
             onClick={() => setTab('locations')}
-            className={`touch-manipulation rounded-xl py-2.5 font-display text-sm sm:text-base font-bold transition-colors ${
+            className={`touch-manipulation flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 font-display text-sm sm:text-base font-extrabold transition-colors whitespace-nowrap ${
               tab === 'locations'
-                ? 'bg-amber-500 text-slate-950 border-2 border-slate-950 shadow-[0_3px_0_#0f172a]'
+                ? 'bg-amber-400 text-slate-950 border-2 border-slate-950 shadow-[0_3px_0_#0f172a]'
                 : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800 border border-white/10'
             }`}
           >
-            Nepal Locations ({progress.unlockedLocations.length}/{SHOP_LOCATIONS.length})
+            <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              World Routes <span className="font-mono-num">({progress.unlockedLocations.length}/{SHOP_LOCATIONS.length})</span>
+            </span>
           </button>
         </div>
 
-        {/* Scrollable Grid */}
+        {/* Region Filter Sub-nav for World Routes */}
+        {tab === 'locations' && (
+          <div className="flex items-center gap-4 overflow-x-auto border-b border-white/10 px-4 pt-2.5 sm:px-6">
+            {COUNTRY_FILTERS.map((country) => {
+              const active = countryFilter === country;
+              return (
+                <button
+                  key={country}
+                  type="button"
+                  onClick={() => setCountryFilter(country)}
+                  className={`touch-manipulation shrink-0 pb-2 text-xs sm:text-sm font-bold border-b-2 transition-colors whitespace-nowrap ${
+                    active
+                      ? 'border-amber-400 text-amber-300'
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {country}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Scrollable Showcase Grid */}
         <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
           {tab === 'characters' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {SHOP_CHARACTERS.map((char) => {
                 const unlocked = progress.unlockedCharacters.includes(char.id);
                 const equipped = progress.selectedCharacter === char.id;
@@ -247,30 +393,39 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 return (
                   <div
                     key={char.id}
-                    className={`flex items-center justify-between gap-2.5 rounded-2xl p-3 border transition-colors ${
+                    className={`relative flex items-center justify-between gap-3 overflow-hidden rounded-2xl p-3.5 border-2 transition-colors ${
                       equipped
-                        ? 'bg-sky-950/60 border-sky-400'
-                        : 'bg-slate-900/75 border-white/10'
+                        ? 'bg-[#172554] border-sky-400 shadow-[0_4px_0_#0c4a6e]'
+                        : 'bg-[#162235] border-slate-800 hover:border-slate-700'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    {/* Top Hairline Accent */}
+                    <div
+                      className="pointer-events-none absolute inset-x-0 top-0 h-1"
+                      style={{ backgroundColor: char.accent }}
+                      aria-hidden="true"
+                    />
+
+                    <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className="flex h-12 w-12 sm:h-13 sm:w-13 shrink-0 items-center justify-center rounded-2xl border border-white/15"
-                        style={{ backgroundColor: `${char.accent}28` }}
+                        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-slate-950 shadow-inner"
+                        style={{
+                          background: `radial-gradient(circle at 30% 30%, ${char.accent}66, #0f172a 85%)`,
+                        }}
                       >
-                        <AnimalPortrait id={char.id} />
+                        <AnimalPortrait id={char.id} className="h-11 w-11" />
                       </div>
                       <div className="min-w-0">
-                        <div className="font-display text-[15px] sm:text-base font-extrabold text-white leading-tight">
+                        <div className="font-display text-base font-extrabold text-white leading-tight truncate">
                           {char.name}
                         </div>
-                        <div className="text-xs text-slate-300 leading-snug">{char.subtitle}</div>
+                        <div className="mt-0.5 text-xs text-slate-300 leading-snug">{char.subtitle}</div>
                       </div>
                     </div>
 
                     {equipped ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-sky-500/25 border border-sky-400/60 px-2.5 py-1.5 text-xs font-extrabold text-sky-200">
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-extrabold uppercase tracking-wider text-sky-300 whitespace-nowrap">
+                        <Check className="h-4 w-4 stroke-[3]" aria-hidden="true" />
                         Equipped
                       </span>
                     ) : unlocked ? (
@@ -278,7 +433,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         type="button"
                         aria-label={`Equip ${char.name}`}
                         onClick={() => onSelectCharacter(char.id)}
-                        className="touch-manipulation shrink-0 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 px-3 py-1.5 text-xs font-extrabold text-slate-950 border border-slate-950"
+                        className="touch-manipulation shrink-0 min-h-[40px] rounded-xl bg-emerald-400 hover:bg-emerald-300 active:scale-95 px-3.5 py-2 text-xs font-extrabold text-slate-950 border-2 border-slate-950 shadow-[0_3px_0_#0f172a] whitespace-nowrap transition-transform"
                       >
                         Equip
                       </button>
@@ -292,10 +447,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             : `${char.name} requires ${char.cost} coins`
                         }
                         onClick={() => onSelectCharacter(char.id)}
-                        className={`touch-manipulation shrink-0 inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold border ${
+                        className={`touch-manipulation shrink-0 min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold border-2 whitespace-nowrap transition-transform ${
                           affordable
-                            ? 'bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 border-slate-950'
-                            : 'bg-slate-800 text-slate-400 border-white/10 cursor-not-allowed'
+                            ? 'bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 border-slate-950 shadow-[0_3px_0_#0f172a]'
+                            : 'bg-slate-800/90 text-slate-400 border-slate-700 cursor-not-allowed'
                         }`}
                       >
                         {!affordable && <Lock className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -307,8 +462,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               })}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {SHOP_LOCATIONS.map((loc) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {filteredLocations.map((loc) => {
                 const unlocked = progress.unlockedLocations.includes(loc.id);
                 const equipped = progress.selectedLocation === loc.id;
                 const affordable = progress.coinsBank >= loc.cost;
@@ -316,30 +471,42 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 return (
                   <div
                     key={loc.id}
-                    className={`flex items-center justify-between gap-2.5 rounded-2xl p-3 border transition-colors ${
+                    className={`relative flex items-center justify-between gap-3 overflow-hidden rounded-2xl p-3.5 border-2 transition-colors ${
                       equipped
-                        ? 'bg-sky-950/60 border-sky-400'
-                        : 'bg-slate-900/75 border-white/10'
+                        ? 'bg-[#172554] border-sky-400 shadow-[0_4px_0_#0c4a6e]'
+                        : 'bg-[#162235] border-slate-800 hover:border-slate-700'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    {/* Regional Scenic Top Accent */}
+                    <div
+                      className="pointer-events-none absolute inset-x-0 top-0 h-1"
+                      style={{ backgroundColor: loc.accent }}
+                      aria-hidden="true"
+                    />
+
+                    <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/15"
-                        style={{ backgroundColor: `${loc.accent}33` }}
+                        className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl border-2 border-slate-950 shadow-inner"
+                        style={{
+                          background: `radial-gradient(circle at 30% 30%, ${loc.accent}55, #0f172a 85%)`,
+                        }}
                       >
-                        <MapPin className="h-6 w-6" style={{ color: loc.accent }} aria-hidden="true" />
+                        <LocationEmblem id={loc.id} accent={loc.accent} />
                       </div>
                       <div className="min-w-0">
-                        <div className="font-display text-[15px] sm:text-base font-extrabold text-white leading-tight">
+                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 leading-none mb-1">
+                          {loc.country}
+                        </div>
+                        <div className="font-display text-base font-extrabold text-white leading-tight truncate">
                           {loc.name}
                         </div>
-                        <div className="text-xs text-slate-300 leading-snug">{loc.subtitle}</div>
+                        <div className="mt-0.5 text-xs text-slate-300 leading-snug">{loc.subtitle}</div>
                       </div>
                     </div>
 
                     {equipped ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-sky-500/25 border border-sky-400/60 px-2.5 py-1.5 text-xs font-extrabold text-sky-200">
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-extrabold uppercase tracking-wider text-sky-300 whitespace-nowrap">
+                        <Check className="h-4 w-4 stroke-[3]" aria-hidden="true" />
                         Active
                       </span>
                     ) : unlocked ? (
@@ -347,7 +514,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         type="button"
                         aria-label={`Select ${loc.name}`}
                         onClick={() => onSelectLocation(loc.id)}
-                        className="touch-manipulation shrink-0 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 px-3 py-1.5 text-xs font-extrabold text-slate-950 border border-slate-950"
+                        className="touch-manipulation shrink-0 min-h-[40px] rounded-xl bg-emerald-400 hover:bg-emerald-300 active:scale-95 px-3.5 py-2 text-xs font-extrabold text-slate-950 border-2 border-slate-950 shadow-[0_3px_0_#0f172a] whitespace-nowrap transition-transform"
                       >
                         Travel
                       </button>
@@ -361,10 +528,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                             : `${loc.name} requires ${loc.cost} coins`
                         }
                         onClick={() => onSelectLocation(loc.id)}
-                        className={`touch-manipulation shrink-0 inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-extrabold border ${
+                        className={`touch-manipulation shrink-0 min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold border-2 whitespace-nowrap transition-transform ${
                           affordable
-                            ? 'bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 border-slate-950'
-                            : 'bg-slate-800 text-slate-400 border-white/10 cursor-not-allowed'
+                            ? 'bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 border-slate-950 shadow-[0_3px_0_#0f172a]'
+                            : 'bg-slate-800/90 text-slate-400 border-slate-700 cursor-not-allowed'
                         }`}
                       >
                         {!affordable && <Lock className="h-3.5 w-3.5" aria-hidden="true" />}

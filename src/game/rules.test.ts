@@ -8,15 +8,20 @@ import {
   evaluateJump,
   evaluateObstacleCollisions,
   getBiomeForSegmentIndex,
+  getDailyWeatherForDate,
   getDifficultyAtDistance,
+  getNextWeather,
+  isDoubleTapGesture,
   JUMP_VELOCITY,
   purchaseOrSelectCharacter,
   purchaseOrSelectLocation,
   resolveSupportHeight,
+  tryActivateTimedBoost,
+  TURBO_BOOST_DURATION_SEC,
 } from './rules';
 import type { CollectibleSpec, ObstacleSpec, RampSpec, RoofPlatformSpec, TrackSegmentSpec } from './types';
 
-test('biome progression starts on selected Nepal location and cycles through all 7 regions', () => {
+test('biome progression starts on selected location and cycles through Nepal, China, India, and America', () => {
   assert.equal(getBiomeForSegmentIndex(0), 'lake');
   assert.equal(getBiomeForSegmentIndex(1), 'lake');
   assert.equal(getBiomeForSegmentIndex(2), 'pokhara');
@@ -25,8 +30,13 @@ test('biome progression starts on selected Nepal location and cycles through all
   assert.equal(getBiomeForSegmentIndex(11), 'everest');
   assert.equal(getBiomeForSegmentIndex(14), 'chitwan');
   assert.equal(getBiomeForSegmentIndex(17), 'lumbini');
-  assert.equal(getBiomeForSegmentIndex(0, 'everest'), 'everest');
-  assert.equal(getBiomeForSegmentIndex(2, 'everest'), 'chitwan');
+  assert.equal(getBiomeForSegmentIndex(20), 'china');
+  assert.equal(getBiomeForSegmentIndex(23), 'india');
+  assert.equal(getBiomeForSegmentIndex(26), 'america');
+  assert.equal(getBiomeForSegmentIndex(0, 'china'), 'china');
+  assert.equal(getBiomeForSegmentIndex(2, 'china'), 'india');
+  assert.equal(getBiomeForSegmentIndex(0, 'america'), 'america');
+  assert.equal(getBiomeForSegmentIndex(2, 'america'), 'lake');
 });
 
 test('shop unlocks and equips new animals and locations cleanly', () => {
@@ -185,4 +195,123 @@ test('collectible pickup and score math work accurately', () => {
   assert.equal(checkCollectiblePickup(1.2, 0.5, -20.1, coin), true);
   assert.equal(checkCollectiblePickup(4.5, 0.5, -20.1, coin), false);
   assert.equal(computeScore(500, 12, 3), 500 * 2 + 12 * 25 + 3 * 40);
+});
+
+test('evaluateObstacleCollisions works accurately for car, bike, and goat obstacles', () => {
+  const mixed: ObstacleSpec[] = [
+    {
+      id: 10,
+      kind: 'car',
+      x: 0,
+      y: 0,
+      z: -60,
+      radius: 1.28,
+      height: 1.48,
+      vx: 4.5,
+      minX: -5,
+      maxX: 5,
+      hit: false,
+      nearMissed: false,
+      telegraphTriggered: false,
+    },
+    {
+      id: 11,
+      kind: 'bike',
+      x: 3.2,
+      y: 0,
+      z: -75,
+      radius: 0.8,
+      height: 1.55,
+      vx: -5.0,
+      minX: -5,
+      maxX: 5,
+      hit: false,
+      nearMissed: false,
+      telegraphTriggered: false,
+    },
+    {
+      id: 12,
+      kind: 'goat',
+      x: -2.4,
+      y: 0,
+      z: -90,
+      radius: 0.75,
+      height: 1.18,
+      vx: 2.5,
+      minX: -5,
+      maxX: 5,
+      hit: false,
+      nearMissed: false,
+      telegraphTriggered: false,
+    },
+  ];
+
+  // Hitting car vs jumping cleanly over it
+  assert.equal(evaluateObstacleCollisions(0.4, 0, -60, 0.65, mixed, 0).hitObstacle?.kind, 'car');
+  assert.equal(evaluateObstacleCollisions(0.4, 1.85, -60, 0.65, mixed, 0).hitObstacle, null);
+
+  // Narrow motorbike hitbox leaves adjacent lane clear
+  assert.equal(evaluateObstacleCollisions(1.2, 0, -75, 0.65, mixed, 0).hitObstacle, null);
+  assert.equal(evaluateObstacleCollisions(3.0, 0, -75, 0.65, mixed, 0).hitObstacle?.kind, 'bike');
+
+  // Mountain goat near-miss and hit
+  assert.equal(evaluateObstacleCollisions(-2.2, 0, -90, 0.65, mixed, 0).hitObstacle?.kind, 'goat');
+});
+
+test('daily weather changes deterministically across dates and cycles cleanly', () => {
+  const dayA = new Date(2026, 11, 17);
+  const dayASame = new Date(2026, 11, 17, 23, 59);
+  assert.equal(getDailyWeatherForDate(dayA), getDailyWeatherForDate(dayASame));
+
+  // Verify consecutive days cover sunny, windy, and rainy
+  const seen = new Set<string>();
+  for (let d = 1; d <= 14; d++) {
+    seen.add(getDailyWeatherForDate(new Date(2026, 11, d)));
+  }
+  assert.equal(seen.has('sunny'), true);
+  assert.equal(seen.has('windy'), true);
+  assert.equal(seen.has('rainy'), true);
+
+  assert.equal(getNextWeather('sunny'), 'windy');
+  assert.equal(getNextWeather('windy'), 'rainy');
+  assert.equal(getNextWeather('rainy'), 'sunny');
+});
+
+test('China, India, and America locations unlock cleanly in shop and resolve stone surfaces', () => {
+  let prog = addCoinsToBank(createDefaultProgress(), 250);
+  for (const countryLoc of ['china', 'india', 'america'] as const) {
+    const res = purchaseOrSelectLocation(prog, countryLoc);
+    assert.equal(res.ok, true);
+    assert.equal(res.progress.selectedLocation, countryLoc);
+    prog = res.progress;
+  }
+
+  const segs: TrackSegmentSpec[] = [
+    { id: 0, zStart: 10, zEnd: -38, length: 48, biome: 'china', hasChasm: false },
+    { id: 1, zStart: -38, zEnd: -86, length: 48, biome: 'america', hasChasm: false },
+    { id: 2, zStart: -86, zEnd: -134, length: 48, biome: 'india', hasChasm: false },
+  ];
+  assert.equal(resolveSupportHeight(0, 0, -10, segs, [], []).surface, 'stone');
+  assert.equal(resolveSupportHeight(0, 0, -50, segs, [], []).surface, 'stone');
+  assert.equal(resolveSupportHeight(0, 0, -100, segs, [], []).surface, 'stone');
+});
+
+test('double-tap gesture and timed turbo boost rules behave accurately', () => {
+  // Valid quick second tap near first tap
+  assert.equal(isDoubleTapGesture(1240, 1050, 10, -8), true);
+  // Too slow (> 320ms) or too far apart (> 64px)
+  assert.equal(isDoubleTapGesture(1500, 1050, 5, 5), false);
+  assert.equal(isDoubleTapGesture(1200, 1050, 90, 0), false);
+
+  // Timed boost activates when charged and inactive, then blocks re-trigger while active
+  const act = tryActivateTimedBoost(1, 0, 0);
+  assert.equal(act.activated, true);
+  assert.equal(act.boostCharge, 0);
+  assert.equal(act.boostTimer, TURBO_BOOST_DURATION_SEC);
+
+  const blocked = tryActivateTimedBoost(1, 2.0, 0);
+  assert.equal(blocked.activated, false);
+
+  const blockedByRocket = tryActivateTimedBoost(1, 0, 3.5);
+  assert.equal(blockedByRocket.activated, false);
 });

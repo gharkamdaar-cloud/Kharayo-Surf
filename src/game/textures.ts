@@ -14,6 +14,9 @@ export interface ProceduralTextureSet {
   stoneRoadMap: THREE.CanvasTexture;
   stoneBump: THREE.CanvasTexture;
   stoneNormal: THREE.CanvasTexture;
+  chinaCourtyardMap: THREE.CanvasTexture;
+  americaHighwayMap: THREE.CanvasTexture;
+  indiaPalaceMap: THREE.CanvasTexture;
   woodPlankMap: THREE.CanvasTexture;
   woodBump: THREE.CanvasTexture;
   woodNormal: THREE.CanvasTexture;
@@ -22,6 +25,8 @@ export interface ProceduralTextureSet {
   rockNormal: THREE.CanvasTexture;
   pineBranchMap: THREE.CanvasTexture;
   autumnLeafMap: THREE.CanvasTexture;
+  greenLeafMap: THREE.CanvasTexture;
+  palmFrondMap: THREE.CanvasTexture;
   boostChevronMap: THREE.CanvasTexture;
   dhakaScarfMap: THREE.CanvasTexture;
   dhakaNormal: THREE.CanvasTexture;
@@ -421,76 +426,156 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   const rockBump = finalizeTexture(rockC, false, maxAniso, 3, 3);
   const rockNormal = finalizeTexture(heightToNormalCanvas(rockHeights, S, 5.2), false, maxAniso, 3, 3);
 
-  // 9. Realistic Himalayan Deodar Pine Needle Branch Alpha-Cutout Texture
+  // 9. Realistic Lush Himalayan Deodar Pine Needle Branch Alpha-Cutout Texture
   const [pineC, pCtx] = makeCanvas(S, S);
   pCtx.clearRect(0, 0, S, S);
-  // Central woody branch stem
-  pCtx.strokeStyle = '#4a321e';
-  pCtx.lineWidth = 7;
   pCtx.lineCap = 'round';
+  // Central woody branch spine & strong lateral boughs
+  pCtx.strokeStyle = '#3d2817';
+  pCtx.lineWidth = 8;
   pCtx.beginPath();
-  pCtx.moveTo(128, 250);
-  pCtx.lineTo(128, 24);
+  pCtx.moveTo(128, 252);
+  pCtx.lineTo(128, 18);
   pCtx.stroke();
 
-  // Radiating sub-twigs & hundreds of crisp pine needles
-  for (let i = 0; i < 240; i++) {
-    const t = i / 240;
-    const stemY = 242 - t * 212;
+  // Dense multi-layered conifer needle clusters radiating from 14 sub-twigs
+  for (let i = 0; i < 480; i++) {
+    const t = i / 480;
+    const stemY = 244 - t * 222;
     const side = i % 2 === 0 ? -1 : 1;
-    const span = (1 - Math.pow(t, 1.35)) * 112 + 12;
-    const ang = side * (0.48 + (i % 5) * 0.14);
-    const nx = 128 + Math.sin(ang) * span * (0.28 + ((i * 37) % 100) / 135);
-    const ny = stemY - Math.cos(ang) * span * 0.42;
+    const env = Math.sin(Math.pow(t, 0.72) * Math.PI * 0.92) * 0.95 + 0.16;
+    const span = env * 116;
+    const ang = side * (0.42 + (i % 7) * 0.11);
+    const nx = 128 + Math.sin(ang) * span * (0.2 + ((i * 41) % 100) / 115);
+    const ny = stemY - Math.cos(ang) * span * 0.44;
 
     const shade = hash2(i, 7, 256, 1301);
-    const r = Math.round(18 + shade * 24 + t * 14);
-    const g = Math.round(58 + shade * 46 + t * 24);
-    const b = Math.round(22 + shade * 18);
+    const r = Math.round(14 + shade * 28 + t * 18);
+    const g = Math.round(56 + shade * 68 + t * 32);
+    const b = Math.round(18 + shade * 22);
     pCtx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
-    pCtx.lineWidth = 2.6 - t * 0.7;
+    pCtx.lineWidth = 3.2 - t * 0.7;
     pCtx.beginPath();
-    pCtx.moveTo(128 + side * 3, stemY);
+    pCtx.moveTo(128 + side * 2, stemY);
     pCtx.lineTo(nx, ny);
     pCtx.stroke();
 
-    // Fine needle clusters along each twig tip
-    for (let k = -2; k <= 2; k++) {
-      const na = ang + k * 0.24;
+    // Rich fan of fine needles along every twig
+    for (let k = -3; k <= 3; k++) {
+      const na = ang + k * 0.22;
+      const tipTone = k === 0 ? 1.15 : 0.92;
+      pCtx.strokeStyle = `rgb(${Math.min(255, Math.round(r * tipTone))}, ${Math.min(255, Math.round(g * tipTone + 10))}, ${Math.min(255, Math.round(b * tipTone))})`;
+      pCtx.lineWidth = 2.1;
       pCtx.beginPath();
-      pCtx.moveTo(nx * 0.7 + 128 * 0.3, ny * 0.7 + stemY * 0.3);
-      pCtx.lineTo(nx + Math.sin(na) * 20, ny - Math.cos(na) * 18);
+      pCtx.moveTo(nx * 0.65 + 128 * 0.35, ny * 0.65 + stemY * 0.35);
+      pCtx.lineTo(nx + Math.sin(na) * 24, ny - Math.cos(na) * 20);
       pCtx.stroke();
     }
   }
   const pineBranchMap = finalizeTexture(pineC, true, maxAniso, 1, 1, true);
 
+  // Helper to paint a rich, dense multi-tone broadleaf cluster with branching twigs
+  const makeLeafClusterTexture = (
+    paletteFn: (tone: number, depth: number) => [number, number, number],
+    seedOffset: number
+  ): THREE.CanvasTexture => {
+    const [lc, ctx] = makeCanvas(S, S);
+    ctx.clearRect(0, 0, S, S);
+    ctx.strokeStyle = '#472f1d';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(128, 250);
+    ctx.lineTo(128, 72);
+    ctx.stroke();
+    [
+      [128, 170, 74, 118],
+      [128, 158, 182, 108],
+      [128, 122, 92, 66],
+      [128, 118, 166, 62],
+    ].forEach(([x0, y0, x1, y1]) => {
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    });
+
+    // Paint back-shadow leaves first, then midtone & sunlit leaves densely packed
+    for (let i = 0; i < 420; i++) {
+      const h1 = hash2(i, 3, 256, 1409 + seedOffset);
+      const h2 = hash2(i, 11, 256, 1451 + seedOffset);
+      const ang = h1 * Math.PI * 2;
+      const dist = Math.pow(h2, 0.72) * 102;
+      const lx = 128 + Math.cos(ang) * dist;
+      const ly = 124 + Math.sin(ang) * dist * 0.9;
+      const tone = hash2(i, 19, 256, 1499 + seedOffset);
+      const depth = i / 420;
+      const [r, g, b] = paletteFn(tone, depth);
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, 13 + tone * 9, 8.5 + tone * 6, ang + tone * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp tiny leaf rib highlight on sunlit outer leaves
+      if (depth > 0.58 && i % 3 === 0) {
+        ctx.strokeStyle = 'rgba(255, 255, 235, 0.24)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(lx - Math.cos(ang) * 7, ly - Math.sin(ang) * 7);
+        ctx.lineTo(lx + Math.cos(ang) * 8, ly + Math.sin(ang) * 8);
+        ctx.stroke();
+      }
+    }
+    return finalizeTexture(lc, true, maxAniso, 1, 1, true);
+  };
+
   // 10. Realistic Autumn Maple / Rhododendron Foliage Cluster Cutout Texture
-  const [leafC, lCtx] = makeCanvas(S, S);
-  lCtx.clearRect(0, 0, S, S);
-  lCtx.strokeStyle = '#4e3422';
-  lCtx.lineWidth = 5;
-  lCtx.beginPath();
-  lCtx.moveTo(128, 248);
-  lCtx.lineTo(128, 56);
-  lCtx.stroke();
-  for (let i = 0; i < 150; i++) {
-    const h1 = hash2(i, 3, 256, 1409);
-    const h2 = hash2(i, 11, 256, 1451);
-    const ang = h1 * Math.PI * 2;
-    const dist = Math.pow(h2, 0.65) * 102;
-    const lx = 128 + Math.cos(ang) * dist;
-    const ly = 130 + Math.sin(ang) * dist * 0.92;
-    const tone = hash2(i, 19, 256, 1499);
-    const r = Math.round(178 + tone * 68);
-    const g = Math.round(56 + tone * 88);
-    const b = Math.round(14 + tone * 22);
-    lCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-    lCtx.beginPath();
-    lCtx.ellipse(lx, ly, 12 + tone * 8, 8 + tone * 5, ang, 0, Math.PI * 2);
-    lCtx.fill();
+  const autumnLeafMap = makeLeafClusterTexture((tone, depth) => {
+    const light = 0.55 + depth * 0.55;
+    const r = THREE.MathUtils.clamp(Math.round((152 + tone * 96) * light), 0, 255);
+    const g = THREE.MathUtils.clamp(Math.round((36 + tone * 112) * light), 0, 255);
+    const b = THREE.MathUtils.clamp(Math.round((10 + tone * 26) * light), 0, 255);
+    return [r, g, b];
+  }, 0);
+
+  // 10b. Lush Himalayan Emerald Broadleaf Canopy Texture
+  const greenLeafMap = makeLeafClusterTexture((tone, depth) => {
+    const light = 0.56 + depth * 0.54;
+    const r = THREE.MathUtils.clamp(Math.round((24 + tone * 48) * light), 0, 255);
+    const g = THREE.MathUtils.clamp(Math.round((92 + tone * 78) * light), 0, 255);
+    const b = THREE.MathUtils.clamp(Math.round((24 + tone * 34) * light), 0, 255);
+    return [r, g, b];
+  }, 701);
+
+  // 10c. Serrated Tropical Chitwan Palm Frond Alpha-Cutout Texture
+  const [palmC, pmCtx] = makeCanvas(S, S);
+  pmCtx.clearRect(0, 0, S, S);
+  pmCtx.strokeStyle = '#5c7c28';
+  pmCtx.lineWidth = 6;
+  pmCtx.lineCap = 'round';
+  pmCtx.beginPath();
+  pmCtx.moveTo(128, 252);
+  pmCtx.lineTo(128, 12);
+  pmCtx.stroke();
+  for (let i = 0; i < 42; i++) {
+    const t = i / 41;
+    const y = 240 - t * 222;
+    const span = Math.sin(Math.pow(t, 0.7) * Math.PI) * 112 + 10;
+    [-1, 1].forEach((side) => {
+      const tipX = 128 + side * span;
+      const tipY = y - 22 - (1 - t) * 14;
+      const tone = hash2(i, side + 2, 64, 1553);
+      pmCtx.fillStyle = `rgb(${Math.round(22 + tone * 36 + t * 24)}, ${Math.round(118 + tone * 52 + t * 28)}, ${Math.round(26 + tone * 18)})`;
+      pmCtx.beginPath();
+      pmCtx.moveTo(128, y + 3);
+      pmCtx.quadraticCurveTo(128 + side * span * 0.55, y - 10, tipX, tipY);
+      pmCtx.quadraticCurveTo(128 + side * span * 0.48, y + 4, 128, y - 3);
+      pmCtx.closePath();
+      pmCtx.fill();
+    });
   }
-  const autumnLeafMap = finalizeTexture(leafC, true, maxAniso, 1, 1, true);
+  const palmFrondMap = finalizeTexture(palmC, true, maxAniso, 1, 1, true);
 
   // 11. Glowing Amber-Gold Boost Chevron Pad
   const [boostC, bCtx] = makeCanvas(S, S);
@@ -834,6 +919,100 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   snCtx.putImageData(snImg, 0, 0);
   const chitwanSandMap = finalizeTexture(sandC, true, maxAniso, 3, 6);
 
+  // 22. China Imperial Red Palace Slate Courtyard Road (red/gold border + chiseled slate tiles)
+  const [chinaC, chCtx] = makeCanvas(S, S);
+  chCtx.fillStyle = '#2d3138';
+  chCtx.fillRect(0, 0, S, S);
+  for (let row = 0; row < 8; row++) {
+    const y = row * 32;
+    const off = (row % 2) * 32;
+    for (let col = -1; col < 5; col++) {
+      const x = col * 64 + off;
+      const t = hash2(col + 12, row + 12, 32, 2311);
+      const shade = Math.round(52 + t * 24);
+      chCtx.fillStyle = `rgb(${shade + 4}, ${shade + 2}, ${shade + 8})`;
+      chCtx.fillRect(x + 2, y + 2, 60, 28);
+      chCtx.strokeStyle = 'rgba(245, 158, 11, 0.14)';
+      chCtx.lineWidth = 1;
+      chCtx.strokeRect(x + 4, y + 4, 56, 24);
+    }
+  }
+  // Crimson & gold imperial corridor borders + central lotus seam
+  chCtx.fillStyle = '#991b1b';
+  chCtx.fillRect(0, 0, 22, S);
+  chCtx.fillRect(S - 22, 0, 22, S);
+  chCtx.fillStyle = '#f59e0b';
+  chCtx.fillRect(20, 0, 4, S);
+  chCtx.fillRect(S - 24, 0, 4, S);
+  chCtx.fillStyle = 'rgba(245, 158, 11, 0.35)';
+  for (let y = 16; y < S; y += 64) {
+    chCtx.fillRect(125, y, 6, 32);
+  }
+  const chinaCourtyardMap = finalizeTexture(chinaC, true, maxAniso, 1, 3);
+
+  // 23. America Route 66 Dark Asphalt Highway (white shoulder lines + twin dashed golden center stripes)
+  const [usC, usCtx] = makeCanvas(S, S);
+  const usImg = usCtx.createImageData(S, S);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const n = fbmTile(x / S, y / S, 10, 3, 2417);
+      const grit = hash2(x, y, S, 2441);
+      const v = Math.round(34 + n * 18 + grit * 14);
+      const idx = (y * S + x) * 4;
+      usImg.data[idx] = v;
+      usImg.data[idx + 1] = v + 2;
+      usImg.data[idx + 2] = v + 6;
+      usImg.data[idx + 3] = 255;
+    }
+  }
+  usCtx.putImageData(usImg, 0, 0);
+  // Crisp white shoulder lines
+  usCtx.fillStyle = '#f1f5f9';
+  usCtx.fillRect(14, 0, 6, S);
+  usCtx.fillRect(S - 20, 0, 6, S);
+  // Classic American twin yellow dashed highway divider stripes
+  usCtx.fillStyle = '#facc15';
+  for (let y = 8; y < S; y += 64) {
+    usCtx.fillRect(121, y, 5, 38);
+    usCtx.fillRect(130, y, 5, 38);
+  }
+  const americaHighwayMap = finalizeTexture(usC, true, maxAniso, 1, 3);
+
+  // 24. India Jaipur Rose-Sandstone & Cream Marble Inlay Courtyard
+  const [inC, inCtx] = makeCanvas(S, S);
+  inCtx.fillStyle = '#9a4636';
+  inCtx.fillRect(0, 0, S, S);
+  for (let row = 0; row < 8; row++) {
+    const y = row * 32;
+    const off = (row % 2) * 24;
+    for (let col = -1; col < 7; col++) {
+      const x = col * 48 + off;
+      const t = hash2(col + 5, row + 5, 32, 2503);
+      const r = Math.round(176 + t * 34);
+      const g = Math.round(92 + t * 24);
+      const b = Math.round(76 + t * 20);
+      inCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      inCtx.fillRect(x + 2, y + 2, 44, 28);
+    }
+  }
+  // Ornate Mughal cream-marble center runner + marigold saffron trim
+  inCtx.fillStyle = '#f5efe6';
+  inCtx.fillRect(108, 0, 40, S);
+  inCtx.fillStyle = '#f97316';
+  inCtx.fillRect(16, 0, 6, S);
+  inCtx.fillRect(S - 22, 0, 6, S);
+  inCtx.fillStyle = '#b91c1c';
+  for (let y = 16; y < S; y += 48) {
+    inCtx.beginPath();
+    inCtx.moveTo(128, y - 10);
+    inCtx.lineTo(138, y);
+    inCtx.lineTo(128, y + 10);
+    inCtx.lineTo(118, y);
+    inCtx.closePath();
+    inCtx.fill();
+  }
+  const indiaPalaceMap = finalizeTexture(inC, true, maxAniso, 1, 3);
+
   return {
     waterMap,
     waterBump,
@@ -848,6 +1027,9 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     stoneRoadMap,
     stoneBump,
     stoneNormal,
+    chinaCourtyardMap,
+    americaHighwayMap,
+    indiaPalaceMap,
     woodPlankMap,
     woodBump,
     woodNormal,
@@ -856,6 +1038,8 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     rockNormal,
     pineBranchMap,
     autumnLeafMap,
+    greenLeafMap,
+    palmFrondMap,
     boostChevronMap,
     dhakaScarfMap,
     dhakaNormal,
@@ -887,6 +1071,9 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
       stoneRoadMap.dispose();
       stoneBump.dispose();
       stoneNormal.dispose();
+      chinaCourtyardMap.dispose();
+      americaHighwayMap.dispose();
+      indiaPalaceMap.dispose();
       woodPlankMap.dispose();
       woodBump.dispose();
       woodNormal.dispose();
@@ -895,6 +1082,8 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
       rockNormal.dispose();
       pineBranchMap.dispose();
       autumnLeafMap.dispose();
+      greenLeafMap.dispose();
+      palmFrondMap.dispose();
       boostChevronMap.dispose();
       dhakaScarfMap.dispose();
       dhakaNormal.dispose();

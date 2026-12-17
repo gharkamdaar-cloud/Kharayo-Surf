@@ -1,7 +1,8 @@
 import React from 'react';
-import { Play, ShoppingBag, Volume2, VolumeX } from 'lucide-react';
-import { SHOP_CHARACTERS, SHOP_LOCATIONS } from '../game/rules';
-import type { BiomeType, CharacterId } from '../game/types';
+import { CloudRain, Play, ShoppingBag, Sun, Volume2, VolumeX, Wind } from 'lucide-react';
+import { SHOP_CHARACTERS, SHOP_LOCATIONS, WEATHER_LABELS } from '../game/rules';
+import type { BiomeType, CharacterId, WeatherType } from '../game/types';
+import { PWAInstallButton } from './PWAInstallButton';
 import { AnimalPortrait } from './ShopModal';
 
 interface TitleScreenProps {
@@ -10,10 +11,13 @@ interface TitleScreenProps {
   coinsBank: number;
   selectedCharacter: CharacterId;
   selectedLocation: BiomeType;
+  weather: WeatherType;
+  autoWeather: boolean;
   muted: boolean;
   onStart: () => void;
   onOpenShop: () => void;
   onToggleMute: () => void;
+  onCycleWeather: () => void;
 }
 
 const PETALS = [
@@ -25,13 +29,18 @@ const PETALS = [
   { left: '91%', delay: '3.1s', duration: '7.2s', color: '#fda4af', size: 13 },
 ];
 
-const CharacterStickerArt: React.FC<{ id: CharacterId }> = ({ id }) => (
-  <div className="relative flex items-center justify-center w-14 h-14 sm:w-[68px] sm:h-[68px] rounded-full bg-sky-500 border-[3px] border-slate-950 shadow-[0_6px_14px_rgba(15,23,42,0.5)]">
-    <div className="absolute inset-1 rounded-full border-2 border-dashed border-amber-300 pointer-events-none" />
-    <AnimalPortrait id={id} className="relative w-10 h-10 sm:w-12 sm:h-12 drop-shadow" />
-    <svg viewBox="0 0 24 24" className="absolute -top-1.5 -right-1.5 w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true">
-      <path d="M12 2 L14.5 9.5 L22 12 L14.5 14.5 L12 22 L9.5 14.5 L2 12 L9.5 9.5 Z" fill="#fde047" stroke="#0f172a" strokeWidth="2" />
-    </svg>
+const CharacterStickerArt: React.FC<{ id: CharacterId; name: string }> = ({ id, name }) => (
+  <div className="flex flex-col items-center">
+    <div className="relative flex items-center justify-center w-14 h-14 sm:w-[68px] sm:h-[68px] rounded-full bg-gradient-to-b from-sky-400 to-indigo-700 border-[3px] border-slate-950 shadow-[0_5px_0_#0f172a]">
+      <div className="absolute inset-1 rounded-full border-2 border-dashed border-amber-300 pointer-events-none" />
+      <AnimalPortrait id={id} className="relative w-10 h-10 sm:w-12 sm:h-12 drop-shadow" />
+      <svg viewBox="0 0 24 24" className="absolute -top-1.5 -right-1.5 w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true">
+        <path d="M12 2 L14.5 9.5 L22 12 L14.5 14.5 L12 22 L9.5 14.5 L2 12 L9.5 9.5 Z" fill="#fde047" stroke="#0f172a" strokeWidth="2" />
+      </svg>
+    </div>
+    <span className="mt-1 font-display text-[11px] sm:text-xs font-extrabold tracking-wide text-white hud-stroke-sm">
+      {name}
+    </span>
   </div>
 );
 
@@ -41,17 +50,32 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   coinsBank,
   selectedCharacter,
   selectedLocation,
+  weather,
+  autoWeather,
   muted,
   onStart,
   onOpenShop,
   onToggleMute,
+  onCycleWeather,
 }) => {
   const charLabel = SHOP_CHARACTERS.find((c) => c.id === selectedCharacter)?.name ?? 'Luna Bunny';
-  const locLabel = SHOP_LOCATIONS.find((l) => l.id === selectedLocation)?.name ?? 'Phewa Lake';
+  const locMeta = SHOP_LOCATIONS.find((l) => l.id === selectedLocation);
+  const locLabel = locMeta?.name ?? 'Phewa Lake';
+  const countryUpper = (locMeta?.country ?? 'Nepal').toUpperCase();
+  const weatherMeta = WEATHER_LABELS[weather];
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pointer-events-none px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(0.9rem,env(safe-area-inset-bottom))] sm:px-8 sm:pt-6 sm:pb-6">
-      {/* Animated Drifting Himalayan Blossoms & Golden Sparkles across Title Sky */}
+    <div className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pointer-events-none">
+      {/* Subtle Bottom Horizon Gradient Scrim for Crisp Text Contrast Over Any Biome */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[44%]"
+        style={{
+          background: 'linear-gradient(to top, rgba(2,6,23,0.72) 0%, rgba(2,6,23,0.28) 58%, rgba(2,6,23,0) 100%)',
+        }}
+      />
+
+      {/* Animated Drifting Himalayan Blossoms */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         {PETALS.map((p, idx) => (
           <svg
@@ -77,24 +101,52 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         ))}
       </div>
 
-      {/* Top Perimeter: Coin Bank, Centered Prayer Flags + Mascot Crest Medallion & Mute Toggle */}
-      <div className="relative flex items-start justify-between gap-2">
-        <div
-          className="flex items-center gap-2 font-mono-num text-base sm:text-lg font-extrabold text-amber-300 hud-stroke-sm"
-          aria-label={`Saved coins: ${coinsBank}`}
-        >
-          <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 drop-shadow" aria-hidden="true">
-            <circle cx="12" cy="12" r="9.5" fill="#fbbf24" stroke="#0f172a" strokeWidth="2.4" />
-            <rect x="9.5" y="9.5" width="5" height="5" transform="rotate(45 12 12)" fill="#78350f" />
-          </svg>
-          <span data-testid="title-coins">{coinsBank}</span>
+      {/* Top Navigation Bar */}
+      <div className="relative flex items-start justify-between gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-8 sm:pt-6">
+        {/* Top Left Expedition HUD Deck: Coins + Auto Weather + PWA Install */}
+        <div className="flex flex-col items-start gap-2">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-slate-950/80 border-2 border-slate-900 px-3 py-1.5 shadow-[0_4px_0_#0f172a]">
+            <div
+              className="flex items-center gap-1.5 pr-2.5 border-r border-white/15 font-mono-num text-sm sm:text-base font-extrabold text-amber-300"
+              aria-label={`Saved coins: ${coinsBank}`}
+            >
+              <svg viewBox="0 0 24 24" className="h-4.5 w-4.5 shrink-0" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" fill="#fbbf24" stroke="#0f172a" strokeWidth="2.4" />
+                <rect x="9.5" y="9.5" width="5" height="5" transform="rotate(45 12 12)" fill="#78350f" />
+              </svg>
+              <span data-testid="title-coins">{coinsBank}</span>
+            </div>
+
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="weather-toggle"
+              aria-label={`Weather: ${weatherMeta.title}. Tap to change weather`}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onCycleWeather();
+              }}
+              className="pointer-events-auto touch-manipulation inline-flex items-center gap-1.5 text-xs font-bold text-white hover:text-amber-200 active:scale-95 transition-transform whitespace-nowrap"
+            >
+              {weather === 'sunny' ? (
+                <Sun className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+              ) : weather === 'windy' ? (
+                <Wind className="h-3.5 w-3.5 text-sky-300 shrink-0" aria-hidden="true" />
+              ) : (
+                <CloudRain className="h-3.5 w-3.5 text-blue-300 shrink-0" aria-hidden="true" />
+              )}
+              <span>{autoWeather ? `Auto: ${weatherMeta.title}` : weatherMeta.title}</span>
+            </button>
+          </div>
+
+          <PWAInstallButton />
         </div>
 
-        {/* Centered Top Stack: Nepali Prayer-Flag Garland + Animated Mascot Medallion */}
+        {/* Centered Top Stack: Nepali Prayer-Flag Garland + Animated Hero Medallion */}
         <div className="flex flex-col items-center">
           <svg
             viewBox="0 0 320 34"
-            className="w-[180px] sm:w-[290px] h-auto -mt-1 drop-shadow-[0_3px_5px_rgba(15,23,42,0.35)]"
+            className="w-[175px] sm:w-[290px] h-auto -mt-1 drop-shadow-[0_3px_5px_rgba(15,23,42,0.35)]"
             aria-hidden="true"
           >
             <path d="M4 4 Q160 20 316 4" fill="none" stroke="#1e293b" strokeWidth="2.2" />
@@ -136,11 +188,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             className="pointer-events-auto touch-manipulation cursor-pointer mt-1 sm:mt-1.5 bg-transparent p-0 border-0 active:scale-95 transition-transform"
           >
             <div className="anim-ks-sticker">
-              <CharacterStickerArt id={selectedCharacter} />
+              <CharacterStickerArt id={selectedCharacter} name={charLabel} />
             </div>
           </button>
         </div>
 
+        {/* Top Right Mute Button */}
         <button
           type="button"
           tabIndex={-1}
@@ -149,20 +202,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             e.currentTarget.blur();
             onToggleMute();
           }}
-          className="pointer-events-auto touch-manipulation flex h-11 w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/90 active:scale-95 transition-transform"
+          className="pointer-events-auto touch-manipulation flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-950/80 text-white border-2 border-white/20 shadow-[0_4px_0_#0f172a] hover:bg-slate-900 active:scale-95 transition-transform"
         >
           {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
         </button>
       </div>
 
-      {/* Bottom-Anchored Centered Animated Title Lockup + Animated CTA Buttons */}
-      <div className="relative mt-auto flex flex-col items-center text-center">
+      {/* Bottom Launch Console */}
+      <div className="relative mt-auto flex flex-col items-center text-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-6">
         <div className="relative flex items-center justify-center">
           <svg
             viewBox="0 0 520 228"
-            className="w-[275px] sm:w-[375px] md:w-[405px] h-auto drop-shadow-[0_8px_18px_rgba(15,23,42,0.55)]"
+            className="w-[270px] sm:w-[375px] md:w-[405px] h-auto drop-shadow-[0_10px_20px_rgba(15,23,42,0.65)]"
             role="img"
-            aria-label="Kharayo Surf — World Tour Nepal"
+            aria-label={`Kharayo Surf — World Tour ${countryUpper}`}
           >
             <defs>
               <linearGradient id="ksGoldTop" x1="0" y1="0" x2="0" y2="1">
@@ -188,7 +241,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </linearGradient>
             </defs>
 
-            {/* Animated Twinkling Sparkle Stars & Splatter */}
             <g aria-hidden="true">
               <circle cx="86" cy="54" r="5" fill="#fde047" stroke="#0f172a" strokeWidth="2.5" className="anim-ks-twinkle" />
               <circle cx="432" cy="48" r="4.5" fill="#fb923c" stroke="#0f172a" strokeWidth="2.5" className="anim-ks-twinkle" style={{ animationDelay: '0.5s' }} />
@@ -212,7 +264,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               />
             </g>
 
-            {/* Animated Top Line: KHARAYO */}
             <g transform="translate(260, 62)">
               <g className="anim-ks-top">
                 <text
@@ -265,7 +316,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </g>
             </g>
 
-            {/* Animated Big Sweeping Second Line: SURF */}
             <g transform="translate(260, 134)">
               <g className="anim-ks-surf">
                 <text
@@ -318,7 +368,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </g>
             </g>
 
-            {/* WORLD TOUR Ribbon Line */}
             <text
               x="260"
               y="162"
@@ -336,7 +385,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               WORLD TOUR
             </text>
 
-            {/* Animated Crimson Framed Plaque: NEPAL */}
             <g transform="translate(135, 169)">
               <g className="anim-ks-plaque">
                 <rect x="0" y="4" width="250" height="49" rx="11" fill="#0f172a" />
@@ -367,36 +415,41 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   y="34"
                   textAnchor="middle"
                   className="font-display"
-                  fontSize="28"
+                  fontSize={countryUpper.length > 6 ? '24' : '28'}
                   fontWeight="800"
-                  letterSpacing="5.5"
+                  letterSpacing={countryUpper.length > 6 ? '4' : '5.5'}
                   fill="#ffffff"
                   stroke="#450a0a"
                   strokeWidth="2.5"
                   paintOrder="stroke fill"
                 >
-                  NEPAL
+                  {countryUpper}
                 </text>
               </g>
             </g>
           </svg>
         </div>
 
-        {/* Active Hero & Region + Optional Best Run */}
-        <p
-          className="mt-1 text-xs sm:text-sm font-bold text-amber-100 hud-stroke-sm"
+        {/* Expedition Route & Best Record Strip */}
+        <div
+          className="mt-1 inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 rounded-xl bg-slate-950/75 border border-white/15 px-3.5 py-1.5 text-xs sm:text-sm font-bold text-amber-100"
           data-testid="active-loadout"
         >
-          {charLabel} · {locLabel}
+          <span>{charLabel}</span>
+          <span className="text-white/40" aria-hidden="true">·</span>
+          <span className="text-sky-200">{locLabel}</span>
           {bestDistance > 0 && (
-            <span className="font-mono-num text-white/95">
-              {' '}· Best {bestDistance}m ({bestScore.toLocaleString()} pts)
-            </span>
+            <>
+              <span className="text-white/40" aria-hidden="true">·</span>
+              <span className="font-mono-num text-amber-300">
+                Best {bestDistance}m ({bestScore.toLocaleString()} pts)
+              </span>
+            </>
           )}
-        </p>
+        </div>
 
         {/* Animated Primary PLAY & Shop Buttons */}
-        <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-center gap-3.5">
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-3.5">
           <button
             type="button"
             data-start="true"
@@ -406,12 +459,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             }}
             className="pointer-events-auto touch-manipulation cursor-pointer bg-transparent p-0 border-0 active:scale-95 transition-transform"
           >
-            <span className="anim-ks-play relative overflow-hidden inline-flex items-center gap-2 rounded-2xl bg-amber-400 hover:bg-amber-300 px-8 py-3 sm:px-10 sm:py-3.5 font-display text-xl sm:text-2xl font-extrabold tracking-wide text-slate-950 border-[3px] border-slate-950">
+            <span className="anim-ks-play relative overflow-hidden inline-flex items-center gap-2 rounded-2xl bg-amber-400 hover:bg-amber-300 px-8 py-3 sm:px-10 sm:py-3.5 font-display text-xl sm:text-2xl font-extrabold tracking-wide text-slate-950 border-[3px] border-slate-950 whitespace-nowrap">
               <span
                 aria-hidden="true"
                 className="anim-ks-shine pointer-events-none absolute inset-y-0 left-0 w-10 bg-white/45"
               />
-              <Play className="anim-ks-nudge h-6 w-6 fill-slate-950 stroke-slate-950" aria-hidden="true" />
+              <Play className="anim-ks-nudge h-6 w-6 fill-slate-950 stroke-slate-950 shrink-0" aria-hidden="true" />
               <span className="relative">PLAY</span>
             </span>
           </button>
@@ -426,25 +479,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             }}
             className="pointer-events-auto touch-manipulation cursor-pointer bg-transparent p-0 border-0 active:scale-95 transition-transform"
           >
-            <span className="anim-ks-shop relative overflow-hidden inline-flex items-center gap-2 rounded-2xl bg-sky-400 hover:bg-sky-300 px-5 py-3 sm:px-6 sm:py-3.5 font-display text-lg sm:text-xl font-extrabold tracking-wide text-slate-950 border-[3px] border-slate-950 shadow-[0_5px_0_#0f172a]">
+            <span className="anim-ks-shop relative overflow-hidden inline-flex items-center gap-2 rounded-2xl bg-sky-400 hover:bg-sky-300 px-5 py-3 sm:px-6 sm:py-3.5 font-display text-lg sm:text-xl font-extrabold tracking-wide text-slate-950 border-[3px] border-slate-950 shadow-[0_5px_0_#0f172a] whitespace-nowrap">
               <span
                 aria-hidden="true"
                 className="anim-ks-shine pointer-events-none absolute inset-y-0 left-0 w-9 bg-white/40"
                 style={{ animationDelay: '0.9s' }}
               />
-              <ShoppingBag className="anim-ks-bag h-5 w-5" aria-hidden="true" />
+              <ShoppingBag className="anim-ks-bag h-5 w-5 shrink-0" aria-hidden="true" />
               <span className="relative">Shop</span>
             </span>
           </button>
         </div>
 
-        {/* Single-Line Flat Control Hint in Bottom Safe Margin */}
+        {/* Single-Line Control Hint */}
         <div className="mt-2.5">
           <p className="sm:hidden text-xs font-semibold text-white/95 hud-stroke-sm tracking-wide text-center">
-            Slide Finger to Steer · Swipe Up or Tap JUMP
+            Slide to Steer · Tap to Jump · Double-Tap to Boost
           </p>
           <p className="hidden sm:block text-sm font-semibold text-white/95 hud-stroke-sm tracking-wide text-center">
-            Drag or A / D to Steer · Tap or Space to Jump · P to Pause
+            Drag or A / D to Steer · Tap / Space Jump · Double-Tap Boost
           </p>
         </div>
       </div>

@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { ShopModal } from './components/ShopModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
 import { KharayoGameEngine } from './game/engine';
 import {
   addCoinsToBank,
+  AUTO_WEATHER_INTERVAL_MS,
+  getNextWeather,
   loadPlayerProgress,
   MAX_HEARTS,
   purchaseOrSelectCharacter,
@@ -19,6 +22,7 @@ import type {
   HudSnapshot,
   PlayerProgress,
   RunSummary,
+  WeatherType,
 } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -28,20 +32,38 @@ const INITIAL_HUD: HudSnapshot = {
   combo: 1,
   hearts: MAX_HEARTS,
   maxHearts: MAX_HEARTS,
-  boostCharge: 0,
+  boostCharge: 1,
   isBoosting: false,
+  boostRemainingSec: 0,
+  boostDurationSec: 4,
+  isRocketFlying: false,
+  rocketRemainingSec: 0,
+  rocketDurationSec: 6.5,
   biome: 'lake',
+  weather: 'sunny',
   score: 0,
   bestScore: 0,
   nearMissCount: 0,
   speedKmh: 48,
 };
 
+function resolveInitialWeather(): WeatherType {
+  if (typeof window !== 'undefined') {
+    const param = new URLSearchParams(window.location.search).get('weather');
+    if (param === 'sunny' || param === 'windy' || param === 'rainy') {
+      return param;
+    }
+  }
+  return 'sunny';
+}
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<KharayoGameEngine | null>(null);
 
   const [progress, setProgress] = useState<PlayerProgress>(() => loadPlayerProgress());
+  const [weather, setWeather] = useState<WeatherType>(() => resolveInitialWeather());
+  const [weatherResetTick, setWeatherResetTick] = useState(0);
   const [shopOpen, setShopOpen] = useState(false);
   const [gameState, setGameState] = useState<GameState>('title');
   const [hud, setHud] = useState<HudSnapshot>(() => {
@@ -51,6 +73,7 @@ export default function App() {
       bestDistance: initial.bestDistance,
       bestScore: initial.bestScore,
       biome: initial.selectedLocation,
+      weather: resolveInitialWeather(),
     };
   });
   const [summary, setSummary] = useState<RunSummary | null>(null);
@@ -88,6 +111,7 @@ export default function App() {
       {
         initialCharacter: initial.selectedCharacter,
         initialLocation: initial.selectedLocation,
+        initialWeather: weather,
       }
     );
     engineRef.current = engine;
@@ -95,6 +119,9 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
       engine.startRun();
+      if (params.get('rocket') === '1') {
+        engine.activateRocketFlight();
+      }
     } else {
       document.body.dataset.state = 'title';
     }
@@ -128,14 +155,6 @@ export default function App() {
     setMuted(engineRef.current.toggleMute());
   };
 
-  const handleJump = () => {
-    engineRef.current?.triggerJump();
-  };
-
-  const handleBoost = () => {
-    engineRef.current?.activateManualBoost();
-  };
-
   useEffect(() => {
     engineRef.current?.setCharacter(progress.selectedCharacter);
   }, [progress.selectedCharacter]);
@@ -145,19 +164,58 @@ export default function App() {
   }, [progress.selectedLocation]);
 
   const handleSelectCharacter = (characterId: CharacterId) => {
+    const wasUnlocked = progress.unlockedCharacters.includes(characterId);
     const res = purchaseOrSelectCharacter(progress, characterId);
     if (!res.ok) return;
     savePlayerProgress(res.progress);
     setProgress(res.progress);
     engineRef.current?.setCharacter(characterId);
+    engineRef.current?.playShopFeedback(wasUnlocked ? 'equip' : 'unlock');
   };
 
   const handleSelectLocation = (locationId: BiomeType) => {
+    const wasUnlocked = progress.unlockedLocations.includes(locationId);
     const res = purchaseOrSelectLocation(progress, locationId);
     if (!res.ok) return;
     savePlayerProgress(res.progress);
     setProgress(res.progress);
     engineRef.current?.setStartLocation(locationId);
+    engineRef.current?.playShopFeedback(wasUnlocked ? 'equip' : 'unlock');
+  };
+
+  useEffect(() => {
+    engineRef.current?.setWeather(weather);
+  }, [weather]);
+
+  useEffect(() => {
+    if (gameState !== 'title' && gameState !== 'playing') return;
+    const intervalMs =
+      typeof window !== 'undefined' &&
+      Number(new URLSearchParams(window.location.search).get('weatherIntervalMs')) >= 500
+        ? Number(new URLSearchParams(window.location.search).get('weatherIntervalMs'))
+        : AUTO_WEATHER_INTERVAL_MS;
+
+    const timerId = window.setInterval(() => {
+      setWeather((prev) => getNextWeather(prev));
+    }, intervalMs);
+
+    return () => window.clearInterval(timerId);
+  }, [gameState, weatherResetTick]);
+
+  const handleCycleWeather = () => {
+    engineRef.current?.playUiClick();
+    setWeather((prev) => getNextWeather(prev));
+    setWeatherResetTick((t) => t + 1);
+  };
+
+  const handleOpenShop = () => {
+    engineRef.current?.playUiClick();
+    setShopOpen(true);
+  };
+
+  const handleCloseShop = () => {
+    engineRef.current?.playUiClick();
+    setShopOpen(false);
   };
 
   return (
@@ -176,10 +234,13 @@ export default function App() {
           coinsBank={progress.coinsBank}
           selectedCharacter={progress.selectedCharacter}
           selectedLocation={progress.selectedLocation}
+          weather={weather}
+          autoWeather={true}
           muted={muted}
           onStart={handleStart}
-          onOpenShop={() => setShopOpen(true)}
+          onOpenShop={handleOpenShop}
           onToggleMute={handleToggleMute}
+          onCycleWeather={handleCycleWeather}
         />
       )}
 
@@ -190,8 +251,7 @@ export default function App() {
           onPause={handlePause}
           onRestart={handleStart}
           onToggleMute={handleToggleMute}
-          onJump={handleJump}
-          onBoost={handleBoost}
+          onCycleWeather={handleCycleWeather}
         />
       )}
 
@@ -202,7 +262,7 @@ export default function App() {
           coinsBank={progress.coinsBank}
           onResume={handleResume}
           onRestart={handleStart}
-          onOpenShop={() => setShopOpen(true)}
+          onOpenShop={handleOpenShop}
           onTitle={handleTitle}
         />
       )}
@@ -210,10 +270,12 @@ export default function App() {
       <ShopModal
         open={shopOpen}
         progress={progress}
-        onClose={() => setShopOpen(false)}
+        onClose={handleCloseShop}
         onSelectCharacter={handleSelectCharacter}
         onSelectLocation={handleSelectLocation}
       />
+
+      <OfflineIndicator />
     </main>
   );
 }

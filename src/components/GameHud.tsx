@@ -1,6 +1,6 @@
 import React from 'react';
-import { ArrowUp, Pause, RotateCcw, Volume2, VolumeX, Zap } from 'lucide-react';
-import { BIOME_LABELS } from '../game/rules';
+import { CloudRain, Pause, Rocket, RotateCcw, Sun, Volume2, VolumeX, Wind, Zap } from 'lucide-react';
+import { BIOME_LABELS, WEATHER_LABELS } from '../game/rules';
 import type { HudSnapshot } from '../game/types';
 
 interface GameHudProps {
@@ -9,8 +9,7 @@ interface GameHudProps {
   onPause: () => void;
   onRestart: () => void;
   onToggleMute: () => void;
-  onJump: () => void;
-  onBoost: () => void;
+  onCycleWeather: () => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -19,16 +18,19 @@ export const GameHud: React.FC<GameHudProps> = ({
   onPause,
   onRestart,
   onToggleMute,
-  onJump,
-  onBoost,
+  onCycleWeather,
 }) => {
-  const boostReady = hud.boostCharge >= 1 && !hud.isBoosting;
+  const boostReady = hud.boostCharge >= 1 && !hud.isBoosting && !hud.isRocketFlying;
+  const weatherLabel = WEATHER_LABELS[hud.weather].title;
+  const rocketRatio = Math.max(0, Math.min(1, hud.rocketRemainingSec / Math.max(0.1, hud.rocketDurationSec)));
+  const boostRatio = Math.max(0, Math.min(1, hud.boostRemainingSec / Math.max(0.1, hud.boostDurationSec)));
+  const gaugeScale = hud.isRocketFlying ? rocketRatio : hud.isBoosting ? boostRatio : hud.boostCharge;
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:p-5">
       {/* Top Perimeter Clusters */}
       <div className="flex items-start justify-between gap-3">
-        {/* Top-Left: Distance, Coins, Hearts, Region, Boost Bar */}
+        {/* Top-Left: Distance, Coins, Hearts, Region, Timed Boost & Rocket Meter */}
         <div className="flex flex-col gap-1.5 sm:gap-2">
           <div className="flex items-baseline gap-2.5 sm:gap-3">
             <span
@@ -44,10 +46,10 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3 text-xs sm:text-sm font-bold text-white hud-stroke-sm">
+          <div className="flex items-center gap-1.5 sm:gap-3 text-[11px] sm:text-sm font-bold text-white hud-stroke-sm whitespace-nowrap">
             {/* Inline Coin Icon + Count */}
-            <span className="inline-flex items-center gap-1.5 font-mono-num">
-              <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
+            <span className="inline-flex items-center gap-1 sm:gap-1.5 font-mono-num">
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true">
                 <circle cx="12" cy="12" r="9.5" fill="#fbbf24" stroke="#0f172a" strokeWidth="2.5" />
                 <rect x="9.5" y="9.5" width="5" height="5" transform="rotate(45 12 12)" fill="#78350f" />
               </svg>
@@ -56,7 +58,20 @@ export const GameHud: React.FC<GameHudProps> = ({
 
             <span aria-hidden="true" className="text-white/70">·</span>
 
-            <span className="text-amber-100">{BIOME_LABELS[hud.biome]}</span>
+            <span className="text-amber-100 truncate max-w-[115px] sm:max-w-none">{BIOME_LABELS[hud.biome]}</span>
+
+            <span aria-hidden="true" className="text-white/70">·</span>
+
+            <span data-testid="hud-weather" className="inline-flex items-center gap-1 text-sky-100">
+              {hud.weather === 'sunny' ? (
+                <Sun className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              ) : hud.weather === 'windy' ? (
+                <Wind className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+              ) : (
+                <CloudRain className="h-3.5 w-3.5 text-blue-300" aria-hidden="true" />
+              )}
+              <span>{weatherLabel}</span>
+            </span>
           </div>
 
           {/* 3 Heart Vitality Sockets */}
@@ -91,23 +106,74 @@ export const GameHud: React.FC<GameHudProps> = ({
             })}
           </div>
 
-          {/* Boost Surge Gauge */}
-          <div className="w-28 sm:w-40 h-2.5 rounded-full bg-slate-900/75 border border-slate-950 overflow-hidden shadow-sm">
-            <div
-              className={`h-full transition-transform duration-100 origin-left ${
-                hud.isBoosting
-                  ? 'bg-sky-400'
-                  : boostReady
-                  ? 'bg-amber-400'
-                  : 'bg-sky-500'
-              }`}
-              style={{ transform: `scaleX(${hud.isBoosting ? 1 : hud.boostCharge})` }}
-            />
+          {/* Timed Rocket Flight / Double-Tap Turbo Boost Meter */}
+          <div className="flex flex-col gap-1">
+            <div className="w-32 sm:w-44 h-2.5 rounded-full bg-slate-900/80 border border-slate-950 overflow-hidden shadow-sm">
+              <div
+                className={`h-full transition-transform duration-75 origin-left ${
+                  hud.isRocketFlying
+                    ? 'bg-orange-400'
+                    : hud.isBoosting
+                    ? 'bg-sky-400'
+                    : boostReady
+                    ? 'bg-amber-400'
+                    : 'bg-sky-500'
+                }`}
+                style={{ transform: `scaleX(${gaugeScale})` }}
+              />
+            </div>
+
+            {hud.isRocketFlying ? (
+              <span
+                data-testid="hud-rocket-timer"
+                className="inline-flex items-center gap-1 whitespace-nowrap font-display text-xs font-extrabold tracking-wide text-orange-300 font-mono-num hud-stroke-sm"
+              >
+                <Rocket className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>ROCKET · {hud.rocketRemainingSec.toFixed(1)}s</span>
+              </span>
+            ) : hud.isBoosting ? (
+              <span
+                data-testid="hud-boost-timer"
+                className="inline-flex items-center gap-1 whitespace-nowrap font-display text-xs font-extrabold tracking-wide text-sky-300 font-mono-num hud-stroke-sm"
+              >
+                <Zap className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden="true" />
+                <span>BOOST · {hud.boostRemainingSec.toFixed(1)}s</span>
+              </span>
+            ) : (
+              <span
+                data-testid="hud-boost-status"
+                className={`inline-flex items-center gap-1 whitespace-nowrap font-display text-[11px] font-extrabold tracking-wide hud-stroke-sm ${
+                  boostReady ? 'text-amber-300' : 'text-white/80'
+                }`}
+              >
+                <Zap className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{boostReady ? '2x TAP BOOST READY' : 'NITRO CHARGING'}</span>
+              </span>
+            )}
           </div>
         </div>
 
         {/* Top-Right Utility Controls */}
         <div className="flex items-center gap-2 pointer-events-auto">
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-weather-toggle"
+            aria-label={`Weather: ${weatherLabel}. Switch weather`}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onCycleWeather();
+            }}
+            className="touch-manipulation flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/95 active:scale-95 transition-transform"
+          >
+            {hud.weather === 'sunny' ? (
+              <Sun className="h-4.5 w-4.5 text-amber-300" />
+            ) : hud.weather === 'windy' ? (
+              <Wind className="h-4.5 w-4.5 text-sky-300" />
+            ) : (
+              <CloudRain className="h-4.5 w-4.5 text-blue-300" />
+            )}
+          </button>
           <button
             type="button"
             tabIndex={-1}
@@ -145,43 +211,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             <Pause className="h-4.5 w-4.5" />
           </button>
         </div>
-      </div>
-
-      {/* Bottom Corner Mobile-First Thumb Action Buttons (Portrait, Landscape & Touch Devices) */}
-      <div className="flex items-end justify-between pb-1 sm:pb-0">
-        {boostReady ? (
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Activate Boost Surge"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.currentTarget.blur();
-              onBoost();
-            }}
-            className="pointer-events-auto touch-manipulation select-none flex items-center gap-1.5 rounded-2xl bg-sky-400 hover:bg-sky-300 active:scale-95 px-5 py-3.5 font-display text-base font-extrabold text-slate-950 border-2 border-slate-950 shadow-[0_4px_0_#0f172a]"
-          >
-            <Zap className="h-5 w-5 fill-current" />
-            <span>BOOST</span>
-          </button>
-        ) : (
-          <div />
-        )}
-
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="Jump"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            e.currentTarget.blur();
-            onJump();
-          }}
-          className="pointer-events-auto touch-manipulation select-none lg:hidden [@media(pointer:coarse)]:flex flex flex-col items-center justify-center h-20 w-20 rounded-full bg-amber-400/95 active:scale-90 text-slate-950 font-display text-xs font-extrabold border-2 border-slate-950 shadow-[0_5px_0_#0f172a]"
-        >
-          <ArrowUp className="h-6 w-6 stroke-[3]" />
-          <span>JUMP</span>
-        </button>
       </div>
     </div>
   );

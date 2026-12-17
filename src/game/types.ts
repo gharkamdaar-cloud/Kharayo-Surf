@@ -1,5 +1,7 @@
 export type GameState = 'title' | 'playing' | 'paused' | 'gameover';
 
+export type WeatherType = 'sunny' | 'windy' | 'rainy';
+
 export type CharacterId =
   | 'rabbit'
   | 'mouse'
@@ -16,7 +18,10 @@ export type BiomeType =
   | 'kathmandu'
   | 'everest'
   | 'chitwan'
-  | 'lumbini';
+  | 'lumbini'
+  | 'china'
+  | 'america'
+  | 'india';
 
 export type SurfaceType = 'water' | 'grass' | 'stone' | 'wood' | 'roof' | 'void';
 
@@ -32,6 +37,7 @@ export interface ShopLocationItem {
   id: BiomeType;
   name: string;
   subtitle: string;
+  country: 'Nepal' | 'China' | 'America' | 'India';
   cost: number;
   accent: string;
 }
@@ -55,7 +61,13 @@ export interface HudSnapshot {
   maxHearts: number;
   boostCharge: number; // 0 to 1
   isBoosting: boolean;
+  boostRemainingSec: number;
+  boostDurationSec: number;
+  isRocketFlying: boolean;
+  rocketRemainingSec: number;
+  rocketDurationSec: number;
   biome: BiomeType;
+  weather: WeatherType;
   score: number;
   bestScore: number;
   nearMissCount: number;
@@ -115,6 +127,8 @@ export type ObstacleKind =
   | 'goat'
   | 'yak'
   | 'bus'
+  | 'car'
+  | 'bike'
   | 'stupa_pillar';
 
 export interface ObstacleSpec {
@@ -135,7 +149,7 @@ export interface ObstacleSpec {
 
 export interface CollectibleSpec {
   id: number;
-  kind: 'coin' | 'heart' | 'crystal';
+  kind: 'coin' | 'heart' | 'crystal' | 'rocket' | 'nitro';
   x: number;
   y: number;
   z: number;

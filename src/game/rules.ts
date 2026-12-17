@@ -10,6 +10,7 @@ import type {
   ShopLocationItem,
   SurfaceType,
   TrackSegmentSpec,
+  WeatherType,
 } from './types';
 
 export const TRACK_HALF_WIDTH = 9.5;
@@ -17,6 +18,11 @@ export const PLAYER_RADIUS = 0.65;
 export const BASE_FORWARD_SPEED = 20; // m/s
 export const MAX_FORWARD_SPEED = 42; // m/s
 export const BOOST_SPEED_BONUS = 14;
+export const ROCKET_SPEED_BONUS = 18;
+export const TURBO_BOOST_DURATION_SEC = 4.0;
+export const ROCKET_FLIGHT_DURATION_SEC = 6.5;
+export const ROCKET_FLIGHT_ALTITUDE = 5.4;
+export const DOUBLE_TAP_WINDOW_MS = 320;
 export const GRAVITY = 36; // m/s^2
 export const JUMP_VELOCITY = 14.8;
 export const RAMP_LAUNCH_MIN_VY = 16.5;
@@ -33,7 +39,37 @@ export const BIOME_LABELS: Record<BiomeType, string> = {
   everest: 'Everest Glacier',
   chitwan: 'Chitwan River',
   lumbini: 'Lumbini Lotus Canal',
+  china: 'China · Red Palace',
+  america: 'America · Route 66',
+  india: 'India · Jaipur & Taj',
 };
+
+export const WEATHER_ORDER: readonly WeatherType[] = ['sunny', 'windy', 'rainy'];
+export const AUTO_WEATHER_INTERVAL_MS = 18000;
+
+export const WEATHER_LABELS: Record<WeatherType, { title: string; detail: string }> = {
+  sunny: { title: 'Sunny', detail: 'Bright Himalayan Sun' },
+  windy: { title: 'Windy', detail: 'Crisp Mountain Gusts' },
+  rainy: { title: 'Rainy', detail: 'Monsoon Shower' },
+};
+
+/**
+ * Deterministic daily weather for a calendar day (changes every new day across Sunny, Windy, and Rainy).
+ */
+export function getDailyWeatherForDate(date: Date = new Date()): WeatherType {
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const dayKey = year * 10000 + month * 100 + day;
+  // Simple golden-ratio integer mixing so consecutive days shift naturally across all 3 modes
+  const mixed = ((dayKey * 2654435761) >>> 0) % WEATHER_ORDER.length;
+  return WEATHER_ORDER[mixed];
+}
+
+export function getNextWeather(current: WeatherType): WeatherType {
+  const idx = WEATHER_ORDER.indexOf(current);
+  return WEATHER_ORDER[(idx + 1) % WEATHER_ORDER.length];
+}
 
 export const BIOME_ORDER: readonly BiomeType[] = [
   'lake',
@@ -43,6 +79,9 @@ export const BIOME_ORDER: readonly BiomeType[] = [
   'everest',
   'chitwan',
   'lumbini',
+  'china',
+  'india',
+  'america',
 ];
 
 export const SHOP_CHARACTERS: readonly ShopCharacterItem[] = [
@@ -56,13 +95,16 @@ export const SHOP_CHARACTERS: readonly ShopCharacterItem[] = [
 ];
 
 export const SHOP_LOCATIONS: readonly ShopLocationItem[] = [
-  { id: 'lake', name: 'Phewa Lake', subtitle: 'Crystal Glacial Waters', cost: 0, accent: '#0ea5e9' },
-  { id: 'pokhara', name: 'Pokhara Mustard', subtitle: 'Golden Terraces & Roofs', cost: 10, accent: '#f59e0b' },
-  { id: 'everest', name: 'Everest Glacier', subtitle: 'Sparkling Ice & Snow', cost: 25, accent: '#38bdf8' },
-  { id: 'mustang', name: 'Mustang Canyon', subtitle: 'Red Cliffs & Bridges', cost: 40, accent: '#ea580c' },
-  { id: 'chitwan', name: 'Chitwan River', subtitle: 'Lush Jungle Palms', cost: 55, accent: '#16a34a' },
-  { id: 'lumbini', name: 'Lumbini Lotus', subtitle: 'Peace Canal & Blossoms', cost: 70, accent: '#ec4899' },
-  { id: 'kathmandu', name: 'Kathmandu Bazaar', subtitle: 'Stone Streets & Stupas', cost: 85, accent: '#dc2626' },
+  { id: 'lake', name: 'Phewa Lake', subtitle: 'Crystal Glacial Waters', country: 'Nepal', cost: 0, accent: '#0ea5e9' },
+  { id: 'pokhara', name: 'Pokhara Mustard', subtitle: 'Golden Terraces & Roofs', country: 'Nepal', cost: 10, accent: '#f59e0b' },
+  { id: 'everest', name: 'Everest Glacier', subtitle: 'Sparkling Ice & Snow', country: 'Nepal', cost: 25, accent: '#38bdf8' },
+  { id: 'mustang', name: 'Mustang Canyon', subtitle: 'Red Cliffs & Bridges', country: 'Nepal', cost: 40, accent: '#ea580c' },
+  { id: 'china', name: 'China · Red Palace', subtitle: 'Pagodas, Lanterns & Bamboo', country: 'China', cost: 45, accent: '#dc2626' },
+  { id: 'chitwan', name: 'Chitwan River', subtitle: 'Lush Jungle Palms', country: 'Nepal', cost: 55, accent: '#16a34a' },
+  { id: 'india', name: 'India · Jaipur & Taj', subtitle: 'Marble Domes & Marigolds', country: 'India', cost: 65, accent: '#f97316' },
+  { id: 'lumbini', name: 'Lumbini Lotus', subtitle: 'Peace Canal & Blossoms', country: 'Nepal', cost: 70, accent: '#ec4899' },
+  { id: 'america', name: 'America · Route 66', subtitle: 'Neon Canyon & Highway', country: 'America', cost: 80, accent: '#2563eb' },
+  { id: 'kathmandu', name: 'Kathmandu Bazaar', subtitle: 'Stone Streets & Stupas', country: 'Nepal', cost: 85, accent: '#b91c1c' },
 ];
 
 export interface DifficultyProfile {
@@ -175,7 +217,13 @@ export function resolveSupportHeight(
       if (seg.biome === 'lake' || seg.biome === 'chitwan' || seg.biome === 'lumbini') {
         return { groundY: 0, surface: 'water', onRamp: null };
       }
-      if (seg.biome === 'kathmandu' || seg.biome === 'everest') {
+      if (
+        seg.biome === 'kathmandu' ||
+        seg.biome === 'everest' ||
+        seg.biome === 'china' ||
+        seg.biome === 'america' ||
+        seg.biome === 'india'
+      ) {
         return { groundY: 0, surface: 'stone', onRamp: null };
       }
       return { groundY: 0, surface: 'grass', onRamp: null };
@@ -280,6 +328,44 @@ export function checkCollectiblePickup(
 
 export function computeScore(distanceMeters: number, coins: number, nearMisses: number): number {
   return Math.round(distanceMeters * 2 + coins * 25 + nearMisses * 40);
+}
+
+export interface BoostActivationOutcome {
+  activated: boolean;
+  boostCharge: number;
+  boostTimer: number;
+}
+
+export function tryActivateTimedBoost(
+  boostCharge: number,
+  boostTimer: number,
+  rocketTimer: number
+): BoostActivationOutcome {
+  if (boostCharge >= 1 && boostTimer <= 0 && rocketTimer <= 0) {
+    return {
+      activated: true,
+      boostCharge: 0,
+      boostTimer: TURBO_BOOST_DURATION_SEC,
+    };
+  }
+  return {
+    activated: false,
+    boostCharge,
+    boostTimer,
+  };
+}
+
+export function isDoubleTapGesture(
+  nowMs: number,
+  lastTapMs: number,
+  dx: number,
+  dy: number,
+  windowMs = DOUBLE_TAP_WINDOW_MS
+): boolean {
+  if (lastTapMs <= 0) return false;
+  const elapsed = nowMs - lastTapMs;
+  if (elapsed < 20 || elapsed > windowMs) return false;
+  return dx * dx + dy * dy <= 64 * 64;
 }
 
 export interface SavedBestStats {
