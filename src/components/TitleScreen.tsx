@@ -26,10 +26,10 @@ const PETALS = [
 ];
 
 const CharacterStickerArt: React.FC<{ id: CharacterId }> = ({ id }) => (
-  <div className="relative flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-sky-500 border-[3px] border-slate-950 shadow-[0_6px_12px_rgba(15,23,42,0.5)]">
+  <div className="relative flex items-center justify-center w-14 h-14 sm:w-[68px] sm:h-[68px] rounded-full bg-sky-500 border-[3px] border-slate-950 shadow-[0_6px_14px_rgba(15,23,42,0.5)]">
     <div className="absolute inset-1 rounded-full border-2 border-dashed border-amber-300 pointer-events-none" />
-    <AnimalPortrait id={id} className="relative w-12 h-12 sm:w-14 sm:h-14 drop-shadow" />
-    <svg viewBox="0 0 24 24" className="absolute -top-2 -right-2 w-6 h-6" aria-hidden="true">
+    <AnimalPortrait id={id} className="relative w-10 h-10 sm:w-12 sm:h-12 drop-shadow" />
+    <svg viewBox="0 0 24 24" className="absolute -top-1.5 -right-1.5 w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true">
       <path d="M12 2 L14.5 9.5 L22 12 L14.5 14.5 L12 22 L9.5 14.5 L2 12 L9.5 9.5 Z" fill="#fde047" stroke="#0f172a" strokeWidth="2" />
     </svg>
   </div>
@@ -77,7 +77,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         ))}
       </div>
 
-      {/* Top Perimeter: Coin Bank, Swaying Nepali Prayer-Flag Garland & Mute Toggle */}
+      {/* Top Perimeter: Coin Bank, Centered Prayer Flags + Mascot Crest Medallion & Mute Toggle */}
       <div className="relative flex items-start justify-between gap-2">
         <div
           className="flex items-center gap-2 font-mono-num text-base sm:text-lg font-extrabold text-amber-300 hud-stroke-sm"
@@ -90,39 +90,56 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <span data-testid="title-coins">{coinsBank}</span>
         </div>
 
-        {/* Animated Nepali Lungta Prayer-Flag Garland */}
-        <svg
-          viewBox="0 0 320 34"
-          className="w-[180px] sm:w-[290px] h-auto -mt-1 drop-shadow-[0_3px_5px_rgba(15,23,42,0.35)]"
-          aria-hidden="true"
-        >
-          <path d="M4 4 Q160 20 316 4" fill="none" stroke="#1e293b" strokeWidth="2.2" />
-          {[
-            { x: 24, y: 8, c: '#2563eb', d: '0s' },
-            { x: 56, y: 11, c: '#f8fafc', d: '0.2s' },
-            { x: 88, y: 13, c: '#dc2626', d: '0.4s' },
-            { x: 120, y: 14, c: '#16a34a', d: '0.15s' },
-            { x: 152, y: 14.5, c: '#facc15', d: '0.35s' },
-            { x: 184, y: 14, c: '#2563eb', d: '0.5s' },
-            { x: 216, y: 13, c: '#f8fafc', d: '0.1s' },
-            { x: 248, y: 11, c: '#dc2626', d: '0.3s' },
-            { x: 280, y: 8, c: '#16a34a', d: '0.45s' },
-          ].map((f, i) => (
-            <rect
-              key={i}
-              x={f.x}
-              y={f.y}
-              width="20"
-              height="15"
-              rx="2"
-              fill={f.c}
-              stroke="#0f172a"
-              strokeWidth="1.5"
-              className="anim-ks-flag"
-              style={{ animationDelay: f.d }}
-            />
-          ))}
-        </svg>
+        {/* Centered Top Stack: Nepali Prayer-Flag Garland + Animated Mascot Medallion */}
+        <div className="flex flex-col items-center">
+          <svg
+            viewBox="0 0 320 34"
+            className="w-[180px] sm:w-[290px] h-auto -mt-1 drop-shadow-[0_3px_5px_rgba(15,23,42,0.35)]"
+            aria-hidden="true"
+          >
+            <path d="M4 4 Q160 20 316 4" fill="none" stroke="#1e293b" strokeWidth="2.2" />
+            {[
+              { x: 24, y: 8, c: '#2563eb', d: '0s' },
+              { x: 56, y: 11, c: '#f8fafc', d: '0.2s' },
+              { x: 88, y: 13, c: '#dc2626', d: '0.4s' },
+              { x: 120, y: 14, c: '#16a34a', d: '0.15s' },
+              { x: 152, y: 14.5, c: '#facc15', d: '0.35s' },
+              { x: 184, y: 14, c: '#2563eb', d: '0.5s' },
+              { x: 216, y: 13, c: '#f8fafc', d: '0.1s' },
+              { x: 248, y: 11, c: '#dc2626', d: '0.3s' },
+              { x: 280, y: 8, c: '#16a34a', d: '0.45s' },
+            ].map((f, i) => (
+              <rect
+                key={i}
+                x={f.x}
+                y={f.y}
+                width="20"
+                height="15"
+                rx="2"
+                fill={f.c}
+                stroke="#0f172a"
+                strokeWidth="1.5"
+                className="anim-ks-flag"
+                style={{ animationDelay: f.d }}
+              />
+            ))}
+          </svg>
+
+          <button
+            type="button"
+            data-testid="title-hero-badge"
+            aria-label={`Selected racer ${charLabel} — open shop`}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenShop();
+            }}
+            className="pointer-events-auto touch-manipulation cursor-pointer mt-1 sm:mt-1.5 bg-transparent p-0 border-0 active:scale-95 transition-transform"
+          >
+            <div className="anim-ks-sticker">
+              <CharacterStickerArt id={selectedCharacter} />
+            </div>
+          </button>
+        </div>
 
         <button
           type="button"
@@ -138,17 +155,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </button>
       </div>
 
-      {/* Bottom-Anchored Animated Title Lockup + Animated Mascot Sticker + Animated CTA Buttons */}
+      {/* Bottom-Anchored Centered Animated Title Lockup + Animated CTA Buttons */}
       <div className="relative mt-auto flex flex-col items-center text-center">
         <div className="relative flex items-center justify-center">
-          {/* Animated Illustrated Character Crest Medallion */}
-          <div className="anim-ks-sticker -mr-5 sm:-mr-6 -mt-8 z-10 shrink-0" aria-hidden="true">
-            <CharacterStickerArt id={selectedCharacter} />
-          </div>
-
           <svg
             viewBox="0 0 520 228"
-            className="w-[265px] sm:w-[370px] md:w-[395px] h-auto drop-shadow-[0_8px_18px_rgba(15,23,42,0.55)]"
+            className="w-[275px] sm:w-[375px] md:w-[405px] h-auto drop-shadow-[0_8px_18px_rgba(15,23,42,0.55)]"
             role="img"
             aria-label="Kharayo Surf — World Tour Nepal"
           >
