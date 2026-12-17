@@ -1,0 +1,217 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    touch-action: none;
+    overscroll-behavior: none;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-display {
+  font-family: "Bricolage Grotesque", system-ui, sans-serif;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-stroke {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px rgba(17, 24, 39, 0.85);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.hud-stroke-sm {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2px rgba(17, 24, 39, 0.8);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes ksFloatSlow {
+  0%, 100% {
+    transform: translateY(0px) rotate(-3.5deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(-1.5deg);
+  }
+}
+
+@keyframes ksSurfPulse {
+  0%, 100% {
+    transform: scale(1) rotate(1.5deg);
+  }
+  50% {
+    transform: scale(1.045) rotate(0.2deg);
+  }
+}
+
+@keyframes ksPlaqueBob {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.025);
+  }
+}
+
+@keyframes ksTwinkle {
+  0%, 100% {
+    transform: scale(0.82) rotate(0deg);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.24) rotate(22deg);
+    opacity: 1;
+  }
+}
+
+@keyframes ksFlagSway {
+  0%, 100% {
+    transform: rotate(-5deg) skewX(-3deg);
+  }
+  50% {
+    transform: rotate(6deg) skewX(4deg);
+  }
+}
+
+@keyframes ksPetalDrift {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg) scale(0.85);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.92;
+  }
+  85% {
+    opacity: 0.88;
+  }
+  100% {
+    transform: translate3d(42px, 82vh, 0) rotate(240deg) scale(1.05);
+    opacity: 0;
+  }
+}
+
+@keyframes ksPlayPulse {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    box-shadow: 0 5px 0 #0f172a, 0 0 0 0 rgba(251, 191, 36, 0.55);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.03);
+    box-shadow: 0 7px 0 #0f172a, 0 0 18px 4px rgba(251, 191, 36, 0.55);
+  }
+}
+
+@keyframes ksShopFloat {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.02);
+  }
+}
+
+@keyframes ksBtnShine {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+  }
+  38%, 100% {
+    transform: translateX(260%) skewX(-24deg);
+  }
+}
+
+@keyframes ksIconNudge {
+  0%, 100% {
+    transform: translateX(0) scale(1);
+  }
+  50% {
+    transform: translateX(3px) scale(1.12);
+  }
+}
+
+@keyframes ksBagWiggle {
+  0%, 100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(8deg) scale(1.08);
+  }
+}
+
+@keyframes ksStickerBob {
+  0%, 100% {
+    transform: translateY(0px) rotate(-6deg) scale(1);
+  }
+  50% {
+    transform: translateY(-7px) rotate(4deg) scale(1.05);
+  }
+}
+
+.anim-ks-top {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ksFloatSlow 2.6s ease-in-out infinite;
+}
+
+.anim-ks-surf {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ksSurfPulse 2.4s ease-in-out infinite;
+}
+
+.anim-ks-plaque {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ksPlaqueBob 2.8s ease-in-out infinite;
+}
+
+.anim-ks-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ksTwinkle 1.8s ease-in-out infinite;
+}
+
+.anim-ks-flag {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: ksFlagSway 2.4s ease-in-out infinite;
+}
+
+.anim-ks-petal {
+  animation: ksPetalDrift 7.5s linear infinite;
+}
+
+.anim-ks-play {
+  animation: ksPlayPulse 1.9s ease-in-out infinite;
+}
+
+.anim-ks-shop {
+  animation: ksShopFloat 2.3s ease-in-out 0.3s infinite;
+}
+
+.anim-ks-shine {
+  animation: ksBtnShine 2.7s ease-in-out infinite;
+}
+
+.anim-ks-nudge {
+  animation: ksIconNudge 1.3s ease-in-out infinite;
+}
+
+.anim-ks-bag {
+  animation: ksBagWiggle 1.8s ease-in-out infinite;
+}
+
+.anim-ks-sticker {
+  animation: ksStickerBob 2.5s ease-in-out infinite;
+}
+

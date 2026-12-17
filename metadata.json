@@ -1,0 +1,6 @@
+{
+  "name": "Kharayo Surf",
+  "description": "3D Himalayan rabbit sledding endless runner across Nepal's lakes, terraced fields, and mountain towns.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
