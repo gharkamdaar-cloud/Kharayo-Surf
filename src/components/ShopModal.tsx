@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Compass, Lock, MapPin, ShoppingBag, Users, X } from 'lucide-react';
+import { Check, Compass, Lock, ShoppingBag, Users, X } from 'lucide-react';
+import { LOCATION_IMAGES } from '../game/locationImages';
 import { SHOP_CHARACTERS, SHOP_LOCATIONS } from '../game/rules';
 import type { BiomeType, CharacterId, PlayerProgress } from '../game/types';
 
@@ -151,48 +152,18 @@ export const AnimalPortrait: React.FC<{ id: CharacterId; className?: string }> =
   }
 };
 
-export const LocationEmblem: React.FC<{ id: BiomeType; accent: string }> = ({ id, accent }) => {
-  if (id === 'china') {
-    return (
-      <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
-        <path d="M9 17 Q24 10 39 17 L35 20 H13 Z" fill="#065f46" stroke="#0f172a" strokeWidth="2" strokeLinejoin="round" />
-        <rect x="15" y="20" width="18" height="8" fill="#dc2626" stroke="#0f172a" strokeWidth="1.8" />
-        <path d="M7 28 Q24 22 41 28 L37 31 H11 Z" fill="#065f46" stroke="#0f172a" strokeWidth="2" strokeLinejoin="round" />
-        <rect x="13" y="31" width="22" height="10" fill="#dc2626" stroke="#0f172a" strokeWidth="1.8" />
-        <rect x="20" y="34" width="8" height="7" fill="#fbbf24" />
-        <circle cx="24" cy="9" r="2.2" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.4" />
-      </svg>
-    );
-  }
-  if (id === 'america') {
-    return (
-      <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
-        <path d="M12 10 H36 L39 17 L34 37 L24 42 L14 37 L9 17 Z" fill="#f8fafc" stroke="#0f172a" strokeWidth="2.2" strokeLinejoin="round" />
-        <path d="M11 16 H37 L38 11 H10 Z" fill="#1d4ed8" />
-        <rect x="14" y="21" width="20" height="3.5" fill="#dc2626" />
-        <rect x="16" y="27" width="16" height="3.5" fill="#dc2626" />
-        <text x="24" y="36" textAnchor="middle" fontSize="8" fontWeight="900" fill="#0f172a">66</text>
-      </svg>
-    );
-  }
-  if (id === 'india') {
-    return (
-      <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
-        <line x1="24" y1="6" x2="24" y2="11" stroke="#fbbf24" strokeWidth="2.2" strokeLinecap="round" />
-        <path d="M16 23 C16 14 21 11 24 10 C27 11 32 14 32 23 Z" fill="#f8fafc" stroke="#0f172a" strokeWidth="2" />
-        <rect x="13" y="23" width="22" height="16" fill="#f8fafc" stroke="#0f172a" strokeWidth="2" />
-        <path d="M20 39 V31 C20 28.5 28 28.5 28 31 V39 Z" fill="#334155" />
-        <rect x="7" y="17" width="4" height="22" rx="1" fill="#f1f5f9" stroke="#0f172a" strokeWidth="1.8" />
-        <rect x="37" y="17" width="4" height="22" rx="1" fill="#f1f5f9" stroke="#0f172a" strokeWidth="1.8" />
-        <rect x="5" y="38" width="38" height="4" rx="1" fill="#d97706" stroke="#0f172a" strokeWidth="1.5" />
-      </svg>
-    );
-  }
-  return <MapPin className="h-7 w-7" style={{ color: accent }} aria-hidden="true" />;
-};
-
-const COUNTRY_FILTERS = ['All', 'Nepal', 'China', 'America', 'India'] as const;
-type CountryFilter = (typeof COUNTRY_FILTERS)[number];
+export const LocationEmblem: React.FC<{
+  id: BiomeType;
+  name?: string;
+  className?: string;
+}> = ({ id, name, className = 'h-full w-full object-cover' }) => (
+  <img
+    src={LOCATION_IMAGES[id]}
+    alt={name ?? id}
+    loading="lazy"
+    className={className}
+  />
+);
 
 export const ShopModal: React.FC<ShopModalProps> = ({
   open,
@@ -202,7 +173,6 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   onSelectLocation,
 }) => {
   const [tab, setTab] = useState<'characters' | 'locations'>('characters');
-  const [countryFilter, setCountryFilter] = useState<CountryFilter>('All');
 
   const activeChar = useMemo(
     () => SHOP_CHARACTERS.find((c) => c.id === progress.selectedCharacter) ?? SHOP_CHARACTERS[0],
@@ -211,10 +181,6 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   const activeLoc = useMemo(
     () => SHOP_LOCATIONS.find((l) => l.id === progress.selectedLocation) ?? SHOP_LOCATIONS[0],
     [progress.selectedLocation]
-  );
-  const filteredLocations = useMemo(
-    () => (countryFilter === 'All' ? SHOP_LOCATIONS : SHOP_LOCATIONS.filter((l) => l.country === countryFilter)),
-    [countryFilter]
   );
 
   if (!open) return null;
@@ -229,7 +195,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
       >
         {/* Expedition Market Header with Himalayan Skyline */}
         <div
-          className="relative overflow-hidden border-b border-white/10 px-4 pt-4 pb-5 sm:px-6 sm:pt-5 sm:pb-6"
+          className="relative shrink-0 overflow-hidden border-b border-white/10 px-4 pt-3.5 pb-4 sm:px-6 sm:pt-5 sm:pb-6"
           style={{
             background: 'linear-gradient(135deg, #172554 0%, #1e293b 55%, #312e81 100%)',
           }}
@@ -253,11 +219,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 <ShoppingBag className="h-5 w-5" aria-hidden="true" />
               </div>
               <div className="min-w-0">
-                <h2 id="shop-heading" className="font-display text-xl sm:text-2xl font-extrabold tracking-tight leading-none text-white">
+                <h2 id="shop-heading" className="font-display text-lg sm:text-2xl font-extrabold tracking-tight leading-tight text-white">
                   World Tour Market
                 </h2>
-                <p className="mt-1 text-xs font-medium text-sky-200/90 truncate">
-                  Unlock animal racers &amp; scenic global tracks
+                <p className="mt-0.5 text-[11px] sm:text-xs font-medium text-sky-200/90 truncate">
+                  Unlock racers &amp; global tracks
                 </p>
               </div>
             </div>
@@ -289,7 +255,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         </div>
 
         {/* Active Loadout Strip (Unboxed Hairline Summary) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 border-b border-white/10 px-4 py-2.5 sm:px-6 text-xs sm:text-sm">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 bg-slate-900/90 border-b border-white/10 px-4 py-2.5 sm:px-6 text-xs sm:text-sm">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-500/20 border border-sky-400/40">
               <AnimalPortrait id={activeChar.id} className="h-6 w-6" />
@@ -305,11 +271,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           <div className="hidden sm:block h-6 w-px bg-white/10" aria-hidden="true" />
 
           <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/15"
-              style={{ backgroundColor: `${activeLoc.accent}33` }}
-            >
-              <LocationEmblem id={activeLoc.id} accent={activeLoc.accent} />
+            <div className="h-9 w-12 shrink-0 overflow-hidden rounded-lg border border-white/25 bg-slate-950 shadow-sm">
+              <LocationEmblem id={activeLoc.id} name={activeLoc.name} />
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block leading-none">
@@ -323,13 +286,13 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         </div>
 
         {/* Category Tabs */}
-        <div role="tablist" aria-label="Shop Categories" className="grid grid-cols-2 gap-2.5 px-4 pt-3.5 sm:px-6">
+        <div role="tablist" aria-label="Shop Categories" className="grid shrink-0 grid-cols-2 gap-2 sm:gap-2.5 px-4 pt-3 sm:px-6">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'characters'}
             onClick={() => setTab('characters')}
-            className={`touch-manipulation flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 font-display text-sm sm:text-base font-extrabold transition-colors whitespace-nowrap ${
+            className={`touch-manipulation flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl py-2.5 px-2 sm:px-3 font-display text-xs sm:text-base font-extrabold transition-colors whitespace-nowrap ${
               tab === 'characters'
                 ? 'bg-amber-400 text-slate-950 border-2 border-slate-950 shadow-[0_3px_0_#0f172a]'
                 : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800 border border-white/10'
@@ -345,7 +308,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             role="tab"
             aria-selected={tab === 'locations'}
             onClick={() => setTab('locations')}
-            className={`touch-manipulation flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 font-display text-sm sm:text-base font-extrabold transition-colors whitespace-nowrap ${
+            className={`touch-manipulation flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl py-2.5 px-2 sm:px-3 font-display text-xs sm:text-base font-extrabold transition-colors whitespace-nowrap ${
               tab === 'locations'
                 ? 'bg-amber-400 text-slate-950 border-2 border-slate-950 shadow-[0_3px_0_#0f172a]'
                 : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800 border border-white/10'
@@ -353,36 +316,15 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           >
             <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
-              World Routes <span className="font-mono-num">({progress.unlockedLocations.length}/{SHOP_LOCATIONS.length})</span>
+              <span className="sm:hidden">Routes</span>
+              <span className="hidden sm:inline">World Routes</span>{' '}
+              <span className="font-mono-num">({progress.unlockedLocations.length}/{SHOP_LOCATIONS.length})</span>
             </span>
           </button>
         </div>
 
-        {/* Region Filter Sub-nav for World Routes */}
-        {tab === 'locations' && (
-          <div className="flex items-center gap-4 overflow-x-auto border-b border-white/10 px-4 pt-2.5 sm:px-6">
-            {COUNTRY_FILTERS.map((country) => {
-              const active = countryFilter === country;
-              return (
-                <button
-                  key={country}
-                  type="button"
-                  onClick={() => setCountryFilter(country)}
-                  className={`touch-manipulation shrink-0 pb-2 text-xs sm:text-sm font-bold border-b-2 transition-colors whitespace-nowrap ${
-                    active
-                      ? 'border-amber-400 text-amber-300'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {country}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {/* Scrollable Showcase Grid */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
           {tab === 'characters' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {SHOP_CHARACTERS.map((char) => {
@@ -463,7 +405,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {filteredLocations.map((loc) => {
+              {SHOP_LOCATIONS.map((loc) => {
                 const unlocked = progress.unlockedLocations.includes(loc.id);
                 const equipped = progress.selectedLocation === loc.id;
                 const affordable = progress.coinsBank >= loc.cost;
@@ -484,23 +426,18 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       aria-hidden="true"
                     />
 
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl border-2 border-slate-950 shadow-inner"
-                        style={{
-                          background: `radial-gradient(circle at 30% 30%, ${loc.accent}55, #0f172a 85%)`,
-                        }}
-                      >
-                        <LocationEmblem id={loc.id} accent={loc.accent} />
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                      <div className="h-14 w-18 sm:h-[68px] sm:w-24 shrink-0 overflow-hidden rounded-xl border-2 border-slate-950 bg-slate-950 shadow-md">
+                        <LocationEmblem id={loc.id} name={loc.name} />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 leading-none mb-1">
+                        <div className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-amber-300 leading-none mb-1">
                           {loc.country}
                         </div>
-                        <div className="font-display text-base font-extrabold text-white leading-tight truncate">
+                        <div className="font-display text-sm sm:text-base font-extrabold text-white leading-tight">
                           {loc.name}
                         </div>
-                        <div className="mt-0.5 text-xs text-slate-300 leading-snug">{loc.subtitle}</div>
+                        <div className="mt-0.5 text-[11px] sm:text-xs text-slate-300 leading-snug">{loc.subtitle}</div>
                       </div>
                     </div>
 

@@ -2,30 +2,46 @@ import type { SurfaceType, WeatherType } from './types';
 
 export type MusicMode = 'title' | 'playing' | 'paused' | 'gameover';
 
-// Cheerful D-major pentatonic scale frequencies (D4..A5) for authentic upbeat Himalayan adventure feel
+// Cheerful D-major pentatonic scale frequencies (D4..A5) for crisp coin/crystal chimes
 const PENTA_COIN_HZ = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98];
 
-// Title melody (warm cozy 16-step phrase at 104 BPM)
-const TITLE_MELODY_HZ: (number | null)[] = [
-  587.33, null, 739.99, 880.0,
-  987.77, null, 880.0, 739.99,
-  659.25, null, 587.33, 493.88,
-  440.0, null, 587.33, null,
+// 32-step (2 bars of 16th notes) Modern Em - C - G - D Electronic Groove
+// Deep sub-bass frequencies (E1=41.20, G1=49.00, A1=55.00, B1=61.74, C2=65.41, D2=73.42, E2=82.41)
+const RUN_BASS_HZ: (number | null)[] = [
+  41.20, null, 41.20, 82.41,  null, 41.20, 41.20, null,
+  65.41, null, 65.41, 130.81, null, 65.41, 61.74, null,
+  49.00, null, 49.00, 98.00,  null, 49.00, 49.00, null,
+  73.42, null, 73.42, 146.83, null, 61.74, 55.00, null,
 ];
 
-// Gameplay melody (energetic joyful 16-step adventure loop at 128 BPM)
-const RUN_MELODY_HZ: (number | null)[] = [
-  587.33, 739.99, 880.0, null,
-  1174.66, 987.77, 880.0, 739.99,
-  659.25, 739.99, 880.0, 987.77,
-  880.0, null, 739.99, 659.25,
+const TITLE_BASS_HZ: (number | null)[] = [
+  41.20, null, null, null,    null, null, 41.20, null,
+  65.41, null, null, null,    null, null, 65.41, null,
+  49.00, null, null, null,    null, null, 49.00, null,
+  73.42, null, null, 73.42,   null, null, 61.74, null,
 ];
 
-const RUN_BASS_HZ = [
-  146.83, 146.83, 220.0, 146.83,
-  123.47, 123.47, 185.0, 123.47,
-  196.0, 196.0, 293.66, 196.0,
-  164.81, 220.0, 196.0, 164.81,
+// Modern Future-Bass chord voicings (Em7 -> Cmaj7 -> G6 -> Dadd9)
+const GROOVE_CHORDS_HZ: number[][] = [
+  [164.81, 246.94, 329.63, 392.00], // Em7
+  [130.81, 196.00, 261.63, 329.63], // Cmaj
+  [196.00, 293.66, 392.00, 493.88], // Gmaj
+  [146.83, 220.00, 293.66, 369.99], // Dmaj
+];
+
+// Catchy modern synth pluck lead (E4..E5)
+const RUN_LEAD_HZ: (number | null)[] = [
+  659.25, null, 587.33, null,  493.88, null, 659.25, null,
+  523.25, null, 587.33, null,  659.25, null, 783.99, null,
+  783.99, null, 659.25, null,  587.33, null, 493.88, null,
+  587.33, null, 659.25, 739.99, 587.33, null, 493.88, null,
+];
+
+const TITLE_LEAD_HZ: (number | null)[] = [
+  659.25, null, null, 587.33,  null, null, 493.88, null,
+  523.25, null, null, null,    587.33, null, 659.25, null,
+  783.99, null, null, 659.25,  null, null, 587.33, null,
+  587.33, null, null, null,    493.88, null, null, null,
 ];
 
 export class SledAudioEngine {
@@ -36,11 +52,18 @@ export class SledAudioEngine {
   private masterGain: GainNode | null = null;
   private echoSend: GainNode | null = null;
   private musicBus: GainNode | null = null;
+  private bassBus: GainNode | null = null;
+  private musicDuckBus: GainNode | null = null;
 
   private slideGain: GainNode | null = null;
   private slideFilter: BiquadFilterNode | null = null;
+  private slideSubGain: GainNode | null = null;
+  private slideSubFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
+  private rocketSubGain: GainNode | null = null;
+  private rocketJetGain: GainNode | null = null;
+  private rocketJetFilter: BiquadFilterNode | null = null;
   private weatherBus: GainNode | null = null;
   private weatherWindGain: GainNode | null = null;
   private weatherWhistleGain: GainNode | null = null;
@@ -55,6 +78,8 @@ export class SledAudioEngine {
   private nextNoteTime = 0;
   private speedNorm = 0;
   private lastWhooshMs = 0;
+  private nextRocketCrackleMs = 0;
+  private nextWaterLapMs = 0;
   private nextBirdMs = 0;
   private nextGustMs = 0;
   private nextDropMs = 0;
@@ -74,8 +99,17 @@ export class SledAudioEngine {
     if (this.slideGain && this.ctx) {
       this.slideGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
     }
+    if (this.slideSubGain && this.ctx) {
+      this.slideSubGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+    }
     if (this.windGain && this.ctx) {
       this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+    }
+    if (this.rocketSubGain && this.ctx) {
+      this.rocketSubGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+    }
+    if (this.rocketJetGain && this.ctx) {
+      this.rocketJetGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
     }
   }
 
@@ -93,7 +127,7 @@ export class SledAudioEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (this.musicBus) {
-      const target = mode === 'playing' ? 0.34 : mode === 'title' ? 0.24 : 0.04;
+      const target = mode === 'playing' ? 0.42 : mode === 'title' ? 0.3 : 0.05;
       this.musicBus.gain.setTargetAtTime(target, now, 0.14);
     }
     if (this.weatherBus) {
@@ -191,11 +225,42 @@ export class SledAudioEngine {
     echoFilter.connect(compressor);
     this.echoSend = echoIn;
 
-    // Dedicated Music Bus
+    // Dedicated Music Bus -> Studio Compressor
     const mBus = this.ctx.createGain();
-    mBus.gain.value = this.musicMode === 'playing' ? 0.34 : 0.24;
+    mBus.gain.value = this.musicMode === 'playing' ? 0.42 : 0.3;
     mBus.connect(compressor);
     this.musicBus = mBus;
+
+    // Sidechained Synth Chord / Pad Duck Bus
+    const duckBus = this.ctx.createGain();
+    duckBus.gain.value = 1.0;
+    duckBus.connect(mBus);
+    this.musicDuckBus = duckBus;
+
+    // Heavy Punchy Sub-Bass Bus (Warm Soft-Clip Saturation + +7.5dB Lowshelf @ 72Hz)
+    const bBus = this.ctx.createGain();
+    bBus.gain.value = 1.0;
+    const bassDrive = this.ctx.createWaveShaper();
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) {
+      const x = (i * 2) / 255 - 1;
+      curve[i] = Math.tanh(x * 1.9);
+    }
+    bassDrive.curve = curve;
+    bassDrive.oversample = '2x';
+    const bassShelf = this.ctx.createBiquadFilter();
+    bassShelf.type = 'lowshelf';
+    bassShelf.frequency.value = 78;
+    bassShelf.gain.value = 7.5;
+    const bassSafetyLp = this.ctx.createBiquadFilter();
+    bassSafetyLp.type = 'lowpass';
+    bassSafetyLp.frequency.value = 920;
+
+    bBus.connect(bassDrive);
+    bassDrive.connect(bassShelf);
+    bassShelf.connect(bassSafetyLp);
+    bassSafetyLp.connect(mBus);
+    this.bassBus = bBus;
 
     // Shared 2-second smooth pink-ish noise buffer
     const bufferSize = this.ctx.sampleRate * 2;
@@ -209,7 +274,7 @@ export class SledAudioEngine {
     }
     this.noiseBuffer = buffer;
 
-    // Continuous Surface Slide Bed
+    // Continuous Surface Slide Bed (High texture + Low hydrodynamic/timber resonance)
     const slideSrc = this.ctx.createBufferSource();
     slideSrc.buffer = buffer;
     slideSrc.loop = true;
@@ -222,9 +287,22 @@ export class SledAudioEngine {
     slideSrc.connect(slideFilter);
     slideFilter.connect(slideGain);
     slideGain.connect(compressor);
+
+    const slideSubFilter = this.ctx.createBiquadFilter();
+    slideSubFilter.type = 'lowpass';
+    slideSubFilter.frequency.value = 260;
+    slideSubFilter.Q.value = 1.4;
+    const slideSubGain = this.ctx.createGain();
+    slideSubGain.gain.value = 0;
+    slideSrc.connect(slideSubFilter);
+    slideSubFilter.connect(slideSubGain);
+    slideSubGain.connect(compressor);
+
     slideSrc.start();
     this.slideFilter = slideFilter;
     this.slideGain = slideGain;
+    this.slideSubFilter = slideSubFilter;
+    this.slideSubGain = slideSubGain;
 
     // Continuous High-Speed Mountain Wind Bed
     const windSrc = this.ctx.createBufferSource();
@@ -242,6 +320,50 @@ export class SledAudioEngine {
     windSrc.start();
     this.windFilter = windFilter;
     this.windGain = windGain;
+
+    // Continuous Dual-Band Rocket Engine Combustion & Afterburner Roar
+    const rocketNoiseSrc = this.ctx.createBufferSource();
+    rocketNoiseSrc.buffer = buffer;
+    rocketNoiseSrc.loop = true;
+
+    const rocketSubLp = this.ctx.createBiquadFilter();
+    rocketSubLp.type = 'lowpass';
+    rocketSubLp.frequency.value = 210;
+    rocketSubLp.Q.value = 2.0;
+    const rocketSubGain = this.ctx.createGain();
+    rocketSubGain.gain.value = 0;
+    rocketNoiseSrc.connect(rocketSubLp);
+    rocketSubLp.connect(rocketSubGain);
+    rocketSubGain.connect(compressor);
+
+    // Subtle 56Hz combustion chamber harmonic throb
+    const rocketOsc = this.ctx.createOscillator();
+    rocketOsc.type = 'sawtooth';
+    rocketOsc.frequency.value = 56;
+    const rocketOscLp = this.ctx.createBiquadFilter();
+    rocketOscLp.type = 'lowpass';
+    rocketOscLp.frequency.value = 145;
+    const rocketOscGain = this.ctx.createGain();
+    rocketOscGain.gain.value = 0.24;
+    rocketOsc.connect(rocketOscLp);
+    rocketOscLp.connect(rocketOscGain);
+    rocketOscGain.connect(rocketSubGain);
+
+    const rocketJetFilter = this.ctx.createBiquadFilter();
+    rocketJetFilter.type = 'bandpass';
+    rocketJetFilter.frequency.value = 1050;
+    rocketJetFilter.Q.value = 0.65;
+    const rocketJetGain = this.ctx.createGain();
+    rocketJetGain.gain.value = 0;
+    rocketNoiseSrc.connect(rocketJetFilter);
+    rocketJetFilter.connect(rocketJetGain);
+    rocketJetGain.connect(compressor);
+
+    rocketNoiseSrc.start();
+    rocketOsc.start();
+    this.rocketSubGain = rocketSubGain;
+    this.rocketJetFilter = rocketJetFilter;
+    this.rocketJetGain = rocketJetGain;
 
     // Dedicated Ambient Weather Bus (Wind gusts, mountain air whistle, monsoon rain hiss & patter)
     const wBus = this.ctx.createGain();
@@ -358,12 +480,12 @@ export class SledAudioEngine {
       }
       while (this.nextNoteTime < this.ctx.currentTime + lookAhead) {
         this.scheduleMusicStep(this.musicStep, this.nextNoteTime);
-        const bpm = this.musicMode === 'playing' ? 128 + this.speedNorm * 14 : 104;
-        const stepSec = 60 / bpm / 2; // 8th notes
+        const bpm = this.musicMode === 'playing' ? 126 + this.speedNorm * 12 : 100;
+        const stepSec = 60 / bpm / 4; // 16th-note modern trap/dance grid (32 steps = 2 bars)
         this.nextNoteTime += stepSec;
-        this.musicStep = (this.musicStep + 1) % 16;
+        this.musicStep = (this.musicStep + 1) % 32;
       }
-    }, 65);
+    }, 45);
   }
 
   private tickWeatherMicroEvents(): void {
@@ -475,132 +597,263 @@ export class SledAudioEngine {
   private scheduleMusicStep(step: number, when: number): void {
     if (!this.ctx || !this.musicBus) return;
     const isPlaying = this.musicMode === 'playing';
+    const barIdx = Math.floor(step / 8); // 0..3 (Em -> C -> G -> D)
+    const chord = GROOVE_CHORDS_HZ[barIdx];
 
-    // 1. Kick & Shaker Rhythm (energized in gameplay, soft heartbeat pulse in title)
+    // 1. Punchy 808 Kick + Sidechain Pump
+    const isKickStep = isPlaying
+      ? step % 8 === 0 || step === 14 || step === 22 || step === 30
+      : step === 0 || step === 14 || step === 16 || step === 26;
+    if (isKickStep) {
+      this.playModernKick(when, isPlaying ? 0.52 : 0.36);
+      // Sidechain duck on synth chords
+      if (this.musicDuckBus) {
+        this.musicDuckBus.gain.cancelScheduledValues(when);
+        this.musicDuckBus.gain.setValueAtTime(0.28, when);
+        this.musicDuckBus.gain.exponentialRampToValueAtTime(1.0, when + 0.19);
+      }
+    }
+
+    // 2. Crisp Clap / Snare Backbeat (Beats 2 & 4 in half-time or driving dance backbeat)
+    const isSnareStep = isPlaying ? step % 8 === 4 : step === 8 || step === 24;
+    if (isSnareStep) {
+      this.playModernClap(when, isPlaying ? 0.2 : 0.14);
+    }
+
+    // 3. Modern Trap / Electronic Hi-Hat Pattern
     if (isPlaying) {
-      if (step % 4 === 0) {
-        this.playKick(when, 0.22);
+      if (step % 2 === 0 || step >= 26) {
+        const isOpen = step === 6 || step === 22;
+        this.playHiHat(when, isOpen ? 0.085 : step >= 26 ? 0.045 : 0.055, isOpen);
       }
-      if (step % 2 === 1) {
-        this.playShaker(when, step % 4 === 3 ? 0.05 : 0.03);
-      }
-      // Bouncy Bassline
-      const bassHz = RUN_BASS_HZ[step];
-      this.playPluck(bassHz, when, 0.16, 'triangle', 0.16, false);
-    } else if (step % 8 === 0) {
-      // Soft atmospheric Himalayan singing-bowl anchor on title
-      this.playPluck(146.83, when, 0.6, 'sine', 0.12, true);
+    } else if (step % 2 === 0 || step === 15 || step === 31) {
+      this.playHiHat(when, step % 4 === 2 ? 0.048 : 0.025, step === 14);
     }
 
-    // 2. Warm Kalimba / Marimba Arpeggio Chords
-    const chord = [293.66, 369.99, 440.0, 587.33];
-    if (isPlaying || step % 2 === 0) {
-      const arpHz = chord[(step + (step >= 8 ? 1 : 0)) % chord.length];
-      this.playPluck(arpHz, when, 0.14, 'sine', isPlaying ? 0.075 : 0.065, true);
+    // 4. Deep Sub-808 + Resonant Synth Growl Bassline
+    const bassHz = (isPlaying ? RUN_BASS_HZ : TITLE_BASS_HZ)[step];
+    if (bassHz) {
+      this.playModernBass(
+        bassHz,
+        when,
+        isPlaying ? 0.22 : 0.38,
+        isPlaying ? 0.42 : 0.36
+      );
     }
 
-    // 3. Soaring Nepali-Pentatonic Bansuri Flute Lead
-    const melHz = (isPlaying ? RUN_MELODY_HZ : TITLE_MELODY_HZ)[step];
-    if (melHz) {
-      this.playFluteNote(melHz, when, isPlaying ? 0.24 : 0.36, isPlaying ? 0.095 : 0.08);
+    // 5. Lush Sidechained Future-Bass Synth Chords
+    const isChordHit = isPlaying
+      ? step % 8 === 0 || step % 8 === 3 || step % 8 === 6
+      : step % 8 === 0;
+    if (isChordHit) {
+      this.playModernChord(
+        chord,
+        when,
+        isPlaying ? 0.22 : 0.46,
+        isPlaying ? 0.09 : 0.08
+      );
+    }
+
+    // 6. Modern Catchy Synth Pluck Lead
+    const leadHz = (isPlaying ? RUN_LEAD_HZ : TITLE_LEAD_HZ)[step];
+    if (leadHz) {
+      this.playModernLead(
+        leadHz,
+        when,
+        isPlaying ? 0.19 : 0.28,
+        isPlaying ? 0.11 : 0.085
+      );
     }
   }
 
-  private playKick(when: number, level: number): void {
-    if (!this.ctx || !this.musicBus) return;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(128, when);
-    osc.frequency.exponentialRampToValueAtTime(44, when + 0.09);
-    gain.gain.setValueAtTime(level, when);
-    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
-    osc.connect(gain);
-    gain.connect(this.musicBus);
-    osc.start(when);
-    osc.stop(when + 0.13);
+  private playModernKick(when: number, level: number): void {
+    if (!this.ctx || !this.bassBus || !this.musicBus) return;
+    // Deep 808 Sub Body -> bassBus for chest thump
+    const subOsc = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(168, when);
+    subOsc.frequency.exponentialRampToValueAtTime(52, when + 0.042);
+    subOsc.frequency.exponentialRampToValueAtTime(40, when + 0.21);
+
+    subGain.gain.setValueAtTime(0.001, when);
+    subGain.gain.linearRampToValueAtTime(level, when + 0.004);
+    subGain.gain.setValueAtTime(level * 0.82, when + 0.05);
+    subGain.gain.exponentialRampToValueAtTime(0.001, when + 0.24);
+
+    subOsc.connect(subGain);
+    subGain.connect(this.bassBus);
+    subOsc.start(when);
+    subOsc.stop(when + 0.25);
+
+    // Tight Transient Punch Click -> musicBus
+    const clickOsc = this.ctx.createOscillator();
+    const clickGain = this.ctx.createGain();
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(340, when);
+    clickOsc.frequency.exponentialRampToValueAtTime(90, when + 0.025);
+    clickGain.gain.setValueAtTime(level * 0.42, when);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, when + 0.03);
+    clickOsc.connect(clickGain);
+    clickGain.connect(this.musicBus);
+    clickOsc.start(when);
+    clickOsc.stop(when + 0.035);
   }
 
-  private playShaker(when: number, level: number): void {
+  private playModernClap(when: number, level: number): void {
+    if (!this.ctx || !this.musicBus || !this.noiseBuffer) return;
+    // Crisp Snare Body
+    const body = this.ctx.createOscillator();
+    const bGain = this.ctx.createGain();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(215, when);
+    body.frequency.exponentialRampToValueAtTime(118, when + 0.065);
+    bGain.gain.setValueAtTime(level * 0.72, when);
+    bGain.gain.exponentialRampToValueAtTime(0.001, when + 0.09);
+    body.connect(bGain);
+    bGain.connect(this.musicBus);
+    body.start(when);
+    body.stop(when + 0.1);
+
+    // Layered Wide Clap Snap
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1750;
+    bp.Q.value = 0.85;
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(level * 0.9, when);
+    nGain.gain.exponentialRampToValueAtTime(0.001, when + 0.125);
+    src.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(this.musicBus);
+    src.start(when, Math.random() * 0.4, 0.14);
+  }
+
+  private playHiHat(when: number, level: number, open: boolean): void {
     if (!this.ctx || !this.musicBus || !this.noiseBuffer) return;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const hp = this.ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 4200;
+    hp.frequency.value = open ? 6400 : 8200;
     const gain = this.ctx.createGain();
+    const dur = open ? 0.11 : 0.032;
     gain.gain.setValueAtTime(level, when);
-    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.045);
+    gain.gain.exponentialRampToValueAtTime(0.001, when + dur);
     src.connect(hp);
     hp.connect(gain);
     gain.connect(this.musicBus);
-    src.start(when, Math.random() * 0.8, 0.05);
+    src.start(when, Math.random() * 0.7, dur + 0.01);
   }
 
-  private playPluck(
-    freq: number,
-    when: number,
-    dur: number,
-    type: OscillatorType,
-    level: number,
-    withEcho: boolean
-  ): void {
-    if (!this.ctx || !this.musicBus) return;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, when);
-    gain.gain.setValueAtTime(0.001, when);
-    gain.gain.linearRampToValueAtTime(level, when + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, when + dur);
-    osc.connect(gain);
-    gain.connect(this.musicBus);
-    if (withEcho && this.echoSend) {
-      gain.connect(this.echoSend);
+  private playModernBass(freq: number, when: number, dur: number, level: number): void {
+    if (!this.ctx || !this.bassBus) return;
+
+    // 1. Pure Sub-Bass Sine Layer (deep weight)
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(freq, when);
+    subGain.gain.setValueAtTime(0.001, when);
+    subGain.gain.linearRampToValueAtTime(level, when + 0.01);
+    subGain.gain.setValueAtTime(level * 0.85, when + dur * 0.55);
+    subGain.gain.exponentialRampToValueAtTime(0.001, when + dur);
+    sub.connect(subGain);
+    subGain.connect(this.bassBus);
+    sub.start(when);
+    sub.stop(when + dur + 0.02);
+
+    // 2. Detuned Saw Pluck Layer 1 octave above (modern EDM bass texture)
+    const sawA = this.ctx.createOscillator();
+    const sawB = this.ctx.createOscillator();
+    sawA.type = 'sawtooth';
+    sawB.type = 'sawtooth';
+    sawA.frequency.setValueAtTime(freq * 2 * 0.994, when);
+    sawB.frequency.setValueAtTime(freq * 2 * 1.006, when);
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 2.8;
+    lp.frequency.setValueAtTime(1150, when);
+    lp.frequency.exponentialRampToValueAtTime(190, when + Math.min(dur, 0.16));
+
+    const sawGain = this.ctx.createGain();
+    sawGain.gain.setValueAtTime(0.001, when);
+    sawGain.gain.linearRampToValueAtTime(level * 0.42, when + 0.008);
+    sawGain.gain.exponentialRampToValueAtTime(0.001, when + dur);
+
+    sawA.connect(lp);
+    sawB.connect(lp);
+    lp.connect(sawGain);
+    sawGain.connect(this.bassBus);
+    sawA.start(when);
+    sawB.start(when);
+    sawA.stop(when + dur + 0.02);
+    sawB.stop(when + dur + 0.02);
+  }
+
+  private playModernChord(freqs: number[], when: number, dur: number, level: number): void {
+    if (!this.ctx || !this.musicDuckBus) return;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 1.2;
+    lp.frequency.setValueAtTime(2200, when);
+    lp.frequency.exponentialRampToValueAtTime(720, when + dur);
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.001, when);
+    env.gain.linearRampToValueAtTime(level, when + 0.015);
+    env.gain.exponentialRampToValueAtTime(0.001, when + dur);
+
+    lp.connect(env);
+    env.connect(this.musicDuckBus);
+    if (this.echoSend) env.connect(this.echoSend);
+
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = this.ctx.createOscillator();
+      osc.type = i % 2 === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freqs[i], when);
+      osc.detune.value = (i - 1.5) * 7;
+      osc.connect(lp);
+      osc.start(when);
+      osc.stop(when + dur + 0.02);
     }
-    osc.start(when);
-    osc.stop(when + dur + 0.02);
   }
 
-  private playFluteNote(freq: number, when: number, dur: number, level: number): void {
+  private playModernLead(freq: number, when: number, dur: number, level: number): void {
     if (!this.ctx || !this.musicBus) return;
-    const osc = this.ctx.createOscillator();
-    const overtone = this.ctx.createOscillator();
-    const lfo = this.ctx.createOscillator();
-    const lfoGain = this.ctx.createGain();
+    const main = this.ctx.createOscillator();
+    const subOct = this.ctx.createOscillator();
+    const lp = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
 
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq * 0.985, when);
-    osc.frequency.linearRampToValueAtTime(freq, when + 0.035);
+    main.type = 'sawtooth';
+    main.frequency.setValueAtTime(freq, when);
+    subOct.type = 'triangle';
+    subOct.frequency.setValueAtTime(freq * 0.5, when);
 
-    overtone.type = 'triangle';
-    overtone.frequency.setValueAtTime(freq * 2, when);
-    const otGain = this.ctx.createGain();
-    otGain.gain.value = 0.14;
-
-    lfo.frequency.value = 5.2;
-    lfoGain.gain.value = freq * 0.011;
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
+    lp.type = 'lowpass';
+    lp.Q.value = 1.6;
+    lp.frequency.setValueAtTime(3600, when);
+    lp.frequency.exponentialRampToValueAtTime(1100, when + dur);
 
     gain.gain.setValueAtTime(0.001, when);
-    gain.gain.linearRampToValueAtTime(level, when + 0.035);
-    gain.gain.setValueAtTime(level * 0.85, when + dur * 0.65);
+    gain.gain.linearRampToValueAtTime(level, when + 0.01);
+    gain.gain.setValueAtTime(level * 0.65, when + dur * 0.5);
     gain.gain.exponentialRampToValueAtTime(0.001, when + dur);
 
-    osc.connect(gain);
-    overtone.connect(otGain);
-    otGain.connect(gain);
+    main.connect(lp);
+    subOct.connect(lp);
+    lp.connect(gain);
     gain.connect(this.musicBus);
     if (this.echoSend) gain.connect(this.echoSend);
 
-    osc.start(when);
-    overtone.start(when);
-    lfo.start(when);
-    osc.stop(when + dur + 0.03);
-    overtone.stop(when + dur + 0.03);
-    lfo.stop(when + dur + 0.03);
+    main.start(when);
+    subOct.start(when);
+    main.stop(when + dur + 0.02);
+    subOct.stop(when + dur + 0.02);
   }
 
   private get sfxTarget(): AudioNode | null {
@@ -619,30 +872,102 @@ export class SledAudioEngine {
     const now = this.ctx.currentTime;
     if (!active || this.muted || this.ctx.state !== 'running') {
       this.slideGain.gain.setTargetAtTime(0, now, 0.05);
+      this.slideSubGain?.gain.setTargetAtTime(0, now, 0.05);
       this.windGain.gain.setTargetAtTime(0, now, 0.05);
       return;
     }
 
-    // Wind swish grows cleanly with air-time, speed, and rocket boost
-    const windLevel = (isGrounded ? 0.015 : 0.052) + this.speedNorm * 0.04 + (isBoosting ? 0.055 : 0);
-    const windFreq = 620 + this.speedNorm * 780 + (isBoosting ? 500 : 0);
+    // Realistic slipstream air rush grows dynamically with velocity & altitude
+    const windLevel = (isGrounded ? 0.018 : 0.058) + this.speedNorm * 0.048 + (isBoosting ? 0.055 : 0);
+    const windFreq = 640 + this.speedNorm * 820 + (isBoosting ? 540 : 0);
     this.windFilter.frequency.setTargetAtTime(windFreq, now, 0.06);
     this.windGain.gain.setTargetAtTime(windLevel, now, 0.06);
 
     if (!isGrounded) {
-      this.slideGain.gain.setTargetAtTime(0.004, now, 0.05);
+      this.slideGain.gain.setTargetAtTime(0.003, now, 0.05);
+      this.slideSubGain?.gain.setTargetAtTime(0.002, now, 0.05);
       return;
     }
 
     if (surface === 'water') {
-      this.slideFilter.frequency.setTargetAtTime(760 + this.speedNorm * 620, now, 0.05);
-      this.slideGain.gain.setTargetAtTime(0.06 + this.speedNorm * 0.045, now, 0.05);
+      this.slideFilter.frequency.setTargetAtTime(840 + this.speedNorm * 680, now, 0.05);
+      this.slideGain.gain.setTargetAtTime(0.068 + this.speedNorm * 0.052, now, 0.05);
+      this.slideSubFilter?.frequency.setTargetAtTime(240 + this.speedNorm * 120, now, 0.06);
+      this.slideSubGain?.gain.setTargetAtTime(0.052 + this.speedNorm * 0.036, now, 0.06);
+
+      // Subtle hydroplane water spray burble while skimming Phewa Lake
+      const nowMs = performance.now();
+      if (nowMs >= this.nextWaterLapMs && this.noiseBuffer && this.sfxTarget) {
+        this.nextWaterLapMs = nowMs + 140 + Math.random() * 210;
+        const drop = this.ctx.createOscillator();
+        const dGain = this.ctx.createGain();
+        drop.type = 'sine';
+        const f = 520 + Math.random() * 440;
+        drop.frequency.setValueAtTime(f, now);
+        drop.frequency.exponentialRampToValueAtTime(f * 1.48, now + 0.04);
+        dGain.gain.setValueAtTime(0.018 + this.speedNorm * 0.014, now);
+        dGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+        drop.connect(dGain);
+        dGain.connect(this.sfxTarget);
+        drop.start(now);
+        drop.stop(now + 0.06);
+      }
+    } else if (surface === 'wood' || surface === 'roof') {
+      this.slideFilter.frequency.setTargetAtTime(520 + this.speedNorm * 320, now, 0.04);
+      this.slideGain.gain.setTargetAtTime(0.055 + this.speedNorm * 0.04, now, 0.04);
+      this.slideSubFilter?.frequency.setTargetAtTime(340 + this.speedNorm * 110, now, 0.04);
+      this.slideSubGain?.gain.setTargetAtTime(0.075 + this.speedNorm * 0.045, now, 0.04);
     } else if (surface === 'grass') {
-      this.slideFilter.frequency.setTargetAtTime(480 + this.speedNorm * 400, now, 0.05);
-      this.slideGain.gain.setTargetAtTime(0.05 + this.speedNorm * 0.035, now, 0.05);
+      this.slideFilter.frequency.setTargetAtTime(640 + this.speedNorm * 460, now, 0.05);
+      this.slideGain.gain.setTargetAtTime(0.054 + this.speedNorm * 0.038, now, 0.05);
+      this.slideSubFilter?.frequency.setTargetAtTime(190, now, 0.06);
+      this.slideSubGain?.gain.setTargetAtTime(0.025 + this.speedNorm * 0.018, now, 0.06);
     } else {
-      this.slideFilter.frequency.setTargetAtTime(360 + this.speedNorm * 320, now, 0.05);
-      this.slideGain.gain.setTargetAtTime(0.038 + this.speedNorm * 0.028, now, 0.05);
+      this.slideFilter.frequency.setTargetAtTime(1180 + this.speedNorm * 580, now, 0.05);
+      this.slideGain.gain.setTargetAtTime(0.046 + this.speedNorm * 0.034, now, 0.05);
+      this.slideSubFilter?.frequency.setTargetAtTime(280 + this.speedNorm * 100, now, 0.05);
+      this.slideSubGain?.gain.setTargetAtTime(0.04 + this.speedNorm * 0.025, now, 0.05);
+    }
+  }
+
+  public updateRocketLoop(activeRocket: boolean, activeBoost: boolean): void {
+    if (!this.ctx || !this.rocketSubGain || !this.rocketJetGain || !this.rocketJetFilter) return;
+    const now = this.ctx.currentTime;
+    if (this.muted || this.ctx.state !== 'running' || (!activeRocket && !activeBoost)) {
+      this.rocketSubGain.gain.setTargetAtTime(0, now, 0.08);
+      this.rocketJetGain.gain.setTargetAtTime(0, now, 0.08);
+      return;
+    }
+
+    if (activeRocket) {
+      // Heavy realistic continuous rocket combustion rumble + supersonic afterburner roar
+      this.rocketSubGain.gain.setTargetAtTime(0.24, now, 0.08);
+      this.rocketJetFilter.frequency.setTargetAtTime(1180 + Math.sin(now * 13) * 190, now, 0.05);
+      this.rocketJetGain.gain.setTargetAtTime(0.16, now, 0.08);
+
+      // Stochastic exhaust flame crackle snaps
+      const nowMs = performance.now();
+      if (nowMs >= this.nextRocketCrackleMs && this.noiseBuffer && this.sfxTarget) {
+        this.nextRocketCrackleMs = nowMs + 75 + Math.random() * 125;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1750 + Math.random() * 1900;
+        bp.Q.value = 2.6;
+        const cGain = this.ctx.createGain();
+        cGain.gain.setValueAtTime(0.055 + Math.random() * 0.04, now);
+        cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+        src.connect(bp);
+        bp.connect(cGain);
+        cGain.connect(this.sfxTarget);
+        src.start(now, Math.random() * 1.4, 0.05);
+      }
+    } else {
+      // Lighter turbo boost jet stream
+      this.rocketSubGain.gain.setTargetAtTime(0.09, now, 0.06);
+      this.rocketJetFilter.frequency.setTargetAtTime(1450, now, 0.06);
+      this.rocketJetGain.gain.setTargetAtTime(0.075, now, 0.06);
     }
   }
 
@@ -806,15 +1131,46 @@ export class SledAudioEngine {
     const now = this.ctx.currentTime;
     const baseFreq = PENTA_COIN_HZ[Math.min(PENTA_COIN_HZ.length - 1, Math.max(0, combo - 1))];
 
-    // Fundamental + bright bell octave shimmer
+    // 1. Crisp physical gold-disc strike transient click
+    if (this.noiseBuffer) {
+      const clickSrc = this.ctx.createBufferSource();
+      clickSrc.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 3400;
+      const cGain = this.ctx.createGain();
+      cGain.gain.setValueAtTime(0.065, now);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
+      clickSrc.connect(hp);
+      hp.connect(cGain);
+      cGain.connect(this.sfxTarget);
+      clickSrc.start(now, Math.random() * 0.8, 0.022);
+    }
+
+    // 2. Realistic inharmonic gold coin metallic ring (1 : 2.756 : 5.40 disc modes)
+    [2.756, 5.4].forEach((ratio, idx) => {
+      if (!this.ctx || !this.sfxTarget) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(Math.min(7200, baseFreq * ratio), now);
+      gain.gain.setValueAtTime(idx === 0 ? 0.042 : 0.024, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + (idx === 0 ? 0.13 : 0.08));
+      osc.connect(gain);
+      gain.connect(this.sfxTarget);
+      osc.start(now);
+      osc.stop(now + 0.14);
+    });
+
+    // 3. Cheerful ascending harmonic combo chime
     [1, 1.5].forEach((mult, idx) => {
       if (!this.ctx || !this.sfxTarget) return;
-      const t = now + idx * 0.045;
+      const t = now + idx * 0.042;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = idx === 0 ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(baseFreq * mult, t);
-      gain.gain.setValueAtTime(idx === 0 ? 0.11 : 0.08, t);
+      gain.gain.setValueAtTime(idx === 0 ? 0.095 : 0.072, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
       osc.connect(gain);
       gain.connect(this.sfxTarget);
@@ -973,6 +1329,88 @@ export class SledAudioEngine {
     });
   }
 
+  public playMagnetPickup(): void {
+    if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    [440, 659.25, 880, 1318.5].forEach((hz, idx) => {
+      if (!this.ctx || !this.sfxTarget) return;
+      const t = now + idx * 0.042;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx === 0 ? 'sawtooth' : 'sine';
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2600, t);
+      osc.frequency.setValueAtTime(hz, t);
+      osc.frequency.exponentialRampToValueAtTime(hz * 1.12, t + 0.16);
+      gain.gain.setValueAtTime(0.09, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.sfxTarget);
+      if (this.echoSend) gain.connect(this.echoSend);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  public playShieldPickup(): void {
+    if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 1046.5].forEach((hz, idx) => {
+      if (!this.ctx || !this.sfxTarget) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(hz * 0.9, now);
+      osc.frequency.exponentialRampToValueAtTime(hz * 1.05, now + 0.34);
+      gain.gain.setValueAtTime(0.085, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      osc.connect(gain);
+      gain.connect(this.sfxTarget);
+      if (this.echoSend) gain.connect(this.echoSend);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    });
+  }
+
+  public playShieldBreak(): void {
+    if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+
+    [1174.66, 783.99, 523.25].forEach((hz, idx) => {
+      if (!this.ctx || !this.sfxTarget) return;
+      const t = now + idx * 0.035;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(hz, t);
+      osc.frequency.exponentialRampToValueAtTime(hz * 0.65, t + 0.18);
+      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(gain);
+      gain.connect(this.sfxTarget);
+      if (this.echoSend) gain.connect(this.echoSend);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1600, now);
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.16, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      src.connect(hp);
+      hp.connect(nGain);
+      nGain.connect(this.sfxTarget);
+      src.start(now, 0.05, 0.25);
+    }
+  }
+
   public playBusHorn(): void {
     if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
@@ -1071,6 +1509,57 @@ export class SledAudioEngine {
     revGain.connect(this.sfxTarget);
     rev.start(now);
     rev.stop(now + 0.19);
+  }
+
+  public playTrainHorn(): void {
+    if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+
+    // Resonant twin-chime express train horn chord (D4 + F#4 + A4)
+    [0, 0.24].forEach((offset, idx) => {
+      const dur = idx === 0 ? 0.18 : 0.34;
+      [293.66, 369.99, 440.0].forEach((hz) => {
+        if (!this.ctx || !this.sfxTarget) return;
+        const osc = this.ctx.createOscillator();
+        const lp = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(hz, now + offset);
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1150, now + offset);
+
+        gain.gain.setValueAtTime(0.001, now + offset);
+        gain.gain.linearRampToValueAtTime(0.036, now + offset + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(this.sfxTarget);
+        if (this.echoSend) gain.connect(this.echoSend);
+        osc.start(now + offset);
+        osc.stop(now + offset + dur + 0.02);
+      });
+    });
+
+    // Metallic rail-joint clack-clack rhythm
+    if (this.noiseBuffer) {
+      [0.02, 0.12, 0.28, 0.38].forEach((delay) => {
+        if (!this.ctx || !this.sfxTarget || !this.noiseBuffer) return;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1850;
+        bp.Q.value = 2.4;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.07, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.045);
+        src.connect(bp);
+        bp.connect(gain);
+        gain.connect(this.sfxTarget);
+        src.start(now + delay, Math.random() * 0.6, 0.05);
+      });
+    }
   }
 
   public playAnimalCue(kind: 'chicken' | 'goat' | 'yak'): void {
@@ -1288,8 +1777,13 @@ export class SledAudioEngine {
       this.musicBus = null;
       this.slideGain = null;
       this.slideFilter = null;
+      this.slideSubGain = null;
+      this.slideSubFilter = null;
       this.windGain = null;
       this.windFilter = null;
+      this.rocketSubGain = null;
+      this.rocketJetGain = null;
+      this.rocketJetFilter = null;
       this.weatherBus = null;
       this.weatherWindGain = null;
       this.weatherWhistleGain = null;

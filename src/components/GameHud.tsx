@@ -1,5 +1,5 @@
 import React from 'react';
-import { CloudRain, Pause, Rocket, RotateCcw, Sun, Volume2, VolumeX, Wind, Zap } from 'lucide-react';
+import { CloudRain, Magnet, Pause, Rocket, RotateCcw, Shield, Sun, Volume2, VolumeX, Wind, Zap } from 'lucide-react';
 import { BIOME_LABELS, WEATHER_LABELS } from '../game/rules';
 import type { HudSnapshot } from '../game/types';
 
@@ -29,9 +29,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:p-5">
       {/* Top Perimeter Clusters */}
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
         {/* Top-Left: Distance, Coins, Hearts, Region, Timed Boost & Rocket Meter */}
-        <div className="flex flex-col gap-1.5 sm:gap-2">
+        <div className="min-w-0 flex-1 flex flex-col gap-1.5 sm:gap-2">
           <div className="flex items-baseline gap-2.5 sm:gap-3">
             <span
               data-testid="hud-distance"
@@ -46,9 +46,9 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-3 text-[11px] sm:text-sm font-bold text-white hud-stroke-sm whitespace-nowrap">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-3 text-[11px] sm:text-sm font-bold text-white hud-stroke-sm">
             {/* Inline Coin Icon + Count */}
-            <span className="inline-flex items-center gap-1 sm:gap-1.5 font-mono-num">
+            <span className="inline-flex items-center gap-1 sm:gap-1.5 font-mono-num whitespace-nowrap">
               <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true">
                 <circle cx="12" cy="12" r="9.5" fill="#fbbf24" stroke="#0f172a" strokeWidth="2.5" />
                 <rect x="9.5" y="9.5" width="5" height="5" transform="rotate(45 12 12)" fill="#78350f" />
@@ -58,11 +58,11 @@ export const GameHud: React.FC<GameHudProps> = ({
 
             <span aria-hidden="true" className="text-white/70">·</span>
 
-            <span className="text-amber-100 truncate max-w-[115px] sm:max-w-none">{BIOME_LABELS[hud.biome]}</span>
+            <span className="text-amber-100 truncate max-w-[92px] sm:max-w-none">{BIOME_LABELS[hud.biome]}</span>
 
             <span aria-hidden="true" className="text-white/70">·</span>
 
-            <span data-testid="hud-weather" className="inline-flex items-center gap-1 text-sky-100">
+            <span data-testid="hud-weather" className="inline-flex items-center gap-1 text-sky-100 whitespace-nowrap">
               {hud.weather === 'sunny' ? (
                 <Sun className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
               ) : hud.weather === 'windy' ? (
@@ -150,11 +150,34 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <span>{boostReady ? '2x TAP BOOST READY' : 'NITRO CHARGING'}</span>
               </span>
             )}
+
+            {(hud.isMagnetActive || hud.hasShield) && (
+              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                {hud.isMagnetActive && (
+                  <span
+                    data-testid="hud-magnet-timer"
+                    className="inline-flex items-center gap-1 whitespace-nowrap font-display text-xs font-extrabold tracking-wide text-amber-300 font-mono-num hud-stroke-sm"
+                  >
+                    <Magnet className="h-3.5 w-3.5 text-rose-400 shrink-0" aria-hidden="true" />
+                    <span>MAGNET · {hud.magnetRemainingSec.toFixed(1)}s</span>
+                  </span>
+                )}
+                {hud.hasShield && (
+                  <span
+                    data-testid="hud-shield-timer"
+                    className="inline-flex items-center gap-1 whitespace-nowrap font-display text-xs font-extrabold tracking-wide text-cyan-300 font-mono-num hud-stroke-sm"
+                  >
+                    <Shield className="h-3.5 w-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                    <span>SHIELD · {hud.shieldRemainingSec.toFixed(1)}s</span>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
         {/* Top-Right Utility Controls */}
-        <div className="flex items-center gap-2 pointer-events-auto">
+        <div className="shrink-0 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
           <button
             type="button"
             tabIndex={-1}
@@ -164,14 +187,14 @@ export const GameHud: React.FC<GameHudProps> = ({
               e.currentTarget.blur();
               onCycleWeather();
             }}
-            className="touch-manipulation flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/95 active:scale-95 transition-transform"
+            className="touch-manipulation flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/95 active:scale-95 transition-transform"
           >
             {hud.weather === 'sunny' ? (
-              <Sun className="h-4.5 w-4.5 text-amber-300" />
+              <Sun className="h-4 w-4 sm:h-4.5 sm:w-4.5 text-amber-300" />
             ) : hud.weather === 'windy' ? (
-              <Wind className="h-4.5 w-4.5 text-sky-300" />
+              <Wind className="h-4 w-4 sm:h-4.5 sm:w-4.5 text-sky-300" />
             ) : (
-              <CloudRain className="h-4.5 w-4.5 text-blue-300" />
+              <CloudRain className="h-4 w-4 sm:h-4.5 sm:w-4.5 text-blue-300" />
             )}
           </button>
           <button
@@ -182,9 +205,9 @@ export const GameHud: React.FC<GameHudProps> = ({
               e.currentTarget.blur();
               onToggleMute();
             }}
-            className="touch-manipulation flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/95 active:scale-95 transition-transform"
+            className="touch-manipulation flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/95 active:scale-95 transition-transform"
           >
-            {muted ? <VolumeX className="h-4.5 w-4.5" /> : <Volume2 className="h-4.5 w-4.5" />}
+            {muted ? <VolumeX className="h-4 w-4 sm:h-4.5 sm:w-4.5" /> : <Volume2 className="h-4 w-4 sm:h-4.5 sm:w-4.5" />}
           </button>
           <button
             type="button"
@@ -194,9 +217,9 @@ export const GameHud: React.FC<GameHudProps> = ({
               e.currentTarget.blur();
               onRestart();
             }}
-            className="touch-manipulation flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/95 active:scale-95 transition-transform"
+            className="touch-manipulation flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/95 active:scale-95 transition-transform"
           >
-            <RotateCcw className="h-4.5 w-4.5" />
+            <RotateCcw className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
           </button>
           <button
             type="button"
@@ -206,9 +229,9 @@ export const GameHud: React.FC<GameHudProps> = ({
               e.currentTarget.blur();
               onPause();
             }}
-            className="touch-manipulation flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/95 active:scale-95 transition-transform"
+            className="touch-manipulation flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/95 active:scale-95 transition-transform"
           >
-            <Pause className="h-4.5 w-4.5" />
+            <Pause className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
           </button>
         </div>
       </div>

@@ -44,6 +44,16 @@ export interface ProceduralTextureSet {
   bunnyFurMap: THREE.CanvasTexture;
   bunnyFurBump: THREE.CanvasTexture;
   bunnyFurNormal: THREE.CanvasTexture;
+  coinFaceMap: THREE.CanvasTexture;
+  coinFaceBump: THREE.CanvasTexture;
+  cityRoadMap: THREE.CanvasTexture;
+  sidewalkMap: THREE.CanvasTexture;
+  shopfrontMap: THREE.CanvasTexture;
+  shopfrontEmissiveMap: THREE.CanvasTexture;
+  verticalSignMap: THREE.CanvasTexture;
+  skyscraperMap: THREE.CanvasTexture;
+  skyscraperEmissiveMap: THREE.CanvasTexture;
+  billboardMaps: Record<'city' | 'lake' | 'china' | 'india' | 'america', THREE.CanvasTexture>;
   dispose: () => void;
 }
 
@@ -1013,6 +1023,387 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   }
   const indiaPalaceMap = finalizeTexture(inC, true, maxAniso, 1, 3);
 
+  // 25. Ultra-Detailed Minted 24K Gold Coin Face Albedo & Relief Bump Map
+  const [coinC, cCtx] = makeCanvas(S, S);
+  const [coinBC, cbCtx] = makeCanvas(S, S);
+  const coinGrad = cCtx.createRadialGradient(112, 108, 12, 128, 128, 124);
+  coinGrad.addColorStop(0, '#fef08a');
+  coinGrad.addColorStop(0.35, '#fbbf24');
+  coinGrad.addColorStop(0.78, '#d97706');
+  coinGrad.addColorStop(1, '#92400e');
+  cCtx.fillStyle = coinGrad;
+  cCtx.fillRect(0, 0, S, S);
+
+  cbCtx.fillStyle = '#505050';
+  cbCtx.fillRect(0, 0, S, S);
+  cbCtx.fillStyle = '#8a8a8a';
+  cbCtx.beginPath();
+  cbCtx.arc(128, 128, 118, 0, Math.PI * 2);
+  cbCtx.fill();
+
+  // Concentric brushed lathe grooves & chapter border rings
+  for (let r = 34; r <= 116; r += 5) {
+    cCtx.strokeStyle = r % 10 === 0 ? 'rgba(255,251,235,0.22)' : 'rgba(120,53,15,0.18)';
+    cCtx.lineWidth = 1.2;
+    cCtx.beginPath();
+    cCtx.arc(128, 128, r, 0, Math.PI * 2);
+    cCtx.stroke();
+  }
+  // Radial guilloché sunburst pattern
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    cCtx.strokeStyle = i % 2 === 0 ? 'rgba(254,240,138,0.28)' : 'rgba(146,64,14,0.2)';
+    cCtx.lineWidth = 1.4;
+    cCtx.beginPath();
+    cCtx.moveTo(128 + Math.cos(a) * 34, 128 + Math.sin(a) * 34);
+    cCtx.lineTo(128 + Math.cos(a) * 94, 128 + Math.sin(a) * 94);
+    cCtx.stroke();
+
+    cbCtx.strokeStyle = i % 2 === 0 ? '#a8a8a8' : '#707070';
+    cbCtx.lineWidth = 1.4;
+    cbCtx.beginPath();
+    cbCtx.moveTo(128 + Math.cos(a) * 36, 128 + Math.sin(a) * 36);
+    cbCtx.lineTo(128 + Math.cos(a) * 92, 128 + Math.sin(a) * 92);
+    cbCtx.stroke();
+  }
+  // Outer milled denticle pearls (36 embossed beads)
+  for (let i = 0; i < 36; i++) {
+    const a = (i / 36) * Math.PI * 2;
+    const px = 128 + Math.cos(a) * 108;
+    const py = 128 + Math.sin(a) * 108;
+    cCtx.fillStyle = '#fef3c7';
+    cCtx.beginPath();
+    cCtx.arc(px, py, 3.2, 0, Math.PI * 2);
+    cCtx.fill();
+    cbCtx.fillStyle = '#f2f2f2';
+    cbCtx.beginPath();
+    cbCtx.arc(px, py, 3.4, 0, Math.PI * 2);
+    cbCtx.fill();
+  }
+  // Outer & inner embossed chapter rings + micro-engraved tick marks
+  [96, 76].forEach((rad, idx) => {
+    cCtx.strokeStyle = idx === 0 ? '#78350f' : '#fef08a';
+    cCtx.lineWidth = idx === 0 ? 3.5 : 2.5;
+    cCtx.beginPath();
+    cCtx.arc(128, 128, rad, 0, Math.PI * 2);
+    cCtx.stroke();
+
+    cbCtx.strokeStyle = '#ffffff';
+    cbCtx.lineWidth = 3.5;
+    cbCtx.beginPath();
+    cbCtx.arc(128, 128, rad, 0, Math.PI * 2);
+    cbCtx.stroke();
+  });
+  // Engraved mint lettering dots between outer and inner ring ("KHARAYO GOLD")
+  cCtx.fillStyle = '#78350f';
+  cCtx.font = 'bold 14px sans-serif';
+  cCtx.textAlign = 'center';
+  cCtx.textBaseline = 'middle';
+  const mintChars = '★ KHARAYO ★ WORLD TOUR ★ ';
+  for (let i = 0; i < mintChars.length; i++) {
+    const a = (i / mintChars.length) * Math.PI * 2 - Math.PI / 2;
+    cCtx.save();
+    cCtx.translate(128 + Math.cos(a) * 86, 128 + Math.sin(a) * 86);
+    cCtx.rotate(a + Math.PI / 2);
+    cCtx.fillText(mintChars[i], 0, 0);
+    cCtx.restore();
+  }
+  const coinFaceMap = finalizeTexture(coinC, true, maxAniso, 1, 1, true);
+  const coinFaceBump = finalizeTexture(coinBC, false, maxAniso, 1, 1, true);
+
+  // 26. Multi-Lane Urban Downtown Boulevard Asphalt + Zebra Crosswalks & Sidewalk Curbs
+  const [cityRdC, crCtx] = makeCanvas(S, S);
+  const crImg = crCtx.createImageData(S, S);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const n = fbmTile(x / S, y / S, 12, 3, 2609);
+      const grit = hash2(x, y, S, 2657);
+      const isSidewalk = x < 24 || x >= S - 24;
+      const v = isSidewalk ? Math.round(118 + n * 24 + grit * 14) : Math.round(28 + n * 16 + grit * 14);
+      const idx = (y * S + x) * 4;
+      crImg.data[idx] = v;
+      crImg.data[idx + 1] = v + (isSidewalk ? 2 : 3);
+      crImg.data[idx + 2] = v + (isSidewalk ? 6 : 10);
+      crImg.data[idx + 3] = 255;
+    }
+  }
+  crCtx.putImageData(crImg, 0, 0);
+  // Sidewalk curb lines, concrete joint seams & storm drains
+  crCtx.fillStyle = '#e2e8f0';
+  crCtx.fillRect(22, 0, 4, S);
+  crCtx.fillRect(S - 26, 0, 4, S);
+  crCtx.fillStyle = '#0f172a';
+  [52, 180].forEach((dy) => {
+    crCtx.fillRect(26, dy, 5, 16);
+    crCtx.fillRect(S - 31, dy, 5, 16);
+  });
+  crCtx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+  for (let y = 0; y < S; y += 64) {
+    crCtx.fillRect(0, y, 22, 2);
+    crCtx.fillRect(S - 22, y, 22, 2);
+  }
+  // Subtle roadside bike-lane tint & lane line
+  crCtx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+  crCtx.fillRect(27, 0, 14, S);
+  crCtx.fillRect(S - 41, 0, 14, S);
+  crCtx.fillStyle = 'rgba(248, 250, 252, 0.65)';
+  crCtx.fillRect(41, 0, 2, S);
+  crCtx.fillRect(S - 43, 0, 2, S);
+  // Twin amber center divider lines
+  crCtx.fillStyle = '#facc15';
+  crCtx.fillRect(123, 0, 3, S);
+  crCtx.fillRect(130, 0, 3, S);
+  // Crisp dashed white multi-lane markers
+  crCtx.fillStyle = 'rgba(248, 250, 252, 0.88)';
+  for (let y = 12; y < S; y += 64) {
+    crCtx.fillRect(80, y, 4, 34);
+    crCtx.fillRect(172, y, 4, 34);
+  }
+  // Directional forward road arrow markings & iron manhole cover
+  [60, 196].forEach((ax) => {
+    crCtx.fillStyle = 'rgba(248, 250, 252, 0.55)';
+    crCtx.fillRect(ax - 2, 92, 4, 24);
+    crCtx.beginPath();
+    crCtx.moveTo(ax, 78);
+    crCtx.lineTo(ax - 8, 94);
+    crCtx.lineTo(ax + 8, 94);
+    crCtx.closePath();
+    crCtx.fill();
+  });
+  crCtx.fillStyle = '#1e293b';
+  crCtx.beginPath();
+  crCtx.arc(102, 148, 6, 0, Math.PI * 2);
+  crCtx.fill();
+  crCtx.strokeStyle = '#475569';
+  crCtx.lineWidth = 1.5;
+  crCtx.stroke();
+  // Pedestrian zebra crosswalk strip & stop bar
+  crCtx.fillStyle = 'rgba(248, 250, 252, 0.82)';
+  crCtx.fillRect(44, 198, S - 88, 3);
+  for (let x = 44; x <= S - 54; x += 20) {
+    crCtx.fillRect(x, 208, 11, 34);
+  }
+  const cityRoadMap = finalizeTexture(cityRdC, true, maxAniso, 1, 2);
+
+  // 26b. Urban Concrete Paver Sidewalk + Tactile Yellow Safety Strip
+  const [swC, swalkCtx] = makeCanvas(S, S);
+  swalkCtx.fillStyle = '#64748b';
+  swalkCtx.fillRect(0, 0, S, S);
+  const tileSize = 32;
+  for (let ty = 0; ty < S; ty += tileSize) {
+    for (let tx = 0; tx < S; tx += tileSize) {
+      const shade = 92 + Math.floor(hash2(tx / tileSize, ty / tileSize, 16, 2681) * 24);
+      swalkCtx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 10})`;
+      swalkCtx.fillRect(tx + 1, ty + 1, tileSize - 2, tileSize - 2);
+    }
+  }
+  // Tactile yellow pedestrian strip near curb edge
+  swalkCtx.fillStyle = '#eab308';
+  swalkCtx.fillRect(10, 0, 12, S);
+  swalkCtx.fillStyle = '#ca8a04';
+  for (let y = 4; y < S; y += 8) {
+    swalkCtx.fillRect(12, y, 8, 4);
+  }
+  const sidewalkMap = finalizeTexture(swC, true, maxAniso, 3, 6);
+
+  // 26c. Ground-Floor City Storefront & Café Shop Windows (Albedo + Emissive)
+  const [sfC, sfCtx] = makeCanvas(S, S);
+  const [sfE, sfeCtx] = makeCanvas(S, S);
+  sfCtx.fillStyle = '#1e293b';
+  sfCtx.fillRect(0, 0, S, S);
+  sfeCtx.fillStyle = '#000000';
+  sfeCtx.fillRect(0, 0, S, S);
+  const bayCount = 3;
+  const bayW = S / bayCount;
+  const shopLabels = ['CAFE', 'MART', 'TECH'];
+  const shopSigns = ['#f97316', '#0ea5e9', '#ec4899'];
+  for (let b = 0; b < bayCount; b++) {
+    const bx = b * bayW;
+    // Masonry piers + illuminated shop sign header
+    sfCtx.fillStyle = '#334155';
+    sfCtx.fillRect(bx, 0, 8, S);
+    sfCtx.fillRect(bx + bayW - 8, 0, 8, S);
+    sfCtx.fillStyle = shopSigns[b];
+    sfCtx.fillRect(bx + 10, 18, bayW - 20, 32);
+    sfeCtx.fillStyle = shopSigns[b];
+    sfeCtx.fillRect(bx + 10, 18, bayW - 20, 32);
+    sfCtx.fillStyle = '#ffffff';
+    sfCtx.font = 'bold 16px sans-serif';
+    sfCtx.textAlign = 'center';
+    sfCtx.textBaseline = 'middle';
+    sfCtx.fillText(shopLabels[b], bx + bayW * 0.5, 34);
+    // Warm lit plate-glass display window & interior shelves
+    sfCtx.fillStyle = b === 1 ? '#bae6fd' : '#fde68a';
+    sfCtx.fillRect(bx + 12, 62, bayW - 24, S - 76);
+    sfeCtx.fillStyle = b === 1 ? '#38bdf8' : '#f59e0b';
+    sfeCtx.fillRect(bx + 12, 62, bayW - 24, S - 76);
+    // Storefront glass door + interior furniture silhouettes
+    sfCtx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+    sfCtx.fillRect(bx + 16, 128, bayW - 32, 10);
+    sfCtx.fillRect(bx + 16, 174, bayW - 32, 12);
+    sfCtx.fillRect(bx + bayW * 0.56, 86, 22, S - 100);
+    sfeCtx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+    sfeCtx.fillRect(bx + 16, 128, bayW - 32, 10);
+    sfeCtx.fillRect(bx + 16, 174, bayW - 32, 12);
+  }
+  const shopfrontMap = finalizeTexture(sfC, true, maxAniso, 2, 1, true);
+  const shopfrontEmissiveMap = finalizeTexture(sfE, true, maxAniso, 2, 1, true);
+
+  // 26d. Vertical Neon Blade Sign Texture ("METRO PLAZA 24H")
+  const [vsC, vsCtx] = makeCanvas(128, 512);
+  const vsGrad = vsCtx.createLinearGradient(0, 0, 0, 512);
+  vsGrad.addColorStop(0, '#0f172a');
+  vsGrad.addColorStop(0.5, '#1e1b4b');
+  vsGrad.addColorStop(1, '#312e81');
+  vsCtx.fillStyle = vsGrad;
+  vsCtx.fillRect(0, 0, 128, 512);
+  vsCtx.strokeStyle = '#38bdf8';
+  vsCtx.lineWidth = 8;
+  vsCtx.strokeRect(8, 8, 112, 496);
+  vsCtx.fillStyle = '#facc15';
+  vsCtx.fillRect(20, 24, 88, 36);
+  vsCtx.fillStyle = '#0f172a';
+  vsCtx.font = '900 22px sans-serif';
+  vsCtx.textAlign = 'center';
+  vsCtx.textBaseline = 'middle';
+  vsCtx.fillText('24H', 64, 42);
+  const vLetters = ['M', 'E', 'T', 'R', 'O', '★', 'C', 'I', 'T', 'Y'];
+  vsCtx.fillStyle = '#f8fafc';
+  vsCtx.font = '900 32px sans-serif';
+  vLetters.forEach((ch, idx) => {
+    vsCtx.fillStyle = ch === '★' ? '#facc15' : idx % 2 === 0 ? '#ffffff' : '#7dd3fc';
+    vsCtx.fillText(ch, 64, 100 + idx * 40);
+  });
+  const verticalSignMap = finalizeTexture(vsC, true, maxAniso, 1, 1, true);
+
+  // 27. Skyscraper Illuminated Window Grid (Albedo + Emissive Light Map)
+  const [skyW, swCtx] = makeCanvas(S, S);
+  const [skyE, seCtx] = makeCanvas(S, S);
+  swCtx.fillStyle = '#1e293b';
+  swCtx.fillRect(0, 0, S, S);
+  seCtx.fillStyle = '#000000';
+  seCtx.fillRect(0, 0, S, S);
+
+  const cols = 8;
+  const rows = 12;
+  const cw = S / cols;
+  const rh = S / rows;
+  for (let r = 0; r < rows; r++) {
+    // Concrete floor spandrel slab
+    swCtx.fillStyle = '#334155';
+    swCtx.fillRect(0, r * rh, S, 4);
+    for (let c = 0; c < cols; c++) {
+      const h = hash2(c, r, 32, 2801);
+      const wx = c * cw + 4;
+      const wy = r * rh + 6;
+      const ww = cw - 8;
+      const wh = rh - 9;
+
+      if (h > 0.34) {
+        const isWarm = h > 0.64;
+        const isCyan = h > 0.44 && h <= 0.64;
+        const albedoCol = isWarm ? '#fde68a' : isCyan ? '#bae6fd' : '#e0f2fe';
+        const emitCol = isWarm ? '#f59e0b' : isCyan ? '#38bdf8' : '#fef08a';
+        swCtx.fillStyle = albedoCol;
+        swCtx.fillRect(wx, wy, ww, wh);
+        seCtx.fillStyle = emitCol;
+        seCtx.fillRect(wx, wy, ww, wh);
+        // Window blind / interior desk silhouette for realism
+        swCtx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+        swCtx.fillRect(wx, wy + wh * 0.62, ww, wh * 0.38);
+        seCtx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        seCtx.fillRect(wx, wy + wh * 0.62, ww, wh * 0.38);
+      } else {
+        // Dark reflective glass pane
+        swCtx.fillStyle = '#0f172a';
+        swCtx.fillRect(wx, wy, ww, wh);
+        swCtx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+        swCtx.fillRect(wx + 1, wy + 1, ww * 0.35, wh - 2);
+      }
+    }
+  }
+  const skyscraperMap = finalizeTexture(skyW, true, maxAniso, 2, 3);
+  const skyscraperEmissiveMap = finalizeTexture(skyE, true, maxAniso, 2, 3);
+
+  // 28. Giant Country & Main City Glowing Light Boards (Billboards)
+  const makeBillboard = (
+    bgA: string,
+    bgB: string,
+    border: string,
+    badge: string,
+    headline: string,
+    sub: string,
+    accent: string
+  ): THREE.CanvasTexture => {
+    const [bc, ctx] = makeCanvas(512, 256);
+    const grad = ctx.createLinearGradient(0, 0, 512, 256);
+    grad.addColorStop(0, bgA);
+    grad.addColorStop(1, bgB);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+
+    // Subtle LED pixel scanlines + diagonal light sweep
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.moveTo(310, 0);
+    ctx.lineTo(440, 0);
+    ctx.lineTo(290, 256);
+    ctx.lineTo(160, 256);
+    ctx.closePath();
+    ctx.fill();
+
+    for (let y = 0; y < 256; y += 8) {
+      ctx.fillStyle = 'rgba(0,0,0,0.12)';
+      ctx.fillRect(0, y, 512, 2);
+    }
+
+    // Glowing perimeter neon border
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, 492, 236);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(20, 20, 472, 216);
+
+    // Top-left glowing badge pill
+    ctx.fillStyle = accent;
+    ctx.fillRect(36, 36, 175, 36);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 18px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badge, 123, 55);
+
+    // Stylized mini metro skyline / signal bars on right
+    ctx.fillStyle = border;
+    [390, 412, 434, 456].forEach((bx, i) => {
+      const h = 42 + ((i * 29) % 58);
+      ctx.globalAlpha = 0.38;
+      ctx.fillRect(bx, 180 - h, 16, h);
+    });
+    ctx.globalAlpha = 1;
+
+    // Bold billboard headline & subtitle
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 48px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(headline, 36, 132);
+
+    ctx.fillStyle = border;
+    ctx.font = 'bold 25px sans-serif';
+    ctx.fillText(sub, 36, 188);
+
+    return finalizeTexture(bc, true, maxAniso, 1, 1, true);
+  };
+
+  const billboardMaps = {
+    city: makeBillboard('#0f172a', '#1e1b4b', '#38bdf8', 'METRO EXPRESS', 'MAIN CITY', '24/7 SKYLINE & RAIL', '#facc15'),
+    lake: makeBillboard('#1e293b', '#7f1d1d', '#fbbf24', 'VISIT NEPAL', 'KATHMANDU', 'POKHARA · HIMALAYA', '#38bdf8'),
+    china: makeBillboard('#450a0a', '#7f1d1d', '#facc15', 'SHANGHAI METRO', 'NEON PALACE', 'HIGH-SPEED RAIL HUB', '#ef4444'),
+    india: makeBillboard('#0c4a6e', '#312e81', '#fb923c', 'VANDE METRO', 'MUMBAI · TAJ', 'ROYAL CITY EXPRESS', '#facc15'),
+    america: makeBillboard('#172554', '#3b0764', '#f43f5e', 'TIMES SQUARE', 'DOWNTOWN USA', 'ROUTE 66 GRAND RAIL', '#38bdf8'),
+  };
+
   return {
     waterMap,
     waterBump,
@@ -1057,6 +1448,16 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     bunnyFurMap,
     bunnyFurBump,
     bunnyFurNormal,
+    coinFaceMap,
+    coinFaceBump,
+    cityRoadMap,
+    sidewalkMap,
+    shopfrontMap,
+    shopfrontEmissiveMap,
+    verticalSignMap,
+    skyscraperMap,
+    skyscraperEmissiveMap,
+    billboardMaps,
     dispose: () => {
       waterMap.dispose();
       waterBump.dispose();
@@ -1101,6 +1502,20 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
       bunnyFurMap.dispose();
       bunnyFurBump.dispose();
       bunnyFurNormal.dispose();
+      coinFaceMap.dispose();
+      coinFaceBump.dispose();
+      cityRoadMap.dispose();
+      sidewalkMap.dispose();
+      shopfrontMap.dispose();
+      shopfrontEmissiveMap.dispose();
+      verticalSignMap.dispose();
+      skyscraperMap.dispose();
+      skyscraperEmissiveMap.dispose();
+      billboardMaps.city.dispose();
+      billboardMaps.lake.dispose();
+      billboardMaps.china.dispose();
+      billboardMaps.india.dispose();
+      billboardMaps.america.dispose();
     },
   };
 }

@@ -60,7 +60,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 }) => {
   const charLabel = SHOP_CHARACTERS.find((c) => c.id === selectedCharacter)?.name ?? 'Luna Bunny';
   const locMeta = SHOP_LOCATIONS.find((l) => l.id === selectedLocation);
-  const locLabel = locMeta?.name ?? 'Phewa Lake';
+  const locLabel = locMeta?.name ?? 'Pokhara';
   const countryUpper = (locMeta?.country ?? 'Nepal').toUpperCase();
   const weatherMeta = WEATHER_LABELS[weather];
 

@@ -39,6 +39,12 @@ const INITIAL_HUD: HudSnapshot = {
   isRocketFlying: false,
   rocketRemainingSec: 0,
   rocketDurationSec: 6.5,
+  isMagnetActive: false,
+  magnetRemainingSec: 0,
+  magnetDurationSec: 8.5,
+  hasShield: false,
+  shieldRemainingSec: 0,
+  shieldDurationSec: 10,
   biome: 'lake',
   weather: 'sunny',
   score: 0,
@@ -57,11 +63,27 @@ function resolveInitialWeather(): WeatherType {
   return 'sunny';
 }
 
+function resolveInitialLocation(fallback: BiomeType): BiomeType {
+  if (typeof window !== 'undefined') {
+    const param = new URLSearchParams(window.location.search).get('location');
+    if (param === 'lake' || param === 'city' || param === 'china' || param === 'india' || param === 'america') {
+      return param;
+    }
+  }
+  return fallback;
+}
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<KharayoGameEngine | null>(null);
 
-  const [progress, setProgress] = useState<PlayerProgress>(() => loadPlayerProgress());
+  const [progress, setProgress] = useState<PlayerProgress>(() => {
+    const loaded = loadPlayerProgress();
+    return {
+      ...loaded,
+      selectedLocation: resolveInitialLocation(loaded.selectedLocation),
+    };
+  });
   const [weather, setWeather] = useState<WeatherType>(() => resolveInitialWeather());
   const [weatherResetTick, setWeatherResetTick] = useState(0);
   const [shopOpen, setShopOpen] = useState(false);
@@ -72,7 +94,7 @@ export default function App() {
       ...INITIAL_HUD,
       bestDistance: initial.bestDistance,
       bestScore: initial.bestScore,
-      biome: initial.selectedLocation,
+      biome: resolveInitialLocation(initial.selectedLocation),
       weather: resolveInitialWeather(),
     };
   });
@@ -84,6 +106,7 @@ export default function App() {
     if (!container) return;
 
     const initial = loadPlayerProgress();
+    const initialLoc = resolveInitialLocation(initial.selectedLocation);
     const engine = new KharayoGameEngine(
       container,
       {
@@ -110,7 +133,7 @@ export default function App() {
       },
       {
         initialCharacter: initial.selectedCharacter,
-        initialLocation: initial.selectedLocation,
+        initialLocation: initialLoc,
         initialWeather: weather,
       }
     );
@@ -121,6 +144,12 @@ export default function App() {
       engine.startRun();
       if (params.get('rocket') === '1') {
         engine.activateRocketFlight();
+      }
+      if (params.get('magnet') === '1') {
+        engine.activateMagnet();
+      }
+      if (params.get('shield') === '1') {
+        engine.activateShield();
       }
     } else {
       document.body.dataset.state = 'title';

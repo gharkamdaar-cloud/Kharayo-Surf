@@ -11,10 +11,16 @@ import {
   createChicken,
   createChinaPaifangGate,
   createChinesePagoda,
+  createCityBillboard,
+  createCityGantryPortal,
+  createCityPlanterTree,
+  createCityStreetLamp,
+  createCityTrafficLight,
   createCoin,
   createCrystalPickup,
   createCuteHeroRig,
   createDetailedTree,
+  createElevatedTrainViaduct,
   createFenceBarrier,
   createGrassClumpGeometry,
   createHaystack,
@@ -24,7 +30,9 @@ import {
   createIndiaToranaGate,
   createLeafyBush,
   createLotusCluster,
+  createMagnetPickup,
   createMarigoldBush,
+  createMetroBusStop,
   createMotorbike,
   createNepaliBus,
   createNepaliGate,
@@ -32,13 +40,18 @@ import {
   createNitroPickup,
   createPalmTree,
   createPhewaBoat,
+  createRailCrossingGate,
+  createRealisticTrain,
   createRedLanternPost,
   createRiverStoneGeometry,
   createRocketPickup,
   createSaguaroCactus,
+  createShieldPickup,
+  createSkyscraperBuilding,
   createStupa,
   createTajPavilion,
   createYak,
+  type CityTheme,
   type RabbitSledRig,
 } from './models';
 import {
@@ -46,6 +59,7 @@ import {
   BOOST_SPEED_BONUS,
   checkCollectiblePickup,
   computeScore,
+  consumeShieldOnHit,
   COYOTE_TIME_SEC,
   DOUBLE_TAP_WINDOW_MS,
   evaluateJump,
@@ -57,6 +71,7 @@ import {
   isDoubleTapGesture,
   JUMP_BUFFER_SEC,
   loadBestStats,
+  MAGNET_DURATION_SEC,
   MAX_HEARTS,
   PLAYER_RADIUS,
   RAMP_LAUNCH_MIN_VY,
@@ -65,6 +80,8 @@ import {
   ROCKET_FLIGHT_DURATION_SEC,
   ROCKET_SPEED_BONUS,
   saveBestStats,
+  SHIELD_DURATION_SEC,
+  stepMagnetPull,
   TRACK_HALF_WIDTH,
   tryActivateTimedBoost,
   TURBO_BOOST_DURATION_SEC,
@@ -93,6 +110,7 @@ interface BuiltSegment {
   roofs: RoofPlatformSpec[];
   obstacles: Array<{ spec: ObstacleSpec; mesh: THREE.Group; warningMesh?: THREE.Mesh }>;
   collectibles: Array<{ spec: CollectibleSpec; mesh: THREE.Group }>;
+  animatedTrains: Array<{ mesh: THREE.Group; speed: number; minX: number; maxX: number }>;
 }
 
 interface ParticleSlot {
@@ -113,7 +131,7 @@ interface ParticleSlot {
 
 const SEGMENT_LENGTH = 48;
 const TRAIL_POINTS = 56;
-const PARTICLE_POOL_SIZE = 240;
+const PARTICLE_POOL_SIZE = 360;
 const WEATHER_POOL_SIZE = 220;
 
 interface WeatherSlot {
@@ -204,6 +222,7 @@ export class KharayoGameEngine {
   // Shared segment materials & instanced shoreline geometries
   private waterGroundMat: THREE.MeshPhysicalMaterial;
   private waterShaderRef: { uniforms: { uTime: { value: number } } } | null = null;
+  private cityGroundMat: THREE.MeshStandardMaterial;
   private pokharaGroundMat: THREE.MeshStandardMaterial;
   private mustangGroundMat: THREE.MeshStandardMaterial;
   private kathmanduGroundMat: THREE.MeshStandardMaterial;
@@ -213,6 +232,7 @@ export class KharayoGameEngine {
   private chinaGroundMat: THREE.MeshStandardMaterial;
   private americaGroundMat: THREE.MeshStandardMaterial;
   private indiaGroundMat: THREE.MeshStandardMaterial;
+  private citySidewalkMat: THREE.MeshStandardMaterial;
   private bankMats: Record<BiomeType, THREE.MeshStandardMaterial>;
   private stoneEdgeMat: THREE.MeshStandardMaterial;
   private foliageMat: THREE.MeshStandardMaterial;
@@ -254,6 +274,8 @@ export class KharayoGameEngine {
   private boostTimer = 0;
   private boostCharge = 1;
   private rocketTimer = 0;
+  private magnetTimer = 0;
+  private shieldTimer = 0;
   private squashX = 1;
   private squashY = 1;
   private rollAngle = 0;
@@ -594,6 +616,14 @@ export class KharayoGameEngine {
       roughness: 0.78,
       metalness: 0.04,
     });
+    this.cityGroundMat = new THREE.MeshStandardMaterial({
+      map: this.textures.cityRoadMap,
+      normalMap: this.textures.rockNormal,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      color: 0xffffff,
+      roughness: 0.56,
+      metalness: 0.08,
+    });
     this.indiaGroundMat = new THREE.MeshStandardMaterial({
       map: this.textures.indiaPalaceMap,
       normalMap: this.textures.stoneNormal,
@@ -601,6 +631,13 @@ export class KharayoGameEngine {
       color: 0xffffff,
       roughness: 0.48,
       metalness: 0.08,
+    });
+    this.citySidewalkMat = new THREE.MeshStandardMaterial({
+      map: this.textures.sidewalkMap,
+      normalMap: this.textures.stoneNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      color: 0xe2e8f0,
+      roughness: 0.76,
     });
     this.bankMats = {
       lake: new THREE.MeshStandardMaterial({
@@ -611,6 +648,7 @@ export class KharayoGameEngine {
         color: 0xffffff,
         roughness: 0.9,
       }),
+      city: this.citySidewalkMat,
       pokhara: new THREE.MeshStandardMaterial({
         map: this.textures.mustardGrassMap,
         normalMap: this.textures.alpineGrassNormal,
@@ -713,6 +751,7 @@ export class KharayoGameEngine {
     });
     this.treeCrownMats = {
       lake: new THREE.MeshStandardMaterial({ color: 0x163f22, roughness: 0.9 }),
+      city: new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.82 }),
       pokhara: new THREE.MeshStandardMaterial({ color: 0xb84612, roughness: 0.88 }),
       mustang: new THREE.MeshStandardMaterial({ color: 0xa85808, roughness: 0.9 }),
       kathmandu: new THREE.MeshStandardMaterial({ color: 0x164a28, roughness: 0.9 }),
@@ -1136,6 +1175,8 @@ export class KharayoGameEngine {
     this.rabbitRig.rabbitGroup.rotation.y = prevGroupRotY;
     this.rabbitRig.root.visible = prevVisible;
     this.rabbitRig.rocketPack.visible = this.rocketTimer > 0;
+    this.rabbitRig.magnetAura.visible = this.magnetTimer > 0;
+    this.rabbitRig.shieldBubble.visible = this.shieldTimer > 0;
     this.scene.add(this.rabbitRig.root);
 
     if (this.gameState === 'title') {
@@ -1199,6 +1240,7 @@ export class KharayoGameEngine {
     this.steerPointerId = null;
     this.audio.setMusicMode('paused');
     this.audio.updateSlideLoop(false, 0, 'water', true, false);
+    this.audio.updateRocketLoop(false, false);
     this.callbacks.onStateChange('paused');
   }
 
@@ -1225,6 +1267,20 @@ export class KharayoGameEngine {
     this.emitHud();
   }
 
+  public activateMagnet(): void {
+    if (this.gameState !== 'playing') return;
+    this.magnetTimer = MAGNET_DURATION_SEC;
+    this.rabbitRig.magnetAura.visible = true;
+    this.emitHud();
+  }
+
+  public activateShield(): void {
+    if (this.gameState !== 'playing') return;
+    this.shieldTimer = SHIELD_DURATION_SEC;
+    this.rabbitRig.shieldBubble.visible = true;
+    this.emitHud();
+  }
+
   public returnToTitle(): void {
     this.commitRunCoins();
     this.keysHeld.clear();
@@ -1235,6 +1291,7 @@ export class KharayoGameEngine {
     document.body.dataset.state = 'title';
     this.audio.setMusicMode('title');
     this.audio.updateSlideLoop(false, 0, 'water', true, false);
+    this.audio.updateRocketLoop(false, false);
     this.callbacks.onStateChange('title');
   }
 
@@ -1274,7 +1331,8 @@ export class KharayoGameEngine {
     this.lastSurface =
       this.startLocation === 'lake' || this.startLocation === 'chitwan' || this.startLocation === 'lumbini'
         ? 'water'
-        : this.startLocation === 'kathmandu' ||
+        : this.startLocation === 'city' ||
+          this.startLocation === 'kathmandu' ||
           this.startLocation === 'everest' ||
           this.startLocation === 'china' ||
           this.startLocation === 'america' ||
@@ -1287,6 +1345,8 @@ export class KharayoGameEngine {
     this.boostTimer = 0;
     this.boostCharge = 1;
     this.rocketTimer = 0;
+    this.magnetTimer = 0;
+    this.shieldTimer = 0;
     this.lastTapTime = 0;
     this.hitstopTimer = 0;
     this.cameraTrauma = 0;
@@ -1312,6 +1372,8 @@ export class KharayoGameEngine {
     this.rabbitRig.leftArm.rotation.set(0, 0, 0);
     this.rabbitRig.rightArm.rotation.set(0, 0, 0);
     this.rabbitRig.rocketPack.visible = false;
+    this.rabbitRig.magnetAura.visible = false;
+    this.rabbitRig.shieldBubble.visible = false;
     this.rabbitRig.root.visible = true;
 
     for (let i = 0; i < TRAIL_POINTS; i++) {
@@ -1360,9 +1422,23 @@ export class KharayoGameEngine {
       bridgeWidth,
     };
 
+    const cityTheme: CityTheme =
+      biome === 'city'
+        ? 'city'
+        : biome === 'china'
+        ? 'china'
+        : biome === 'india'
+        ? 'india'
+        : biome === 'america'
+        ? 'america'
+        : 'lake';
+    const isCityCorridor = biome === 'city' || idx % 2 === 1;
+
     const group = new THREE.Group();
     const groundMat =
-      biome === 'lake'
+      biome === 'city' || (isCityCorridor && idx >= 1)
+        ? this.cityGroundMat
+        : biome === 'lake'
         ? this.waterGroundMat
         : biome === 'pokhara'
         ? this.pokharaGroundMat
@@ -1452,11 +1528,11 @@ export class KharayoGameEngine {
       group.add(ground);
     }
 
-    // Undulating Sculpted Himalayan Hillsides + Natural Rocky/Grassy Shorelines (city curb only in Kathmandu)
+    // Undulating Sculpted Hillsides + Natural Shorelines + Urban Concrete Sidewalk Curbs
     [-1, 1].forEach((side) => {
-      if (biome === 'kathmandu' || biome === 'china' || biome === 'america' || biome === 'india') {
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.28, SEGMENT_LENGTH), this.stoneEdgeMat);
-        curb.position.set(side * (TRACK_HALF_WIDTH + 1.48), 0.12, zCenter);
+      if (isCityCorridor || biome === 'kathmandu' || biome === 'china' || biome === 'america' || biome === 'india') {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.3, SEGMENT_LENGTH), this.stoneEdgeMat);
+        curb.position.set(side * (TRACK_HALF_WIDTH + 1.55), 0.14, zCenter);
         curb.receiveShadow = true;
         group.add(curb);
       }
@@ -1466,14 +1542,15 @@ export class KharayoGameEngine {
       hillGeo.rotateX(-Math.PI / 2);
       const pos = hillGeo.attributes.position;
       const useVertColors =
-        biome === 'lake' ||
-        biome === 'pokhara' ||
-        biome === 'everest' ||
-        biome === 'chitwan' ||
-        biome === 'lumbini' ||
-        biome === 'china' ||
-        biome === 'america' ||
-        biome === 'india';
+        !isCityCorridor &&
+        (biome === 'lake' ||
+          biome === 'pokhara' ||
+          biome === 'everest' ||
+          biome === 'chitwan' ||
+          biome === 'lumbini' ||
+          biome === 'china' ||
+          biome === 'america' ||
+          biome === 'india');
       const vCols = useVertColors ? new Float32Array(pos.count * 3) : null;
       const dampMud = new THREE.Color(0x5b5241);
       const mossTurf = new THREE.Color(0x4b6a2d);
@@ -1500,11 +1577,15 @@ export class KharayoGameEngine {
         const undulate =
           Math.sin(vz * 0.18 + idx * 1.3 + side) * 0.95 * distOut +
           Math.cos(vx * 0.25 - vz * 0.12) * 0.42 * distOut;
-        const slopeRise = shoreDip + Math.pow(distOut, 1.15) * 5.8 + undulate;
+        const slopeRise = isCityCorridor
+          ? 0.14
+          : shoreDip + Math.pow(distOut, 1.15) * 5.8 + undulate;
         pos.setY(v, slopeRise);
 
         if (vCols) {
-          if (biome === 'lake') {
+          if (isCityCorridor) {
+            _colorTmp.setHex(0x64748b);
+          } else if (biome === 'lake') {
             _colorTmp.copy(dampMud);
             _colorTmp.lerp(mossTurf, THREE.MathUtils.clamp((distOut - 0.04) / 0.14, 0, 1));
             _colorTmp.lerp(sunlitHill, THREE.MathUtils.clamp((distOut - 0.18) / 0.55, 0, 1));
@@ -1533,7 +1614,7 @@ export class KharayoGameEngine {
       }
       hillGeo.computeVertexNormals();
 
-      const bank = new THREE.Mesh(hillGeo, this.bankMats[biome]);
+      const bank = new THREE.Mesh(hillGeo, isCityCorridor ? this.citySidewalkMat : this.bankMats[biome]);
       bank.position.set(side * (TRACK_HALF_WIDTH + 13.2), 0.02, zCenter);
       bank.receiveShadow = true;
       group.add(bank);
@@ -1566,144 +1647,251 @@ export class KharayoGameEngine {
       group.add(rocks);
     }
 
-    // Detailed Multi-Frond Trees, Leafy Bushes, Palm Trees, Lotus Blossoms, Phewa Boats & Wisdom-Eye Stupas
+    const animatedTrains: BuiltSegment['animatedTrains'] = [];
+
+    // Detailed Roadside Scenery, Country Landmarks, Skyscrapers, Glowing Light Boards & Elevated Metro Trains
     const treeFrondMat =
       biome === 'lake' || biome === 'kathmandu' || biome === 'everest' || biome === 'lumbini'
         ? this.pineCardMat
         : this.autumnCardMat;
-    for (let k = 0; k < 5; k++) {
-      const side = k % 2 === 0 ? -1 : 1;
-      const tz = zStart - 5 - k * 9.5;
-      const tx = side * (TRACK_HALF_WIDTH + 3.2 + (k % 2) * 2.3);
 
-      if (biome === 'china') {
-        if (k === 1 || k === 3) {
-          const pagoda = createChinesePagoda(this.textures);
-          pagoda.position.set(tx + side * 1.45, 0.25, tz);
-          pagoda.scale.setScalar(0.92);
-          group.add(pagoda);
-        } else {
-          const bamboo = createBambooCluster(idx + k);
-          bamboo.position.set(tx, 0.24, tz);
-          bamboo.scale.setScalar(1.0 + ((idx + k) % 2) * 0.15);
-          group.add(bamboo);
+    if (biome === 'city') {
+      // Main City · Neon Metro: layered front & background skyline towers, storefront plazas, bus stops, traffic lights, planters & LED billboards
+      for (let k = 0; k < 4; k++) {
+        const bz = zStart - 6 - k * 11.5;
+        [-1, 1].forEach((side, sIdx) => {
+          const tower = createSkyscraperBuilding(this.textures, 'city', idx * 3 + k + sIdx);
+          tower.position.set(side * (TRACK_HALF_WIDTH + 5.8 + (k % 2) * 1.3), 0, bz);
+          tower.rotation.y = side > 0 ? 0 : Math.PI;
+          group.add(tower);
 
-          const lantern = createRedLanternPost();
-          lantern.position.set(side * (TRACK_HALF_WIDTH + 1.6), 0.25, tz + 1.2);
-          lantern.rotation.y = side > 0 ? Math.PI : 0;
-          group.add(lantern);
-        }
-      } else if (biome === 'america') {
-        if (k === 1 || k === 3) {
-          const landmark = createAmericaLandmark(this.textures, idx + k);
-          landmark.position.set(tx + side * 1.5, 0.25, tz);
-          landmark.scale.setScalar(0.92);
-          group.add(landmark);
-        } else {
-          const cactus = createSaguaroCactus(idx + k);
-          cactus.position.set(tx - side * 0.4, 0.25, tz);
-          cactus.scale.setScalar(0.95 + ((idx + k) % 3) * 0.12);
-          cactus.rotation.y = (idx * 0.8 + k) % (Math.PI * 2);
-          group.add(cactus);
-        }
-      } else if (biome === 'india') {
-        if (k === 1 || k === 3) {
-          const taj = createTajPavilion(this.textures);
-          taj.position.set(tx + side * 1.55, 0.25, tz);
-          taj.scale.setScalar(0.9);
-          group.add(taj);
-        } else {
+          // Second-row deep metropolitan skyline mega-towers behind street front
+          if (k < 3) {
+            const bgTower = createSkyscraperBuilding(this.textures, 'city', idx * 5 + k + sIdx + 1);
+            bgTower.position.set(side * (TRACK_HALF_WIDTH + 17.4 + (k % 2) * 1.6), 0, bz - 3.5);
+            bgTower.rotation.y = side > 0 ? 0 : Math.PI;
+            bgTower.scale.set(1.12, 1.24, 1.12);
+            group.add(bgTower);
+          }
+
+          const lamp = createCityStreetLamp();
+          lamp.position.set(side * (TRACK_HALF_WIDTH + 1.45), 0.25, bz + 2.5);
+          lamp.rotation.y = side > 0 ? Math.PI : 0;
+          group.add(lamp);
+
+          if ((k + sIdx) % 2 === 0) {
+            const planter = createCityPlanterTree(this.treeCrownMats.city, this.treeTrunkMat);
+            planter.position.set(side * (TRACK_HALF_WIDTH + 2.35), 0.16, bz - 2.4);
+            group.add(planter);
+          }
+        });
+      }
+
+      // Metro Bus Shelter on alternating avenue curb + Intersection Cantilever Traffic Signals
+      const busSide = idx % 2 === 0 ? 1 : -1;
+      const busStop = createMetroBusStop(this.textures, 'city');
+      busStop.position.set(busSide * (TRACK_HALF_WIDTH + 2.75), 0.16, zStart - 24);
+      busStop.rotation.y = busSide > 0 ? Math.PI : 0;
+      group.add(busStop);
+
+      [-1, 1].forEach((side) => {
+        const trafficLight = createCityTrafficLight();
+        trafficLight.position.set(side * (TRACK_HALF_WIDTH + 1.45), 0.28, zStart - 43);
+        trafficLight.rotation.y = side > 0 ? Math.PI : 0;
+        group.add(trafficLight);
+      });
+
+      // Giant street-facing & elevated Neon Light Boards
+      [-1, 1].forEach((side, sIdx) => {
+        const board = createCityBillboard(this.textures, 'city', idx + sIdx);
+        board.position.set(side * (TRACK_HALF_WIDTH + 3.35), 0.15, zStart - (sIdx === 0 ? 15 : 35));
+        board.rotation.y = side * -0.42;
+        group.add(board);
+      });
+    } else {
+      for (let k = 0; k < 5; k++) {
+        const side = k % 2 === 0 ? -1 : 1;
+        const tz = zStart - 5 - k * 9.5;
+        const tx = side * (TRACK_HALF_WIDTH + 3.2 + (k % 2) * 2.3);
+
+        if (biome === 'china') {
+          if (k === 1 || k === 3) {
+            const pagoda = createChinesePagoda(this.textures);
+            pagoda.position.set(tx + side * 1.45, 0.25, tz);
+            pagoda.scale.setScalar(0.92);
+            group.add(pagoda);
+          } else {
+            const bamboo = createBambooCluster(idx + k);
+            bamboo.position.set(tx, 0.24, tz);
+            bamboo.scale.setScalar(1.0 + ((idx + k) % 2) * 0.15);
+            group.add(bamboo);
+
+            const lantern = createRedLanternPost();
+            lantern.position.set(side * (TRACK_HALF_WIDTH + 1.6), 0.25, tz + 1.2);
+            lantern.rotation.y = side > 0 ? Math.PI : 0;
+            group.add(lantern);
+          }
+        } else if (biome === 'america') {
+          if (k === 1 || k === 3) {
+            const landmark = createAmericaLandmark(this.textures, idx + k);
+            landmark.position.set(tx + side * 1.5, 0.25, tz);
+            landmark.scale.setScalar(0.92);
+            group.add(landmark);
+          } else {
+            const cactus = createSaguaroCactus(idx + k);
+            cactus.position.set(tx - side * 0.4, 0.25, tz);
+            cactus.scale.setScalar(0.95 + ((idx + k) % 3) * 0.12);
+            cactus.rotation.y = (idx * 0.8 + k) % (Math.PI * 2);
+            group.add(cactus);
+          }
+        } else if (biome === 'india') {
+          if (k === 1 || k === 3) {
+            const taj = createTajPavilion(this.textures);
+            taj.position.set(tx + side * 1.55, 0.25, tz);
+            taj.scale.setScalar(0.9);
+            group.add(taj);
+          } else {
+            const palm = createPalmTree(this.textures, idx + k, this.palmFrondMat);
+            palm.position.set(tx, 0.25, tz);
+            palm.scale.setScalar(0.94 + ((idx + k) % 2) * 0.14);
+            group.add(palm);
+
+            const marigold = createMarigoldBush(idx + k);
+            marigold.position.set(side * (TRACK_HALF_WIDTH + 1.9), 0.25, tz + 1.1);
+            group.add(marigold);
+          }
+        } else if ((biome === 'lake' || biome === 'chitwan') && k === 2 && !isCityCorridor) {
+          // Moored colorful wooden boat floating near the shoreline
+          const boat = createPhewaBoat(this.textures, side > 0 ? 0x0284c7 : 0xdc2626);
+          boat.position.set(side * (TRACK_HALF_WIDTH + 0.1), 0.02, tz);
+          boat.rotation.y = side * 0.16;
+          group.add(boat);
+
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.15, 8), this.treeTrunkMat);
+          post.position.set(side * (TRACK_HALF_WIDTH + 1.1), 0.55, tz + 1.5);
+          group.add(post);
+        } else if (biome === 'lumbini') {
+          // Floating pink & white Lumbini lotus clusters along canal edges + Stupa sanctuary landmarks
+          const lotus = createLotusCluster(k % 2 === 0);
+          lotus.position.set(side * (TRACK_HALF_WIDTH - 0.65), 0.02, tz);
+          lotus.scale.setScalar(1.25);
+          group.add(lotus);
+
+          if (k === 1 || k === 3) {
+            const stupa = createStupa(this.textures);
+            stupa.position.set(tx + side * 1.4, 0.25, tz);
+            stupa.scale.setScalar(0.85);
+            group.add(stupa);
+          } else {
+            const useBroadleaf = (idx + k) % 2 === 0;
+            const tree = createDetailedTree(
+              biome,
+              this.treeTrunkMat,
+              this.treeCrownMats[biome],
+              idx + k,
+              useBroadleaf ? this.greenLeafMat : treeFrondMat,
+              useBroadleaf
+            );
+            tree.position.set(tx, 0.28, tz);
+            tree.scale.setScalar(1.0);
+            group.add(tree);
+          }
+        } else if (biome === 'chitwan') {
           const palm = createPalmTree(this.textures, idx + k, this.palmFrondMat);
           palm.position.set(tx, 0.25, tz);
-          palm.scale.setScalar(0.94 + ((idx + k) % 2) * 0.14);
+          palm.scale.setScalar(0.96 + ((idx + k) % 3) * 0.14);
+          palm.rotation.y = (idx * 0.7 + k * 1.1) % (Math.PI * 2);
           group.add(palm);
 
-          const marigold = createMarigoldBush(idx + k);
-          marigold.position.set(side * (TRACK_HALF_WIDTH + 1.9), 0.25, tz + 1.1);
-          group.add(marigold);
-        }
-      } else if ((biome === 'lake' || biome === 'chitwan') && k === 2) {
-        // Moored colorful wooden boat floating near the shoreline
-        const boat = createPhewaBoat(this.textures, side > 0 ? 0x0284c7 : 0xdc2626);
-        boat.position.set(side * (TRACK_HALF_WIDTH + 0.1), 0.02, tz);
-        boat.rotation.y = side * 0.16;
-        group.add(boat);
-
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.15, 8), this.treeTrunkMat);
-        post.position.set(side * (TRACK_HALF_WIDTH + 1.1), 0.55, tz + 1.5);
-        group.add(post);
-      } else if (biome === 'lumbini') {
-        // Floating pink & white Lumbini lotus clusters along canal edges + Stupa sanctuary landmarks
-        const lotus = createLotusCluster(k % 2 === 0);
-        lotus.position.set(side * (TRACK_HALF_WIDTH - 0.65), 0.02, tz);
-        lotus.scale.setScalar(1.25);
-        group.add(lotus);
-
-        if (k === 1 || k === 3) {
+          const jungleBush = createLeafyBush(this.greenLeafMat, this.treeCrownMats.chitwan, idx + k);
+          jungleBush.position.set(tx - side * 1.35, 0.15, tz + 1.2);
+          jungleBush.scale.setScalar(0.95);
+          group.add(jungleBush);
+        } else if (biome === 'kathmandu' || ((biome === 'mustang' || biome === 'everest') && k === 1)) {
           const stupa = createStupa(this.textures);
           stupa.position.set(tx + side * 1.4, 0.25, tz);
           stupa.scale.setScalar(0.85);
           group.add(stupa);
         } else {
-          const useBroadleaf = (idx + k) % 2 === 0;
+          const mixGreenBroadleaf =
+            (biome === 'lake' && (idx + k) % 3 === 1) || (biome === 'pokhara' && (idx + k) % 3 === 0);
+          const cardMat = mixGreenBroadleaf ? this.greenLeafMat : treeFrondMat;
           const tree = createDetailedTree(
             biome,
             this.treeTrunkMat,
             this.treeCrownMats[biome],
             idx + k,
-            useBroadleaf ? this.greenLeafMat : treeFrondMat,
-            useBroadleaf
+            cardMat,
+            mixGreenBroadleaf
           );
           tree.position.set(tx, 0.28, tz);
-          tree.scale.setScalar(1.0);
+          const s = 0.98 + ((idx + k) % 3) * 0.18;
+          tree.scale.setScalar(s);
+          tree.rotation.y = (idx * 0.7 + k * 1.1) % (Math.PI * 2);
           group.add(tree);
-        }
-      } else if (biome === 'chitwan') {
-        const palm = createPalmTree(this.textures, idx + k, this.palmFrondMat);
-        palm.position.set(tx, 0.25, tz);
-        palm.scale.setScalar(0.96 + ((idx + k) % 3) * 0.14);
-        palm.rotation.y = (idx * 0.7 + k * 1.1) % (Math.PI * 2);
-        group.add(palm);
 
-        const jungleBush = createLeafyBush(this.greenLeafMat, this.treeCrownMats.chitwan, idx + k);
-        jungleBush.position.set(tx - side * 1.35, 0.15, tz + 1.2);
-        jungleBush.scale.setScalar(0.95);
-        group.add(jungleBush);
-      } else if (biome === 'kathmandu' || ((biome === 'mustang' || biome === 'everest') && k === 1)) {
-        const stupa = createStupa(this.textures);
-        stupa.position.set(tx + side * 1.4, 0.25, tz);
-        stupa.scale.setScalar(0.85);
-        group.add(stupa);
-      } else {
-        const mixGreenBroadleaf =
-          (biome === 'lake' && (idx + k) % 3 === 1) || (biome === 'pokhara' && (idx + k) % 3 === 0);
-        const cardMat = mixGreenBroadleaf ? this.greenLeafMat : treeFrondMat;
-        const tree = createDetailedTree(
-          biome,
-          this.treeTrunkMat,
-          this.treeCrownMats[biome],
-          idx + k,
-          cardMat,
-          mixGreenBroadleaf
-        );
-        tree.position.set(tx, 0.28, tz);
-        const s = 0.98 + ((idx + k) % 3) * 0.18;
-        tree.scale.setScalar(s);
-        tree.rotation.y = (idx * 0.7 + k * 1.1) % (Math.PI * 2);
-        group.add(tree);
-
-        if (biome !== 'everest' && biome !== 'mustang' && k % 2 === 0) {
-          const bushMat = biome === 'pokhara' && !mixGreenBroadleaf ? this.autumnCardMat : this.greenLeafMat;
-          const bush = createLeafyBush(bushMat, this.treeCrownMats[biome], idx + k);
-          bush.position.set(tx - side * 1.4, 0.16, tz - 1.5);
-          bush.scale.setScalar(0.85);
-          group.add(bush);
+          if (biome !== 'everest' && biome !== 'mustang' && k % 2 === 0) {
+            const bushMat = biome === 'pokhara' && !mixGreenBroadleaf ? this.autumnCardMat : this.greenLeafMat;
+            const bush = createLeafyBush(bushMat, this.treeCrownMats[biome], idx + k);
+            bush.position.set(tx - side * 1.4, 0.16, tz - 1.5);
+            bush.scale.setScalar(0.85);
+            group.add(bush);
+          }
         }
       }
+
+      // Real City Skyline Buildings, Sidewalk Furniture, Glowing Country Light Boards & Streetlamps in Every Country!
+      for (let b = 0; b < 3; b++) {
+        const bz = zStart - 8 - b * 15;
+        [-1, 1].forEach((side, sIdx) => {
+          const tower = createSkyscraperBuilding(this.textures, cityTheme, idx * 2 + b + sIdx);
+          const outerOffset = isCityCorridor ? 6.2 : 10.6;
+          tower.position.set(side * (TRACK_HALF_WIDTH + outerOffset + (b % 2) * 1.6), 0.15, bz);
+          tower.rotation.y = side > 0 ? 0 : Math.PI;
+          group.add(tower);
+
+          if (isCityCorridor) {
+            const lamp = createCityStreetLamp();
+            lamp.position.set(side * (TRACK_HALF_WIDTH + 1.45), 0.25, bz + 2.2);
+            lamp.rotation.y = side > 0 ? Math.PI : 0;
+            group.add(lamp);
+
+            if ((b + sIdx) % 2 === 0) {
+              const planter = createCityPlanterTree(
+                this.treeCrownMats[biome] ?? this.treeCrownMats.city,
+                this.treeTrunkMat
+              );
+              planter.position.set(side * (TRACK_HALF_WIDTH + 2.35), 0.16, bz - 2.6);
+              group.add(planter);
+            }
+          }
+        });
+      }
+
+      if (isCityCorridor) {
+        const busSide = idx % 2 === 0 ? 1 : -1;
+        const busStop = createMetroBusStop(this.textures, cityTheme);
+        busStop.position.set(busSide * (TRACK_HALF_WIDTH + 2.75), 0.16, zStart - 24);
+        busStop.rotation.y = busSide > 0 ? Math.PI : 0;
+        group.add(busStop);
+
+        [-1, 1].forEach((side) => {
+          const trafficLight = createCityTrafficLight();
+          trafficLight.position.set(side * (TRACK_HALF_WIDTH + 1.45), 0.28, zStart - 43);
+          trafficLight.rotation.y = side > 0 ? Math.PI : 0;
+          group.add(trafficLight);
+        });
+      }
+
+      const bbSide = idx % 2 === 0 ? 1 : -1;
+      const countryBoard = createCityBillboard(this.textures, cityTheme, idx);
+      countryBoard.position.set(bbSide * (TRACK_HALF_WIDTH + 3.4), 0.25, zStart - 22);
+      countryBoard.rotation.y = bbSide * -0.4;
+      group.add(countryBoard);
     }
 
     // Lush Multi-Blade Lakeside Reed & Meadow Grass Clumps with per-instance tint variation
-    if (biome !== 'kathmandu' && biome !== 'everest' && biome !== 'america' && biome !== 'china') {
+    if (biome !== 'city' && !isCityCorridor && biome !== 'kathmandu' && biome !== 'everest' && biome !== 'america' && biome !== 'china') {
       const bladeCount = biome === 'lake' || biome === 'chitwan' || biome === 'lumbini' ? 48 : 44;
       const bladeMat =
         biome === 'lake' || biome === 'chitwan' || biome === 'lumbini'
@@ -1737,19 +1925,48 @@ export class KharayoGameEngine {
       group.add(blades);
     }
 
-    // Iconic Country Gate framed visibly along the perspective corridor on Segment 0 and alternating segments
+    // Elevated Overhead Metro Train Viaduct + Animated Multi-Car Express Train!
+    if (biome === 'city' ? idx % 2 === 0 : idx % 2 === 1 || (idx === 0 && biome !== 'lake')) {
+      const bridgeSpan = (TRACK_HALF_WIDTH + 9) * 2;
+      const viaductZ = idx === 0 ? zStart - 37 : zStart - 28;
+      const viaduct = createElevatedTrainViaduct(this.textures, bridgeSpan, cityTheme);
+      viaduct.position.set(0, 0, viaductZ);
+      group.add(viaduct);
+
+      const elTrain = createRealisticTrain(cityTheme, 3, true);
+      const dir = idx % 2 === 0 ? 1 : -1;
+      const minX = -bridgeSpan * 0.46;
+      const maxX = bridgeSpan * 0.46;
+      elTrain.position.set(idx === 0 ? -1.5 : dir > 0 ? -4 : 4, 9.88, viaductZ);
+      elTrain.rotation.y = dir > 0 ? 0 : Math.PI;
+      group.add(elTrain);
+      animatedTrains.push({
+        mesh: elTrain,
+        speed: dir * (7.8 + (idx % 3) * 1.4),
+        minX,
+        maxX,
+      });
+    }
+
+    // Iconic Country Gate & Neon Metro Overpass Arch framed visibly along the perspective corridor
     if (idx === 0 || idx % 2 === 0) {
       const gateWidth = TRACK_HALF_WIDTH * 1.85;
-      const gate =
-        biome === 'china'
-          ? createChinaPaifangGate(this.textures, gateWidth)
-          : biome === 'america'
-          ? createAmericaRouteGate(this.textures, gateWidth)
-          : biome === 'india'
-          ? createIndiaToranaGate(this.textures, gateWidth)
-          : createNepaliGate(this.textures, gateWidth);
-      gate.position.set(0, 0, idx === 0 ? zStart - 28 : zStart - 10);
-      group.add(gate);
+      if (biome === 'city') {
+        const portal = createCityGantryPortal(this.textures, gateWidth, 'city');
+        portal.position.set(0, 0, idx === 0 ? zStart - 19 : zStart - 10);
+        group.add(portal);
+      } else {
+        const gate =
+          biome === 'china'
+            ? createChinaPaifangGate(this.textures, gateWidth)
+            : biome === 'america'
+            ? createAmericaRouteGate(this.textures, gateWidth)
+            : biome === 'india'
+            ? createIndiaToranaGate(this.textures, gateWidth)
+            : createNepaliGate(this.textures, gateWidth);
+        gate.position.set(0, 0, idx === 0 ? zStart - 28 : zStart - 10);
+        group.add(gate);
+      }
     }
 
     const ramps: RampSpec[] = [];
@@ -1871,7 +2088,7 @@ export class KharayoGameEngine {
 
         // Avoid blocking ramp entries or Segment 1 center-lane Sky Rocket pickup
         const blockedByRamp = ramps.some((r) => Math.abs(oz - r.z) < r.length * 0.7 + 2.5);
-        const blockedByIntroRocket = idx === 1 && Math.abs(oz - (zStart - 12)) < 5.5;
+        const blockedByIntroRocket = idx === 1 && Math.abs(oz - (zStart - 22)) < 5.5;
         if (blockedByRamp || blockedByIntroRocket) continue;
 
         let kind: ObstacleKind;
@@ -1880,26 +2097,40 @@ export class KharayoGameEngine {
         let radius = 0.95;
         let height = 1.4;
 
-        if (biome === 'lake') {
+        if (biome === 'lake' && !isCityCorridor) {
           kind = Math.random() < 0.78 ? 'boulder' : 'fence';
           radius = kind === 'fence' ? 1.2 : 1.02;
           height = 1.3;
-        } else if (biome === 'kathmandu' || biome === 'china' || biome === 'america' || biome === 'india') {
-          // Lively city & highway traffic mix tuned per country (buses, cars, motorbikes, plus India bazaar goats/chickens)
-          if (Math.random() < Math.min(0.84, diff.movingHazardChance + 0.44)) {
+        } else if (
+          biome === 'city' ||
+          isCityCorridor ||
+          biome === 'kathmandu' ||
+          biome === 'china' ||
+          biome === 'america' ||
+          biome === 'india'
+        ) {
+          // Lively city & highway traffic mix tuned per country (street trains, buses, cars, motorbikes, plus India bazaar goats/chickens)
+          const hasTrainInSeg = obstacles.some((o) => o.spec.kind === 'train');
+          if (Math.random() < Math.min(0.86, diff.movingHazardChance + 0.46)) {
             const vRoll = Math.random();
-            if (biome === 'india' && vRoll < 0.22) {
+            if ((idx >= 2 || (biome === 'city' && idx >= 1)) && !hasTrainInSeg && vRoll < 0.22) {
+              kind = 'train';
+              vx = (Math.random() < 0.5 ? 1 : -1) * (5.2 + Math.random() * 1.4);
+              ox = vx > 0 ? -TRACK_HALF_WIDTH + 1.5 : TRACK_HALF_WIDTH - 1.5;
+              radius = 1.55;
+              height = 2.35;
+            } else if (biome === 'india' && vRoll < 0.32) {
               kind = Math.random() < 0.55 ? 'goat' : 'chicken';
               vx = (Math.random() < 0.5 ? 1 : -1) * 2.55;
               radius = kind === 'goat' ? 0.75 : 0.55;
               height = kind === 'goat' ? 1.18 : 0.92;
-            } else if (vRoll < (biome === 'america' ? 0.34 : 0.28)) {
+            } else if (vRoll < (biome === 'america' ? 0.42 : 0.36)) {
               kind = 'bus';
               vx = (Math.random() < 0.5 ? 1 : -1) * (4.4 + Math.random() * 1.9);
               ox = vx > 0 ? -TRACK_HALF_WIDTH + 1.5 : TRACK_HALF_WIDTH - 1.5;
               radius = 1.52;
               height = 2.35;
-            } else if (vRoll < 0.68) {
+            } else if (vRoll < 0.72) {
               kind = 'car';
               const parked = Math.random() < 0.2;
               vx = parked ? 0 : (Math.random() < 0.5 ? 1 : -1) * (4.2 + Math.random() * 2.2);
@@ -2020,10 +2251,11 @@ export class KharayoGameEngine {
         else if (kind === 'yak') obsMesh = createYak();
         else if (kind === 'car') obsMesh = createCar(obsSpec.id);
         else if (kind === 'bike') obsMesh = createMotorbike(obsSpec.id);
+        else if (kind === 'train') obsMesh = createRealisticTrain(cityTheme, 1, false);
         else obsMesh = createNepaliBus();
 
         obsMesh.position.set(ox, 0, oz);
-        const isVehicle = kind === 'bus' || kind === 'car' || kind === 'bike';
+        const isVehicle = kind === 'bus' || kind === 'car' || kind === 'bike' || kind === 'train';
         if (vx !== 0) {
           obsMesh.rotation.y = isVehicle ? (vx > 0 ? 0 : Math.PI) : vx > 0 ? -Math.PI / 2 : Math.PI / 2;
         } else if (isVehicle) {
@@ -2031,16 +2263,42 @@ export class KharayoGameEngine {
         }
         group.add(obsMesh);
 
-        // Telegraphed crossing lane stripe for moving buses, cars, and motorbikes
+        // Street rail track bed + crossing gate barriers for commuter ground trains
+        if (kind === 'train') {
+          const ballast = new THREE.Mesh(
+            new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 2.2, 0.04, 1.95),
+            this.stoneEdgeMat
+          );
+          ballast.position.set(0, 0.02, oz);
+          group.add(ballast);
+
+          [-0.54, 0.54].forEach((rz) => {
+            const rail = new THREE.Mesh(
+              new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 2.2, 0.07, 0.09),
+              this.cableMat
+            );
+            rail.position.set(0, 0.06, oz + rz);
+            group.add(rail);
+          });
+
+          [-1, 1].forEach((side) => {
+            const gate = createRailCrossingGate();
+            gate.position.set(side * (TRACK_HALF_WIDTH + 0.7), 0.1, oz + 1.1);
+            gate.rotation.y = side > 0 ? Math.PI : 0;
+            group.add(gate);
+          });
+        }
+
+        // Telegraphed crossing lane stripe for moving buses, cars, motorbikes, and street trains
         let warningMesh: THREE.Mesh | undefined;
         if (isVehicle && vx !== 0) {
-          const stripeWidth = kind === 'bus' ? 1.9 : kind === 'car' ? 1.45 : 0.95;
+          const stripeWidth = kind === 'train' ? 2.15 : kind === 'bus' ? 1.9 : kind === 'car' ? 1.45 : 0.95;
           warningMesh = new THREE.Mesh(
             new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 2, stripeWidth),
             new THREE.MeshBasicMaterial({
-              color: kind === 'bike' ? 0xfbbf24 : 0xf59e0b,
+              color: kind === 'train' ? 0xef4444 : kind === 'bike' ? 0xfbbf24 : 0xf59e0b,
               transparent: true,
-              opacity: kind === 'bus' ? 0.28 : 0.22,
+              opacity: kind === 'train' ? 0.34 : kind === 'bus' ? 0.28 : 0.22,
               depthWrite: false,
               polygonOffset: true,
               polygonOffsetFactor: -1,
@@ -2069,7 +2327,7 @@ export class KharayoGameEngine {
       // Collectible Boost Equipment while playing: Rocket Jetpack & Nitro Canister
       if (idx === 1 || idx % 3 === 1) {
         const rocketX = idx === 1 ? 0 : (idx % 2 === 0 ? 1 : -1) * 2.6;
-        const rocketZ = zStart - 12;
+        const rocketZ = idx === 1 ? zStart - 22 : zStart - 12;
         if (!hasChasm || chasmZStart === undefined || chasmZEnd === undefined || rocketZ > chasmZStart + 2 || rocketZ < chasmZEnd - 2) {
           this.addCollectible(group, collectibles, 'rocket', rocketX, 1.05, rocketZ);
         }
@@ -2078,6 +2336,24 @@ export class KharayoGameEngine {
         const nitroZ = zStart - 22;
         if (!hasChasm || chasmZStart === undefined || chasmZEnd === undefined || nitroZ > chasmZStart + 2 || nitroZ < chasmZEnd - 2) {
           this.addCollectible(group, collectibles, 'nitro', nitroX, 0.95, nitroZ);
+        }
+      }
+
+      // Dynamic Utility Power-Ups: Magnetic Coin Collector & Protective Shield Bubble
+      if (idx === 1 || (idx >= 2 && (idx % 3 === 2 || (idx % 5 === 0 && Math.random() < 0.72)))) {
+        const magnetX =
+          idx === 1 ? 0 : (idx % 2 === 0 ? -1 : 1) * (1.8 + Math.random() * (TRACK_HALF_WIDTH * 0.44));
+        const magnetZ = idx === 1 ? zStart - 30 : zStart - 34;
+        if (!hasChasm || chasmZStart === undefined || chasmZEnd === undefined || magnetZ > chasmZStart + 2 || magnetZ < chasmZEnd - 2) {
+          this.addCollectible(group, collectibles, 'magnet', magnetX, 1.0, magnetZ);
+        }
+      }
+      if (idx === 2 || (idx >= 3 && (idx % 3 === 0 || (idx % 4 === 1 && Math.random() < 0.68)))) {
+        const shieldX =
+          idx === 2 ? 0 : (idx % 2 === 1 ? 1 : -1) * (1.6 + Math.random() * (TRACK_HALF_WIDTH * 0.46));
+        const shieldZ = zStart - 16;
+        if (!hasChasm || chasmZStart === undefined || chasmZEnd === undefined || shieldZ > chasmZStart + 2 || shieldZ < chasmZEnd - 2) {
+          this.addCollectible(group, collectibles, 'shield', shieldX, 1.05, shieldZ);
         }
       }
 
@@ -2092,7 +2368,7 @@ export class KharayoGameEngine {
     }
 
     this.scene.add(group);
-    this.builtSegments.push({ spec, group, ramps, roofs, obstacles, collectibles });
+    this.builtSegments.push({ spec, group, ramps, roofs, obstacles, collectibles, animatedTrains });
   }
 
   private addCollectible(
@@ -2109,18 +2385,23 @@ export class KharayoGameEngine {
       x,
       y,
       z,
-      radius: kind === 'rocket' || kind === 'nitro' ? 0.85 : 0.55,
+      radius:
+        kind === 'rocket' || kind === 'nitro' || kind === 'magnet' || kind === 'shield' ? 0.85 : 0.55,
       collected: false,
     };
     const mesh =
       kind === 'coin'
-        ? createCoin()
+        ? createCoin(this.textures)
         : kind === 'heart'
         ? createHeartPickup()
         : kind === 'rocket'
         ? createRocketPickup()
         : kind === 'nitro'
         ? createNitroPickup()
+        : kind === 'magnet'
+        ? createMagnetPickup()
+        : kind === 'shield'
+        ? createShieldPickup()
         : createCrystalPickup();
     mesh.position.set(x, y, z);
     group.add(mesh);
@@ -2558,6 +2839,16 @@ export class KharayoGameEngine {
       const hex = Math.random() < 0.5 ? 0xfde047 : 0xf9a8d4;
       this.spawnBurst(sx, sy, sz, 1, hex, 1.4);
     }
+    for (let i = 0; i < this.builtSegments.length; i++) {
+      const trains = this.builtSegments[i].animatedTrains;
+      for (let t = 0; t < trains.length; t++) {
+        const tr = trains[t];
+        tr.mesh.position.x += tr.speed * dt;
+        if (tr.speed > 0 && tr.mesh.position.x > tr.maxX) tr.mesh.position.x = tr.minX;
+        else if (tr.speed < 0 && tr.mesh.position.x < tr.minX) tr.mesh.position.x = tr.maxX;
+      }
+    }
+
     this.updateWeatherSystem(dt);
     this.updateParticles(dt);
   }
@@ -2573,6 +2864,7 @@ export class KharayoGameEngine {
         this.gameState = 'gameover';
         document.body.dataset.state = 'gameover';
         this.audio.updateSlideLoop(false, 0, this.lastSurface, this.isGrounded);
+        this.audio.updateRocketLoop(false, false);
         this.callbacks.onStateChange('gameover', this.pendingSummary);
       }
       return;
@@ -2604,7 +2896,25 @@ export class KharayoGameEngine {
       }
     }
     if (this.boostTimer > 0) this.boostTimer = Math.max(0, this.boostTimer - dt);
+    if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
+    if (this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+
+    // Animate active rider Magnet & Shield Bubble auras
+    this.rabbitRig.magnetAura.visible = this.magnetTimer > 0;
+    if (this.magnetTimer > 0) {
+      this.rabbitRig.magnetAura.rotation.y += dt * 4.5;
+      const pulse = 1 + Math.sin(this.elapsedTime * 8) * 0.06;
+      this.rabbitRig.magnetAura.scale.set(pulse, 1, pulse);
+    }
+    this.rabbitRig.shieldBubble.visible = this.shieldTimer > 0;
+    if (this.shieldTimer > 0) {
+      this.rabbitRig.shieldBubble.rotation.y -= dt * 2.4;
+      this.rabbitRig.shieldBubble.rotation.z += dt * 1.1;
+      const warnSpeed = this.shieldTimer < 2.2 ? 14 : 5.5;
+      const sPulse = 1 + Math.sin(this.elapsedTime * warnSpeed) * 0.04;
+      this.rabbitRig.shieldBubble.scale.setScalar(sPulse);
+    }
     if (this.comboDecayTimer > 0) {
       this.comboDecayTimer -= dt;
       if (this.comboDecayTimer <= 0) this.combo = 1;
@@ -2658,8 +2968,8 @@ export class KharayoGameEngine {
     if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
 
     if (this.rocketTimer > 0) {
-      // Aerial Rocket Jetpack Flight: soar high above obstacles, traffic, and chasms!
-      this.py = THREE.MathUtils.damp(this.py, ROCKET_FLIGHT_ALTITUDE, 6.8, dt);
+      // Aerial Rocket Jetpack Flight: soar high above gates, elevated viaducts, traffic, and chasms!
+      this.py = THREE.MathUtils.damp(this.py, ROCKET_FLIGHT_ALTITUDE, 11.5, dt);
       this.vy = 0;
       this.isGrounded = false;
       this.coyoteTimer = 0;
@@ -2671,18 +2981,21 @@ export class KharayoGameEngine {
       // Multi-stage supersonic flame flicker & rotational turbulence
       for (let f = 0; f < this.rabbitRig.rocketFlames.length; f++) {
         const flame = this.rabbitRig.rocketFlames[f];
-        const flicker = 0.86 + Math.sin(this.elapsedTime * 54 + f * 1.7) * 0.24 + Math.cos(this.elapsedTime * 31 + f * 0.9) * 0.14;
-        flame.scale.set(0.92 + flicker * 0.16, 0.82 + flicker * 0.48, 0.92 + flicker * 0.16);
-        flame.rotation.y = this.elapsedTime * (f % 2 === 0 ? 18 : -16) + f;
+        const flicker =
+          0.88 +
+          Math.sin(this.elapsedTime * 56 + f * 1.7) * 0.26 +
+          Math.cos(this.elapsedTime * 34 + f * 0.9) * 0.16;
+        flame.scale.set(0.9 + flicker * 0.18, 0.85 + flicker * 0.52, 0.9 + flicker * 0.18);
+        flame.rotation.y = this.elapsedTime * (f % 2 === 0 ? 20 : -18) + f;
       }
 
       // Traveling Mach shock-diamond rings shooting down each thruster exhaust
       for (let r = 0; r < this.rabbitRig.rocketRings.length; r++) {
         const ring = this.rabbitRig.rocketRings[r];
-        const phase = ((this.elapsedTime * 4.4 + (r % 3) * 0.333 + Math.floor(r / 3) * 0.16) % 1);
-        ring.position.y = -0.5 - phase * 0.88;
-        const ringScale = 1.1 - phase * 0.45;
-        ring.scale.set(ringScale, ringScale, 1 + Math.sin(this.elapsedTime * 40 + r) * 0.2);
+        const phase = (this.elapsedTime * 4.8 + (r % 4) * 0.25 + Math.floor(r / 4) * 0.14) % 1;
+        ring.position.y = -0.48 - phase * 1.05;
+        const ringScale = 1.15 - phase * 0.5;
+        ring.scale.set(ringScale, ringScale, 1 + Math.sin(this.elapsedTime * 42 + r) * 0.24);
         const rMat = ring.material as THREE.MeshBasicMaterial;
         rMat.opacity = Math.sin(phase * Math.PI) * 0.95;
       }
@@ -2690,28 +3003,28 @@ export class KharayoGameEngine {
       // Pulsing combustion throat cores
       for (let g = 0; g < this.rabbitRig.rocketGlows.length; g++) {
         const glow = this.rabbitRig.rocketGlows[g];
-        const pulse = 0.92 + Math.sin(this.elapsedTime * 62 + g * 1.5) * 0.2;
+        const pulse = 0.94 + Math.sin(this.elapsedTime * 64 + g * 1.5) * 0.22;
         glow.scale.set(pulse, pulse * 0.55, pulse);
       }
 
-      // Twin-nozzle 3-tier rocket exhaust trail: incandescent sparks, blazing fireballs, billowing smoke
+      // Twin-nozzle 4-tier realistic rocket exhaust trail: incandescent sparks, fireballs, swirling embers & smoke
       const bankOffsetX = -this.rollAngle * 0.18;
       for (const side of [-0.16, 0.16]) {
         const nx = this.px + side + bankOffsetX;
         const ny = this.py + 0.42;
         const nz = this.pz + 1.15;
 
-        // Tier 1: Hot white/gold core sparks shooting down the exhaust jet
+        // Tier 1: Hot white/gold incandescent core sparks shooting down the exhaust jet
         this.spawnRocketParticle(
           nx + (Math.random() - 0.5) * 0.14,
           ny + (Math.random() - 0.5) * 0.1,
           nz,
-          Math.random() < 0.45 ? 0xfef9c3 : 0xfacc15,
-          (Math.random() - 0.5) * 2.1,
+          Math.random() < 0.5 ? 0xfef9c3 : 0xfacc15,
+          (Math.random() - 0.5) * 2.2,
           -2.4 + (Math.random() - 0.5) * 1.1,
-          11.0 + Math.random() * 4.5,
-          0.52 + Math.random() * 0.28,
-          0.24 + Math.random() * 0.12,
+          12.0 + Math.random() * 4.5,
+          0.56 + Math.random() * 0.28,
+          0.26 + Math.random() * 0.12,
           1.2,
           -0.25
         );
@@ -2720,31 +3033,48 @@ export class KharayoGameEngine {
         this.spawnRocketParticle(
           nx + (Math.random() - 0.5) * 0.24,
           ny - 0.12 + (Math.random() - 0.5) * 0.14,
-          nz + 0.42,
-          Math.random() < 0.6 ? 0xf97316 : 0xdc2626,
-          (Math.random() - 0.5) * 2.6,
+          nz + 0.46,
+          Math.random() < 0.58 ? 0xf97316 : 0xdc2626,
+          (Math.random() - 0.5) * 2.8,
           -1.6 + (Math.random() - 0.5) * 1.2,
-          8.8 + Math.random() * 3.5,
-          0.72 + Math.random() * 0.35,
-          0.34 + Math.random() * 0.14,
+          9.4 + Math.random() * 3.8,
+          0.84 + Math.random() * 0.4,
+          0.36 + Math.random() * 0.16,
           0.5,
-          0.45
+          0.5
         );
 
-        // Tier 3: Buoyant smoke puffs trailing behind fire plume
-        if (Math.random() < 0.8) {
+        // Tier 3: Swirling glowing amber sparks peeling away from the flame core
+        if (Math.random() < 0.85) {
           this.spawnRocketParticle(
-            nx + (Math.random() - 0.5) * 0.34,
-            ny - 0.26,
-            nz + 0.9,
-            Math.random() < 0.3 ? 0xfdba74 : 0x94a3b8,
-            (Math.random() - 0.5) * 2.8,
-            0.7 + Math.random() * 1.3,
-            4.8 + Math.random() * 2.0,
-            0.88 + Math.random() * 0.45,
-            0.55 + Math.random() * 0.24,
+            nx + (Math.random() - 0.5) * 0.36,
+            ny - 0.2 + (Math.random() - 0.5) * 0.18,
+            nz + 0.72,
+            0xfb923c,
+            (Math.random() - 0.5) * 4.6,
+            0.3 + Math.random() * 2.1,
+            6.5 + Math.random() * 2.5,
+            0.42 + Math.random() * 0.22,
+            0.44 + Math.random() * 0.18,
+            6.5,
+            -0.3
+          );
+        }
+
+        // Tier 4: Thick buoyant warm-lit smoke puffs trailing behind fire plume
+        if (Math.random() < 0.9) {
+          this.spawnRocketParticle(
+            nx + (Math.random() - 0.5) * 0.38,
+            ny - 0.28,
+            nz + 1.05,
+            Math.random() < 0.28 ? 0xfdba74 : Math.random() < 0.55 ? 0xcbd5e1 : 0x94a3b8,
+            (Math.random() - 0.5) * 3.0,
+            0.8 + Math.random() * 1.4,
+            4.8 + Math.random() * 2.2,
+            1.02 + Math.random() * 0.52,
+            0.64 + Math.random() * 0.26,
             -2.4,
-            1.4
+            1.65
           );
         }
       }
@@ -2834,9 +3164,15 @@ export class KharayoGameEngine {
       }
     }
 
-    // Update Moving Obstacles (Chickens, Goats, Yaks, Cars, Motorbikes, Nepali Buses) & Collectibles
+    // Update Moving Obstacles (Chickens, Goats, Yaks, Cars, Motorbikes, Nepali Buses, Street Trains), Elevated Viaduct Trains & Collectibles
     for (let i = 0; i < this.builtSegments.length; i++) {
       const bs = this.builtSegments[i];
+      for (let t = 0; t < bs.animatedTrains.length; t++) {
+        const tr = bs.animatedTrains[t];
+        tr.mesh.position.x += tr.speed * dt;
+        if (tr.speed > 0 && tr.mesh.position.x > tr.maxX) tr.mesh.position.x = tr.minX;
+        else if (tr.speed < 0 && tr.mesh.position.x < tr.minX) tr.mesh.position.x = tr.maxX;
+      }
       for (let o = 0; o < bs.obstacles.length; o++) {
         const item = bs.obstacles[o];
         const s = item.spec;
@@ -2850,7 +3186,7 @@ export class KharayoGameEngine {
             s.vx = -Math.abs(s.vx);
           }
           item.mesh.position.x = s.x;
-          const isVehicle = s.kind === 'bus' || s.kind === 'car' || s.kind === 'bike';
+          const isVehicle = s.kind === 'bus' || s.kind === 'car' || s.kind === 'bike' || s.kind === 'train';
           item.mesh.rotation.y = isVehicle ? (s.vx > 0 ? 0 : Math.PI) : s.vx > 0 ? -Math.PI / 2 : Math.PI / 2;
 
           if (!isVehicle && (s.kind === 'chicken' || s.kind === 'goat' || s.kind === 'yak')) {
@@ -2860,7 +3196,10 @@ export class KharayoGameEngine {
           // Horn & animal call telegraph when approaching crossing hazards
           const distToObs = Math.abs(this.pz - s.z);
           if (!s.telegraphTriggered) {
-            if (s.kind === 'bus' && distToObs < 42) {
+            if (s.kind === 'train' && distToObs < 46) {
+              s.telegraphTriggered = true;
+              this.audio.playTrainHorn();
+            } else if (s.kind === 'bus' && distToObs < 42) {
               s.telegraphTriggered = true;
               this.audio.playBusHorn();
             } else if (s.kind === 'car' && distToObs < 36) {
@@ -2881,13 +3220,23 @@ export class KharayoGameEngine {
         }
       }
 
-      // Spin collectibles & check pickup
+      // Spin collectibles, apply active Coin Magnet pull & check pickup
       const pickupRadiusBonus = this.rocketTimer > 0 ? 2.25 : this.boostTimer > 0 ? 0.95 : 0.65;
+      const magnetActive = this.magnetTimer > 0;
       for (let c = 0; c < bs.collectibles.length; c++) {
         const col = bs.collectibles[c];
         if (col.spec.collected) continue;
         col.mesh.rotation.y += dt * 2.8;
-        col.mesh.position.y = col.spec.y + Math.sin(this.elapsedTime * 4 + col.spec.id) * 0.12;
+
+        const pull = stepMagnetPull(this.px, this.py, this.pz, col.spec, dt, magnetActive);
+        if (pull.pulled) {
+          col.spec.x = pull.x;
+          col.spec.y = pull.y;
+          col.spec.z = pull.z;
+          col.mesh.position.set(pull.x, pull.y, pull.z);
+        } else {
+          col.mesh.position.y = col.spec.y + Math.sin(this.elapsedTime * 4 + col.spec.id) * 0.12;
+        }
 
         if (checkCollectiblePickup(this.px, this.py, this.pz, col.spec, pickupRadiusBonus)) {
           col.spec.collected = true;
@@ -2910,6 +3259,18 @@ export class KharayoGameEngine {
             }
             this.audio.playNitroPickup();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 16, 0x38bdf8, 6.8);
+            this.emitHud();
+          } else if (col.spec.kind === 'magnet') {
+            this.magnetTimer = MAGNET_DURATION_SEC;
+            this.rabbitRig.magnetAura.visible = true;
+            this.audio.playMagnetPickup();
+            this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 18, 0xfacc15, 7.2);
+            this.emitHud();
+          } else if (col.spec.kind === 'shield') {
+            this.shieldTimer = SHIELD_DURATION_SEC;
+            this.rabbitRig.shieldBubble.visible = true;
+            this.audio.playShieldPickup();
+            this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 18, 0x22d3ee, 7.2);
             this.emitHud();
           } else if (col.spec.kind === 'heart') {
             this.hearts = Math.min(MAX_HEARTS, this.hearts + 1);
@@ -2948,21 +3309,33 @@ export class KharayoGameEngine {
 
     if (colOutcome.hitObstacle) {
       colOutcome.hitObstacle.hit = true;
-      this.hearts = Math.max(0, this.hearts - 1);
-      this.combo = 1;
-      this.invulnTimer = INVULNERABILITY_SEC;
-      this.hitstopTimer = 0.055;
-      this.cameraTrauma = 0.85;
-      this.squashX = 1.32;
-      this.squashY = 0.72;
-      this.vy = Math.max(this.vy, 6.5);
-      this.forwardSpeed = Math.max(15, this.forwardSpeed * 0.65);
-      this.audio.playHit();
-      this.spawnBurst(this.px, this.py + 0.5, this.pz, 20, 0xef4444, 7.5);
+      const shieldOutcome = consumeShieldOnHit(this.shieldTimer);
+      if (shieldOutcome.absorbed) {
+        this.shieldTimer = shieldOutcome.remainingShieldSec;
+        this.rabbitRig.shieldBubble.visible = false;
+        this.invulnTimer = Math.max(this.invulnTimer, shieldOutcome.grantedInvulnSec);
+        this.hitstopTimer = 0.035;
+        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.45);
+        this.audio.playShieldBreak();
+        this.spawnBurst(this.px, this.py + 0.75, this.pz, 26, 0x22d3ee, 9.0);
+        this.emitHud();
+      } else {
+        this.hearts = Math.max(0, this.hearts - 1);
+        this.combo = 1;
+        this.invulnTimer = INVULNERABILITY_SEC;
+        this.hitstopTimer = 0.055;
+        this.cameraTrauma = 0.85;
+        this.squashX = 1.32;
+        this.squashY = 0.72;
+        this.vy = Math.max(this.vy, 6.5);
+        this.forwardSpeed = Math.max(15, this.forwardSpeed * 0.65);
+        this.audio.playHit();
+        this.spawnBurst(this.px, this.py + 0.5, this.pz, 20, 0xef4444, 7.5);
 
-      if (this.hearts <= 0) {
-        this.triggerGameOver('obstacles');
-        return;
+        if (this.hearts <= 0) {
+          this.triggerGameOver('obstacles');
+          return;
+        }
       }
     } else if (colOutcome.nearMissObstacle) {
       colOutcome.nearMissObstacle.nearMissed = true;
@@ -3076,6 +3449,7 @@ export class KharayoGameEngine {
       this.isGrounded,
       this.boostTimer > 0 || this.rocketTimer > 0
     );
+    this.audio.updateRocketLoop(this.rocketTimer > 0, this.boostTimer > 0);
 
     // Throttled HUD update (<= 10Hz)
     this.hudEmitAccumulator += dt;
@@ -3153,13 +3527,13 @@ export class KharayoGameEngine {
 
     const camY = isPortrait ? 5.15 : 4.7;
     const camZOffset = isPortrait ? 8.9 : 8.6;
-    const altitudeLift = this.rocketTimer > 0 ? this.py * 0.72 : Math.max(0, this.py * 0.55);
+    const altitudeLift = this.rocketTimer > 0 ? this.py * 0.92 : Math.max(0, this.py * 0.55);
     _v3A.set(this.px * 0.65, camY + altitudeLift, this.pz + camZOffset);
     this.camPos.lerp(_v3A, 1 - Math.exp(-9 * dt));
 
     _v3B.set(
       this.px * 0.45,
-      1.45 + (this.rocketTimer > 0 ? this.py * 0.65 : this.py * 0.45),
+      1.45 + (this.rocketTimer > 0 ? this.py * 0.78 : this.py * 0.45),
       this.pz - (isPortrait ? 15.5 : 14)
     );
     this.camLook.lerp(_v3B, 1 - Math.exp(-12 * dt));
@@ -3219,6 +3593,12 @@ export class KharayoGameEngine {
       isRocketFlying: this.rocketTimer > 0,
       rocketRemainingSec: this.rocketTimer,
       rocketDurationSec: ROCKET_FLIGHT_DURATION_SEC,
+      isMagnetActive: this.magnetTimer > 0,
+      magnetRemainingSec: this.magnetTimer,
+      magnetDurationSec: MAGNET_DURATION_SEC,
+      hasShield: this.shieldTimer > 0,
+      shieldRemainingSec: this.shieldTimer,
+      shieldDurationSec: SHIELD_DURATION_SEC,
       biome: this.currentBiome,
       weather: this.weather,
       score,
@@ -3253,6 +3633,8 @@ export class KharayoGameEngine {
     this.chinaGroundMat.dispose();
     this.americaGroundMat.dispose();
     this.indiaGroundMat.dispose();
+    this.cityGroundMat.dispose();
+    this.citySidewalkMat.dispose();
     this.trailGeo.dispose();
     this.trailMat.dispose();
     this.weatherMesh.geometry.dispose();

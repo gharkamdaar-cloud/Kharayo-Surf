@@ -13,6 +13,7 @@ export type CharacterId =
 
 export type BiomeType =
   | 'lake'
+  | 'city'
   | 'pokhara'
   | 'mustang'
   | 'kathmandu'
@@ -37,7 +38,7 @@ export interface ShopLocationItem {
   id: BiomeType;
   name: string;
   subtitle: string;
-  country: 'Nepal' | 'China' | 'America' | 'India';
+  country: 'Nepal' | 'Metro' | 'China' | 'America' | 'India';
   cost: number;
   accent: string;
 }
@@ -66,6 +67,12 @@ export interface HudSnapshot {
   isRocketFlying: boolean;
   rocketRemainingSec: number;
   rocketDurationSec: number;
+  isMagnetActive: boolean;
+  magnetRemainingSec: number;
+  magnetDurationSec: number;
+  hasShield: boolean;
+  shieldRemainingSec: number;
+  shieldDurationSec: number;
   biome: BiomeType;
   weather: WeatherType;
   score: number;
@@ -129,6 +136,7 @@ export type ObstacleKind =
   | 'bus'
   | 'car'
   | 'bike'
+  | 'train'
   | 'stupa_pillar';
 
 export interface ObstacleSpec {
@@ -149,7 +157,7 @@ export interface ObstacleSpec {
 
 export interface CollectibleSpec {
   id: number;
-  kind: 'coin' | 'heart' | 'crystal' | 'rocket' | 'nitro';
+  kind: 'coin' | 'heart' | 'crystal' | 'rocket' | 'nitro' | 'magnet' | 'shield';
   x: number;
   y: number;
   z: number;

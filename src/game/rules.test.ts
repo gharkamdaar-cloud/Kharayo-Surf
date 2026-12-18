@@ -4,6 +4,7 @@ import {
   addCoinsToBank,
   checkCollectiblePickup,
   computeScore,
+  consumeShieldOnHit,
   createDefaultProgress,
   evaluateJump,
   evaluateObstacleCollisions,
@@ -16,25 +17,23 @@ import {
   purchaseOrSelectCharacter,
   purchaseOrSelectLocation,
   resolveSupportHeight,
+  ROCKET_FLIGHT_ALTITUDE,
+  stepMagnetPull,
   tryActivateTimedBoost,
   TURBO_BOOST_DURATION_SEC,
 } from './rules';
 import type { CollectibleSpec, ObstacleSpec, RampSpec, RoofPlatformSpec, TrackSegmentSpec } from './types';
 
-test('biome progression starts on selected location and cycles through Nepal, China, India, and America', () => {
+test('biome progression starts on selected location and cycles through Nepal (Pokhara), Main City, China, India, and America', () => {
   assert.equal(getBiomeForSegmentIndex(0), 'lake');
   assert.equal(getBiomeForSegmentIndex(1), 'lake');
-  assert.equal(getBiomeForSegmentIndex(2), 'pokhara');
-  assert.equal(getBiomeForSegmentIndex(5), 'mustang');
-  assert.equal(getBiomeForSegmentIndex(8), 'kathmandu');
-  assert.equal(getBiomeForSegmentIndex(11), 'everest');
-  assert.equal(getBiomeForSegmentIndex(14), 'chitwan');
-  assert.equal(getBiomeForSegmentIndex(17), 'lumbini');
-  assert.equal(getBiomeForSegmentIndex(20), 'china');
-  assert.equal(getBiomeForSegmentIndex(23), 'india');
-  assert.equal(getBiomeForSegmentIndex(26), 'america');
-  assert.equal(getBiomeForSegmentIndex(0, 'china'), 'china');
-  assert.equal(getBiomeForSegmentIndex(2, 'china'), 'india');
+  assert.equal(getBiomeForSegmentIndex(2), 'city');
+  assert.equal(getBiomeForSegmentIndex(5), 'china');
+  assert.equal(getBiomeForSegmentIndex(8), 'india');
+  assert.equal(getBiomeForSegmentIndex(11), 'america');
+  assert.equal(getBiomeForSegmentIndex(14), 'lake');
+  assert.equal(getBiomeForSegmentIndex(0, 'city'), 'city');
+  assert.equal(getBiomeForSegmentIndex(2, 'city'), 'china');
   assert.equal(getBiomeForSegmentIndex(0, 'america'), 'america');
   assert.equal(getBiomeForSegmentIndex(2, 'america'), 'lake');
 });
@@ -56,15 +55,15 @@ test('shop unlocks and equips new animals and locations cleanly', () => {
   assert.equal(buyMouse.progress.selectedCharacter, 'mouse');
   assert.ok(buyMouse.progress.unlockedCharacters.includes('mouse'));
 
-  // Bank run coins and unlock Everest location (25)
-  prog = addCoinsToBank(buyMouse.progress, 30);
-  const buyEverest = purchaseOrSelectLocation(prog, 'everest');
-  assert.equal(buyEverest.ok, true);
-  assert.equal(buyEverest.progress.coinsBank, 10);
-  assert.equal(buyEverest.progress.selectedLocation, 'everest');
+  // Bank run coins and unlock China location (45)
+  prog = addCoinsToBank(buyMouse.progress, 50);
+  const buyChina = purchaseOrSelectLocation(prog, 'china');
+  assert.equal(buyChina.ok, true);
+  assert.equal(buyChina.progress.coinsBank, 10);
+  assert.equal(buyChina.progress.selectedLocation, 'china');
 
   // Switching back to already-unlocked rabbit is free
-  const equipRabbit = purchaseOrSelectCharacter(buyEverest.progress, 'rabbit');
+  const equipRabbit = purchaseOrSelectCharacter(buyChina.progress, 'rabbit');
   assert.equal(equipRabbit.ok, true);
   assert.equal(equipRabbit.progress.coinsBank, 10);
   assert.equal(equipRabbit.progress.selectedCharacter, 'rabbit');
@@ -277,9 +276,9 @@ test('daily weather changes deterministically across dates and cycles cleanly', 
   assert.equal(getNextWeather('rainy'), 'sunny');
 });
 
-test('China, India, and America locations unlock cleanly in shop and resolve stone surfaces', () => {
+test('Main City, China, India, and America locations unlock cleanly in shop and resolve stone surfaces', () => {
   let prog = addCoinsToBank(createDefaultProgress(), 250);
-  for (const countryLoc of ['china', 'india', 'america'] as const) {
+  for (const countryLoc of ['city', 'china', 'india', 'america'] as const) {
     const res = purchaseOrSelectLocation(prog, countryLoc);
     assert.equal(res.ok, true);
     assert.equal(res.progress.selectedLocation, countryLoc);
@@ -287,13 +286,15 @@ test('China, India, and America locations unlock cleanly in shop and resolve sto
   }
 
   const segs: TrackSegmentSpec[] = [
-    { id: 0, zStart: 10, zEnd: -38, length: 48, biome: 'china', hasChasm: false },
-    { id: 1, zStart: -38, zEnd: -86, length: 48, biome: 'america', hasChasm: false },
-    { id: 2, zStart: -86, zEnd: -134, length: 48, biome: 'india', hasChasm: false },
+    { id: 0, zStart: 10, zEnd: -38, length: 48, biome: 'city', hasChasm: false },
+    { id: 1, zStart: -38, zEnd: -86, length: 48, biome: 'china', hasChasm: false },
+    { id: 2, zStart: -86, zEnd: -134, length: 48, biome: 'america', hasChasm: false },
+    { id: 3, zStart: -134, zEnd: -182, length: 48, biome: 'india', hasChasm: false },
   ];
   assert.equal(resolveSupportHeight(0, 0, -10, segs, [], []).surface, 'stone');
   assert.equal(resolveSupportHeight(0, 0, -50, segs, [], []).surface, 'stone');
   assert.equal(resolveSupportHeight(0, 0, -100, segs, [], []).surface, 'stone');
+  assert.equal(resolveSupportHeight(0, 0, -150, segs, [], []).surface, 'stone');
 });
 
 test('double-tap gesture and timed turbo boost rules behave accurately', () => {
@@ -315,3 +316,63 @@ test('double-tap gesture and timed turbo boost rules behave accurately', () => {
   const blockedByRocket = tryActivateTimedBoost(1, 0, 3.5);
   assert.equal(blockedByRocket.activated, false);
 });
+
+test('magnet pulls nearby coins and crystals smoothly while leaving other items unaffected', () => {
+  const nearCoin: CollectibleSpec = { id: 1, kind: 'coin', x: 5, y: 0.8, z: -20, radius: 0.55, collected: false };
+  const pulled = stepMagnetPull(0, 0, -20, nearCoin, 0.1, true, 12, 24);
+  assert.equal(pulled.pulled, true);
+  assert.ok(pulled.x < 5);
+
+  // Far coin outside pull radius stays still
+  const farCoin: CollectibleSpec = { id: 2, kind: 'coin', x: 25, y: 0.8, z: -20, radius: 0.55, collected: false };
+  assert.equal(stepMagnetPull(0, 0, -20, farCoin, 0.1, true, 12, 24).pulled, false);
+
+  // Non-coin powerups (rocket/shield) are never pulled by magnet
+  const rocketItem: CollectibleSpec = { id: 3, kind: 'rocket', x: 4, y: 1.0, z: -20, radius: 0.85, collected: false };
+  assert.equal(stepMagnetPull(0, 0, -20, rocketItem, 0.1, true, 12, 24).pulled, false);
+
+  // Inactive magnet does not pull coins
+  assert.equal(stepMagnetPull(0, 0, -20, nearCoin, 0.1, false, 12, 24).pulled, false);
+});
+
+test('shield bubble absorbs obstacle impact and grants brief invulnerability', () => {
+  const shielded = consumeShieldOnHit(6.5);
+  assert.equal(shielded.absorbed, true);
+  assert.equal(shielded.remainingShieldSec, 0);
+  assert.ok(shielded.grantedInvulnSec > 0);
+
+  const unshielded = consumeShieldOnHit(0);
+  assert.equal(unshielded.absorbed, false);
+  assert.equal(unshielded.grantedInvulnSec, 0);
+});
+
+test('city commuter train obstacle detects ground hits cleanly and clears when boosted or airborne above it', () => {
+  const trainObs: ObstacleSpec[] = [
+    {
+      id: 99,
+      kind: 'train',
+      x: 0,
+      y: 0,
+      z: -48,
+      radius: 1.55,
+      height: 2.35,
+      vx: 5.5,
+      minX: -9,
+      maxX: 9,
+      hit: false,
+      nearMissed: false,
+      telegraphTriggered: false,
+    },
+  ];
+  assert.equal(evaluateObstacleCollisions(0.4, 0, -48, 0.65, trainObs, 0).hitObstacle?.kind, 'train');
+  assert.equal(evaluateObstacleCollisions(0.4, 2.5, -48, 0.65, trainObs, 0).hitObstacle, null);
+  assert.equal(evaluateObstacleCollisions(4.8, 0, -48, 0.65, trainObs, 0).hitObstacle, null);
+});
+
+test('rocket flight cruise altitude clears all country gates and elevated train viaducts with safety margin', () => {
+  const maxGateTopMeters = 8.22; // India Torana spire & Main City gantry board top
+  const maxViaductCatenaryMeters = 13.75; // Elevated viaduct mast & overhead power wire
+  assert.ok(ROCKET_FLIGHT_ALTITUDE - maxGateTopMeters >= 5.0);
+  assert.ok(ROCKET_FLIGHT_ALTITUDE - maxViaductCatenaryMeters >= 1.0);
+});
+

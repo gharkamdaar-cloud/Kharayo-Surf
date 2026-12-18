@@ -21,7 +21,11 @@ export const BOOST_SPEED_BONUS = 14;
 export const ROCKET_SPEED_BONUS = 18;
 export const TURBO_BOOST_DURATION_SEC = 4.0;
 export const ROCKET_FLIGHT_DURATION_SEC = 6.5;
-export const ROCKET_FLIGHT_ALTITUDE = 5.4;
+export const ROCKET_FLIGHT_ALTITUDE = 15.2;
+export const MAGNET_DURATION_SEC = 8.5;
+export const MAGNET_PULL_RADIUS = 13.5;
+export const MAGNET_PULL_SPEED = 28;
+export const SHIELD_DURATION_SEC = 10.0;
 export const DOUBLE_TAP_WINDOW_MS = 320;
 export const GRAVITY = 36; // m/s^2
 export const JUMP_VELOCITY = 14.8;
@@ -32,8 +36,9 @@ export const INVULNERABILITY_SEC = 1.35;
 export const MAX_HEARTS = 3;
 
 export const BIOME_LABELS: Record<BiomeType, string> = {
-  lake: 'Phewa Lake',
-  pokhara: 'Pokhara Mustard Fields',
+  lake: 'Nepal · Pokhara',
+  city: 'Main City · Neon Metro',
+  pokhara: 'Nepal · Pokhara',
   mustang: 'Mustang Gorge',
   kathmandu: 'Kathmandu Bazaar',
   everest: 'Everest Glacier',
@@ -73,12 +78,7 @@ export function getNextWeather(current: WeatherType): WeatherType {
 
 export const BIOME_ORDER: readonly BiomeType[] = [
   'lake',
-  'pokhara',
-  'mustang',
-  'kathmandu',
-  'everest',
-  'chitwan',
-  'lumbini',
+  'city',
   'china',
   'india',
   'america',
@@ -95,16 +95,11 @@ export const SHOP_CHARACTERS: readonly ShopCharacterItem[] = [
 ];
 
 export const SHOP_LOCATIONS: readonly ShopLocationItem[] = [
-  { id: 'lake', name: 'Phewa Lake', subtitle: 'Crystal Glacial Waters', country: 'Nepal', cost: 0, accent: '#0ea5e9' },
-  { id: 'pokhara', name: 'Pokhara Mustard', subtitle: 'Golden Terraces & Roofs', country: 'Nepal', cost: 10, accent: '#f59e0b' },
-  { id: 'everest', name: 'Everest Glacier', subtitle: 'Sparkling Ice & Snow', country: 'Nepal', cost: 25, accent: '#38bdf8' },
-  { id: 'mustang', name: 'Mustang Canyon', subtitle: 'Red Cliffs & Bridges', country: 'Nepal', cost: 40, accent: '#ea580c' },
-  { id: 'china', name: 'China · Red Palace', subtitle: 'Pagodas, Lanterns & Bamboo', country: 'China', cost: 45, accent: '#dc2626' },
-  { id: 'chitwan', name: 'Chitwan River', subtitle: 'Lush Jungle Palms', country: 'Nepal', cost: 55, accent: '#16a34a' },
-  { id: 'india', name: 'India · Jaipur & Taj', subtitle: 'Marble Domes & Marigolds', country: 'India', cost: 65, accent: '#f97316' },
-  { id: 'lumbini', name: 'Lumbini Lotus', subtitle: 'Peace Canal & Blossoms', country: 'Nepal', cost: 70, accent: '#ec4899' },
-  { id: 'america', name: 'America · Route 66', subtitle: 'Neon Canyon & Highway', country: 'America', cost: 80, accent: '#2563eb' },
-  { id: 'kathmandu', name: 'Kathmandu Bazaar', subtitle: 'Stone Streets & Stupas', country: 'Nepal', cost: 85, accent: '#b91c1c' },
+  { id: 'lake', name: 'Pokhara', subtitle: 'Phewa Lake & City Metro', country: 'Nepal', cost: 0, accent: '#0ea5e9' },
+  { id: 'city', name: 'Main City', subtitle: 'Skyscrapers, Trains & Light Boards', country: 'Metro', cost: 0, accent: '#06b6d4' },
+  { id: 'china', name: 'Red Palace', subtitle: 'Neon City, Pagodas & Rail', country: 'China', cost: 45, accent: '#dc2626' },
+  { id: 'india', name: 'Jaipur & Taj', subtitle: 'Marble City, Metro & Boards', country: 'India', cost: 65, accent: '#f97316' },
+  { id: 'america', name: 'Route 66', subtitle: 'Times Sq Towers, Trains & Canyon', country: 'America', cost: 80, accent: '#2563eb' },
 ];
 
 export interface DifficultyProfile {
@@ -132,8 +127,8 @@ export function getDifficultyAtDistance(distanceMeters: number): DifficultyProfi
 }
 
 /**
- * Cycles seamlessly through Nepal's distinct geographic zones starting from startBiome.
- * Opening segments 0..1 feature startBiome, then advance 3 segments per zone across all 7 Nepal regions.
+ * Cycles seamlessly across World Tour destinations starting from startBiome:
+ * Nepal (Pokhara), China, India, and America.
  */
 export function getBiomeForSegmentIndex(segmentIndex: number, startBiome: BiomeType = 'lake'): BiomeType {
   if (segmentIndex <= 1) return startBiome;
@@ -218,6 +213,7 @@ export function resolveSupportHeight(
         return { groundY: 0, surface: 'water', onRamp: null };
       }
       if (
+        seg.biome === 'city' ||
         seg.biome === 'kathmandu' ||
         seg.biome === 'everest' ||
         seg.biome === 'china' ||
@@ -326,6 +322,80 @@ export function checkCollectiblePickup(
   return dx * dx + dy * dy + dz * dz <= r * r;
 }
 
+export interface MagnetPullResult {
+  pulled: boolean;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * Pulls coins and crystals smoothly toward the player when the Coin Magnet is active.
+ */
+export function stepMagnetPull(
+  px: number,
+  py: number,
+  pz: number,
+  collectible: CollectibleSpec,
+  dt: number,
+  magnetActive: boolean,
+  pullRadius = MAGNET_PULL_RADIUS,
+  pullSpeed = MAGNET_PULL_SPEED
+): MagnetPullResult {
+  if (
+    !magnetActive ||
+    collectible.collected ||
+    (collectible.kind !== 'coin' && collectible.kind !== 'crystal')
+  ) {
+    return { pulled: false, x: collectible.x, y: collectible.y, z: collectible.z };
+  }
+
+  const dx = px - collectible.x;
+  const dy = (py + 0.6) - collectible.y;
+  const dz = pz - collectible.z;
+  const distSq = dx * dx + dy * dy + dz * dz;
+  if (distSq > pullRadius * pullRadius || distSq <= 0.0001) {
+    return { pulled: false, x: collectible.x, y: collectible.y, z: collectible.z };
+  }
+
+  const dist = Math.sqrt(distSq);
+  // Accelerate pull as coins close in so high-speed sleds never outrun pulled coins
+  const speedScale = 1 + (1 - Math.min(1, dist / pullRadius)) * 1.45;
+  const step = Math.min(dist, pullSpeed * speedScale * Math.max(0, dt));
+  const inv = step / dist;
+
+  return {
+    pulled: true,
+    x: collectible.x + dx * inv,
+    y: collectible.y + dy * inv,
+    z: collectible.z + dz * inv,
+  };
+}
+
+export interface ShieldHitResult {
+  absorbed: boolean;
+  remainingShieldSec: number;
+  grantedInvulnSec: number;
+}
+
+/**
+ * Resolves an obstacle impact while a protective Shield Bubble may be active.
+ */
+export function consumeShieldOnHit(shieldRemainingSec: number): ShieldHitResult {
+  if (shieldRemainingSec > 0) {
+    return {
+      absorbed: true,
+      remainingShieldSec: 0,
+      grantedInvulnSec: INVULNERABILITY_SEC,
+    };
+  }
+  return {
+    absorbed: false,
+    remainingShieldSec: 0,
+    grantedInvulnSec: 0,
+  };
+}
+
 export function computeScore(distanceMeters: number, coins: number, nearMisses: number): number {
   return Math.round(distanceMeters * 2 + coins * 25 + nearMisses * 40);
 }
@@ -383,7 +453,7 @@ export function createDefaultProgress(best?: SavedBestStats): PlayerProgress {
     coinsBank: 20, // starter coins so players can try the Shop right away
     unlockedCharacters: ['rabbit'],
     selectedCharacter: 'rabbit',
-    unlockedLocations: ['lake'],
+    unlockedLocations: ['lake', 'city'],
     selectedLocation: 'lake',
   };
 }
@@ -438,7 +508,7 @@ export function loadPlayerProgress(): PlayerProgress {
       ? Array.from(new Set<CharacterId>(['rabbit', ...parsed.unlockedCharacters.filter((c): c is CharacterId => validCharIds.has(c))]))
       : defaults.unlockedCharacters;
     const unlockedLocations = Array.isArray(parsed.unlockedLocations)
-      ? Array.from(new Set<BiomeType>(['lake', ...parsed.unlockedLocations.filter((l): l is BiomeType => validLocIds.has(l))]))
+      ? Array.from(new Set<BiomeType>(['lake', 'city', ...parsed.unlockedLocations.filter((l): l is BiomeType => validLocIds.has(l))]))
       : defaults.unlockedLocations;
 
     const selectedCharacter =
