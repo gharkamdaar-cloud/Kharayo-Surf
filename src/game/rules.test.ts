@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   addCoinsToBank,
   checkCollectiblePickup,
+  clampGameSettings,
   computeScore,
   consumeShieldOnHit,
   createDefaultProgress,
+  DEFAULT_GAME_SETTINGS,
   evaluateJump,
   evaluateObstacleCollisions,
   getBiomeForSegmentIndex,
@@ -375,4 +377,40 @@ test('rocket flight cruise altitude clears all country gates and elevated train 
   assert.ok(ROCKET_FLIGHT_ALTITUDE - maxGateTopMeters >= 5.0);
   assert.ok(ROCKET_FLIGHT_ALTITUDE - maxViaductCatenaryMeters >= 1.0);
 });
+
+test('game settings clamp out-of-range sliders and fallback safely on invalid presets', () => {
+  const clean = clampGameSettings({
+    musicTrack: 'coastal',
+    musicVolume: 2.5,
+    sfxVolume: -0.4,
+    ambienceVolume: 0.55,
+    graphicsQuality: 'performance',
+    brightness: 9.0,
+    fov: 120,
+    steerSensitivity: 0.1,
+    cameraShake: false,
+    autoWeather: false,
+    showControlHints: false,
+  });
+
+  assert.equal(clean.musicTrack, 'coastal');
+  assert.equal(clean.musicVolume, 1);
+  assert.equal(clean.sfxVolume, 0);
+  assert.equal(clean.ambienceVolume, 0.55);
+  assert.equal(clean.graphicsQuality, 'performance');
+  assert.equal(clean.brightness, 1.35);
+  assert.equal(clean.fov, 70);
+  assert.equal(clean.steerSensitivity, 0.6);
+  assert.equal(clean.cameraShake, false);
+  assert.equal(clean.autoWeather, false);
+  assert.equal(clean.showControlHints, false);
+
+  const fallback = clampGameSettings({
+    musicTrack: 'unknown' as never,
+    graphicsQuality: 'ultra_invalid' as never,
+  });
+  assert.equal(fallback.musicTrack, DEFAULT_GAME_SETTINGS.musicTrack);
+  assert.equal(fallback.graphicsQuality, DEFAULT_GAME_SETTINGS.graphicsQuality);
+});
+
 

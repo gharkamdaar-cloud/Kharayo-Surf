@@ -2,6 +2,9 @@ import type {
   BiomeType,
   CharacterId,
   CollectibleSpec,
+  GameSettings,
+  GraphicsQuality,
+  MusicTrackId,
   ObstacleSpec,
   PlayerProgress,
   RampSpec,
@@ -607,3 +610,102 @@ export function purchaseOrSelectLocation(
     },
   };
 }
+
+export const SETTINGS_STORAGE_KEY = 'kharayo_surf_settings_v1';
+
+export const MUSIC_TRACK_OPTIONS: ReadonlyArray<{
+  id: MusicTrackId;
+  label: string;
+  subtitle: string;
+}> = [
+  { id: 'coastal', label: 'Coastal Momentum', subtitle: 'Upbeat Guitar & Synth Track' },
+  { id: 'synth', label: 'Synth Groove', subtitle: 'Built-in Dynamic Electronic' },
+  { id: 'off', label: 'Music Off', subtitle: 'Sound effects only' },
+];
+
+export const GRAPHICS_QUALITY_OPTIONS: ReadonlyArray<{
+  id: GraphicsQuality;
+  label: string;
+  subtitle: string;
+}> = [
+  { id: 'high', label: 'High', subtitle: 'Crisp shadows, full weather & HD scale' },
+  { id: 'balanced', label: 'Balanced', subtitle: 'Smooth 60fps & dynamic lighting' },
+  { id: 'performance', label: 'Fast', subtitle: 'Max framerate & light particles' },
+];
+
+export const DEFAULT_GAME_SETTINGS: GameSettings = {
+  muted: false,
+  musicTrack: 'coastal',
+  musicVolume: 0.72,
+  sfxVolume: 0.85,
+  ambienceVolume: 0.7,
+  graphicsQuality: 'high',
+  brightness: 1.04,
+  fov: 58,
+  cameraShake: true,
+  autoWeather: true,
+  showControlHints: true,
+  steerSensitivity: 1.0,
+};
+
+function clampNumber(val: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+export function clampGameSettings(input?: Partial<GameSettings> | null): GameSettings {
+  const src = input ?? {};
+  const track: MusicTrackId =
+    src.musicTrack === 'coastal' || src.musicTrack === 'synth' || src.musicTrack === 'off'
+      ? src.musicTrack
+      : DEFAULT_GAME_SETTINGS.musicTrack;
+  const quality: GraphicsQuality =
+    src.graphicsQuality === 'high' || src.graphicsQuality === 'balanced' || src.graphicsQuality === 'performance'
+      ? src.graphicsQuality
+      : DEFAULT_GAME_SETTINGS.graphicsQuality;
+
+  return {
+    muted: typeof src.muted === 'boolean' ? src.muted : DEFAULT_GAME_SETTINGS.muted,
+    musicTrack: track,
+    musicVolume: Math.round(clampNumber(src.musicVolume, DEFAULT_GAME_SETTINGS.musicVolume, 0, 1) * 100) / 100,
+    sfxVolume: Math.round(clampNumber(src.sfxVolume, DEFAULT_GAME_SETTINGS.sfxVolume, 0, 1) * 100) / 100,
+    ambienceVolume: Math.round(clampNumber(src.ambienceVolume, DEFAULT_GAME_SETTINGS.ambienceVolume, 0, 1) * 100) / 100,
+    graphicsQuality: quality,
+    brightness: Math.round(clampNumber(src.brightness, DEFAULT_GAME_SETTINGS.brightness, 0.75, 1.35) * 100) / 100,
+    fov: Math.round(clampNumber(src.fov, DEFAULT_GAME_SETTINGS.fov, 50, 70)),
+    cameraShake: typeof src.cameraShake === 'boolean' ? src.cameraShake : DEFAULT_GAME_SETTINGS.cameraShake,
+    autoWeather: typeof src.autoWeather === 'boolean' ? src.autoWeather : DEFAULT_GAME_SETTINGS.autoWeather,
+    showControlHints:
+      typeof src.showControlHints === 'boolean' ? src.showControlHints : DEFAULT_GAME_SETTINGS.showControlHints,
+    steerSensitivity:
+      Math.round(clampNumber(src.steerSensitivity, DEFAULT_GAME_SETTINGS.steerSensitivity, 0.6, 1.6) * 100) / 100,
+  };
+}
+
+export function loadGameSettings(): GameSettings {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { ...DEFAULT_GAME_SETTINGS };
+    }
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_GAME_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    return clampGameSettings(parsed);
+  } catch {
+    return { ...DEFAULT_GAME_SETTINGS };
+  }
+}
+
+export function saveGameSettings(settings: GameSettings): GameSettings {
+  const clean = clampGameSettings(settings);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(clean));
+    }
+  } catch {
+    // Ignore storage quota / privacy mode failures
+  }
+  return clean;
+}
+

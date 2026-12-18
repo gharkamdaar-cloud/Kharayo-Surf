@@ -53,6 +53,9 @@ export interface ProceduralTextureSet {
   verticalSignMap: THREE.CanvasTexture;
   skyscraperMap: THREE.CanvasTexture;
   skyscraperEmissiveMap: THREE.CanvasTexture;
+  roofTileMap: THREE.CanvasTexture;
+  residentialFacadeMap: THREE.CanvasTexture;
+  residentialEmissiveMap: THREE.CanvasTexture;
   billboardMaps: Record<'city' | 'lake' | 'china' | 'india' | 'america', THREE.CanvasTexture>;
   dispose: () => void;
 }
@@ -397,7 +400,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
 
   // 7. Newari Terracotta Brick Masonry
   const [brickC, brCtx] = makeCanvas(S, S);
-  brCtx.fillStyle = '#6c584c';
+  brCtx.fillStyle = '#8b7b6e';
   brCtx.fillRect(0, 0, S, S);
   for (let row = 0; row < 12; row++) {
     const y = row * 21.3;
@@ -405,11 +408,15 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     for (let col = -1; col < 7; col++) {
       const x = col * 42 + off;
       const t = hash2(col + 8, row + 8, 32, 1021);
-      const r = Math.round(134 + t * 44);
-      const g = Math.round(52 + t * 24);
-      const b = Math.round(34 + t * 18);
+      const r = Math.round(138 + t * 48);
+      const g = Math.round(54 + t * 26);
+      const b = Math.round(36 + t * 18);
       brCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
       brCtx.fillRect(x + 2, y + 2, 38, 17);
+      brCtx.fillStyle = 'rgba(255, 224, 194, 0.16)';
+      brCtx.fillRect(x + 2, y + 2, 38, 3);
+      brCtx.fillStyle = 'rgba(30, 14, 10, 0.22)';
+      brCtx.fillRect(x + 2, y + 16, 38, 3);
     }
   }
   const brickWallMap = finalizeTexture(brickC, true, maxAniso, 2, 1);
@@ -1325,6 +1332,88 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   const skyscraperMap = finalizeTexture(skyW, true, maxAniso, 2, 3);
   const skyscraperEmissiveMap = finalizeTexture(skyE, true, maxAniso, 2, 3);
 
+  // 27b. Pitched Roof Shingle / Terracotta Slate Tile Texture
+  const [rfC, rfCtx] = makeCanvas(S, S);
+  rfCtx.fillStyle = '#475569';
+  rfCtx.fillRect(0, 0, S, S);
+  const rfRows = 10;
+  const rfCols = 8;
+  const rfH = S / rfRows;
+  const rfW = S / rfCols;
+  for (let r = 0; r < rfRows; r++) {
+    const off = (r % 2) * (rfW * 0.5);
+    for (let c = -1; c <= rfCols; c++) {
+      const tx = c * rfW + off;
+      const ty = r * rfH;
+      const shade = 148 + Math.round(hash2(c + 10, r + 10, 32, 2903) * 48);
+      rfCtx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 8})`;
+      rfCtx.fillRect(tx + 1, ty + 1, rfW - 2, rfH - 3);
+      rfCtx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+      rfCtx.fillRect(tx, ty + rfH - 4, rfW, 4);
+      rfCtx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      rfCtx.fillRect(tx + 2, ty + 2, rfW - 4, 3);
+    }
+  }
+  const roofTileMap = finalizeTexture(rfC, true, maxAniso, 3, 2);
+
+  // 27c. Residential Townhouse & Apartment Shuttered Window Facade (Albedo + Emissive)
+  const [resC, resCtx] = makeCanvas(S, S);
+  const [resE, reseCtx] = makeCanvas(S, S);
+  resCtx.fillStyle = '#e7dfd5';
+  resCtx.fillRect(0, 0, S, S);
+  reseCtx.fillStyle = '#000000';
+  reseCtx.fillRect(0, 0, S, S);
+  const rCols = 4;
+  const rRows = 4;
+  const rcW = S / rCols;
+  const rrH = S / rRows;
+  for (let r = 0; r < rRows; r++) {
+    // Concrete floor slab belt course + drip shadow
+    resCtx.fillStyle = '#cbd5e1';
+    resCtx.fillRect(0, r * rrH, S, 6);
+    resCtx.fillStyle = 'rgba(30, 41, 59, 0.16)';
+    resCtx.fillRect(0, r * rrH + 6, S, 4);
+    for (let c = 0; c < rCols; c++) {
+      const wx = c * rcW + 12;
+      const wy = r * rrH + 14;
+      const ww = rcW - 24;
+      const wh = rrH - 22;
+      // Wood/dark frame + shutters
+      resCtx.fillStyle = '#475569';
+      resCtx.fillRect(wx - 4, wy - 3, ww + 8, wh + 6);
+      resCtx.fillStyle = '#334155';
+      resCtx.fillRect(wx - 7, wy, 5, wh);
+      resCtx.fillRect(wx + ww + 2, wy, 5, wh);
+
+      const lit = hash2(c, r, 16, 2957) > 0.36;
+      if (lit) {
+        const warm = hash2(c + 3, r + 5, 16, 2971) > 0.4;
+        resCtx.fillStyle = warm ? '#fde68a' : '#e0f2fe';
+        resCtx.fillRect(wx, wy, ww, wh);
+        reseCtx.fillStyle = warm ? '#f59e0b' : '#38bdf8';
+        reseCtx.fillRect(wx, wy, ww, wh);
+        // Window muntin crossbars + curtain drape
+        resCtx.fillStyle = '#334155';
+        resCtx.fillRect(wx + ww * 0.48, wy, 3, wh);
+        resCtx.fillRect(wx, wy + wh * 0.48, ww, 3);
+        reseCtx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+        reseCtx.fillRect(wx + ww * 0.48, wy, 3, wh);
+        reseCtx.fillRect(wx, wy + wh * 0.48, ww, 3);
+        reseCtx.fillRect(wx, wy, ww * 0.25, wh * 0.72);
+      } else {
+        resCtx.fillStyle = '#1e293b';
+        resCtx.fillRect(wx, wy, ww, wh);
+        resCtx.fillStyle = 'rgba(186, 230, 253, 0.22)';
+        resCtx.fillRect(wx + 2, wy + 2, ww * 0.36, wh - 4);
+      }
+      // Stone sill ledge
+      resCtx.fillStyle = '#94a3b8';
+      resCtx.fillRect(wx - 6, wy + wh + 2, ww + 12, 4);
+    }
+  }
+  const residentialFacadeMap = finalizeTexture(resC, true, maxAniso, 2, 2);
+  const residentialEmissiveMap = finalizeTexture(resE, true, maxAniso, 2, 2);
+
   // 28. Giant Country & Main City Glowing Light Boards (Billboards)
   const makeBillboard = (
     bgA: string,
@@ -1457,6 +1546,9 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     verticalSignMap,
     skyscraperMap,
     skyscraperEmissiveMap,
+    roofTileMap,
+    residentialFacadeMap,
+    residentialEmissiveMap,
     billboardMaps,
     dispose: () => {
       waterMap.dispose();
@@ -1511,6 +1603,9 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
       verticalSignMap.dispose();
       skyscraperMap.dispose();
       skyscraperEmissiveMap.dispose();
+      roofTileMap.dispose();
+      residentialFacadeMap.dispose();
+      residentialEmissiveMap.dispose();
       billboardMaps.city.dispose();
       billboardMaps.lake.dispose();
       billboardMaps.china.dispose();

@@ -1,6 +1,7 @@
-import type { SurfaceType, WeatherType } from './types';
+import type { GameSettings, MusicTrackId, SurfaceType, WeatherType } from './types';
 
 export type MusicMode = 'title' | 'playing' | 'paused' | 'gameover';
+const COASTAL_BGM_SRC = '/assets/aistudio/Coastal_Momentum_fbe161bb.mp3';
 
 // Cheerful D-major pentatonic scale frequencies (D4..A5) for crisp coin/crystal chimes
 const PENTA_COIN_HZ = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98];
@@ -50,6 +51,7 @@ export class SledAudioEngine {
   private initialized = false;
 
   private masterGain: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
   private echoSend: GainNode | null = null;
   private musicBus: GainNode | null = null;
   private bassBus: GainNode | null = null;
@@ -71,6 +73,12 @@ export class SledAudioEngine {
   private weatherRainPatterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
+  private bgmAudio: HTMLAudioElement | null = null;
+  private musicTrack: MusicTrackId = 'coastal';
+  private musicVolume = 0.72;
+  private sfxVolume = 0.85;
+  private ambienceVolume = 0.7;
+
   private musicMode: MusicMode = 'title';
   private weather: WeatherType = 'sunny';
   private musicTimerId: number | null = null;
@@ -85,6 +93,81 @@ export class SledAudioEngine {
   private nextDropMs = 0;
   private nextThunderMs = 0;
 
+  private ensureBgmAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.bgmAudio) {
+      const el = new Audio(COASTAL_BGM_SRC);
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = 0;
+      this.bgmAudio = el;
+    }
+    return this.bgmAudio;
+  }
+
+  private getMusicModeScale(mode: MusicMode): number {
+    if (mode === 'playing') return 1.0;
+    if (mode === 'title') return 0.74;
+    if (mode === 'paused') return 0.25;
+    return 0.2;
+  }
+
+  private syncExternalBgm(tryPlay: boolean): void {
+    const el = this.ensureBgmAudio();
+    if (!el) return;
+    const shouldPlay = !this.muted && this.musicTrack === 'coastal' && this.musicVolume > 0.001;
+    if (!shouldPlay) {
+      el.volume = 0;
+      if (!el.paused) {
+        el.pause();
+      }
+      return;
+    }
+    const targetVol = Math.max(0, Math.min(1, this.musicVolume * this.getMusicModeScale(this.musicMode)));
+    el.volume = targetVol;
+    if (tryPlay && el.paused) {
+      void el.play().catch(() => {});
+    }
+  }
+
+  private applyBusVolumes(): void {
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.masterGain) {
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.85, now, 0.04);
+      }
+      if (this.sfxBus) {
+        this.sfxBus.gain.setTargetAtTime(this.sfxVolume, now, 0.04);
+      }
+      if (this.musicBus) {
+        const synthBase = this.musicMode === 'playing' ? 0.45 : this.musicMode === 'title' ? 0.32 : 0.08;
+        const synthTarget = this.musicTrack === 'synth' ? synthBase * this.musicVolume : 0;
+        this.musicBus.gain.setTargetAtTime(synthTarget, now, 0.08);
+      }
+      if (this.weatherBus) {
+        const wBase = this.musicMode === 'playing' ? 0.92 : this.musicMode === 'title' ? 0.56 : 0.14;
+        this.weatherBus.gain.setTargetAtTime(wBase * this.ambienceVolume, now, 0.16);
+      }
+    }
+    this.syncExternalBgm(false);
+  }
+
+  public applyAudioSettings(settings: GameSettings): void {
+    const prevTrack = this.musicTrack;
+    this.musicTrack = settings.musicTrack;
+    this.musicVolume = settings.musicVolume;
+    this.sfxVolume = settings.sfxVolume;
+    this.ambienceVolume = settings.ambienceVolume;
+    this.setMuted(settings.muted);
+    this.applyBusVolumes();
+    if (prevTrack !== this.musicTrack && this.musicTrack === 'coastal') {
+      this.syncExternalBgm(true);
+    } else if (!this.muted && this.musicTrack === 'coastal' && this.musicVolume > 0.001) {
+      this.syncExternalBgm(true);
+    }
+  }
+
   public isMuted(): boolean {
     return this.muted;
   }
@@ -96,21 +179,24 @@ export class SledAudioEngine {
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.85, now, 0.04);
     }
-    if (this.slideGain && this.ctx) {
-      this.slideGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+    if (muted) {
+      if (this.slideGain && this.ctx) {
+        this.slideGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      }
+      if (this.slideSubGain && this.ctx) {
+        this.slideSubGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      }
+      if (this.windGain && this.ctx) {
+        this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      }
+      if (this.rocketSubGain && this.ctx) {
+        this.rocketSubGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      }
+      if (this.rocketJetGain && this.ctx) {
+        this.rocketJetGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      }
     }
-    if (this.slideSubGain && this.ctx) {
-      this.slideSubGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
-    }
-    if (this.windGain && this.ctx) {
-      this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
-    }
-    if (this.rocketSubGain && this.ctx) {
-      this.rocketSubGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
-    }
-    if (this.rocketJetGain && this.ctx) {
-      this.rocketJetGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
-    }
+    this.syncExternalBgm(!muted);
   }
 
   public toggleMute(): boolean {
@@ -124,18 +210,9 @@ export class SledAudioEngine {
 
   public setMusicMode(mode: MusicMode): void {
     this.musicMode = mode;
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    if (this.musicBus) {
-      const target = mode === 'playing' ? 0.42 : mode === 'title' ? 0.3 : 0.05;
-      this.musicBus.gain.setTargetAtTime(target, now, 0.14);
-    }
-    if (this.weatherBus) {
-      const wTarget = mode === 'playing' ? 0.92 : mode === 'title' ? 0.56 : 0.12;
-      this.weatherBus.gain.setTargetAtTime(wTarget, now, 0.25);
-    }
-    if (mode === 'playing' || mode === 'title') {
-      this.nextNoteTime = Math.max(this.nextNoteTime, now + 0.04);
+    this.applyBusVolumes();
+    if (this.ctx && (mode === 'playing' || mode === 'title')) {
+      this.nextNoteTime = Math.max(this.nextNoteTime, this.ctx.currentTime + 0.04);
     }
   }
 
@@ -173,14 +250,15 @@ export class SledAudioEngine {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      try {
-        this.ctx = new AudioCtx();
-      } catch {
-        return;
+      if (AudioCtx) {
+        try {
+          this.ctx = new AudioCtx();
+        } catch {
+          // Ignore AudioContext creation failures
+        }
       }
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
     if (!this.initialized && this.ctx) {
@@ -188,6 +266,7 @@ export class SledAudioEngine {
       this.startMusicSequencer();
       this.initialized = true;
     }
+    this.syncExternalBgm(true);
   }
 
   private setupAudioGraph(): void {
@@ -206,6 +285,12 @@ export class SledAudioEngine {
     compressor.connect(master);
     master.connect(this.ctx.destination);
     this.masterGain = master;
+
+    // Dedicated SFX Mix Bus -> Studio Compressor
+    const sBus = this.ctx.createGain();
+    sBus.gain.value = this.sfxVolume;
+    sBus.connect(compressor);
+    this.sfxBus = sBus;
 
     // Canyon Delay / Echo Send Bus for shimmering chimes & flute air
     const echoIn = this.ctx.createGain();
@@ -227,7 +312,8 @@ export class SledAudioEngine {
 
     // Dedicated Music Bus -> Studio Compressor
     const mBus = this.ctx.createGain();
-    mBus.gain.value = this.musicMode === 'playing' ? 0.42 : 0.3;
+    const synthInitBase = this.musicMode === 'playing' ? 0.45 : 0.32;
+    mBus.gain.value = this.musicTrack === 'synth' ? synthInitBase * this.musicVolume : 0;
     mBus.connect(compressor);
     this.musicBus = mBus;
 
@@ -286,7 +372,7 @@ export class SledAudioEngine {
     slideGain.gain.value = 0;
     slideSrc.connect(slideFilter);
     slideFilter.connect(slideGain);
-    slideGain.connect(compressor);
+    slideGain.connect(sBus);
 
     const slideSubFilter = this.ctx.createBiquadFilter();
     slideSubFilter.type = 'lowpass';
@@ -296,7 +382,7 @@ export class SledAudioEngine {
     slideSubGain.gain.value = 0;
     slideSrc.connect(slideSubFilter);
     slideSubFilter.connect(slideSubGain);
-    slideSubGain.connect(compressor);
+    slideSubGain.connect(sBus);
 
     slideSrc.start();
     this.slideFilter = slideFilter;
@@ -316,7 +402,7 @@ export class SledAudioEngine {
     windGain.gain.value = 0;
     windSrc.connect(windFilter);
     windFilter.connect(windGain);
-    windGain.connect(compressor);
+    windGain.connect(sBus);
     windSrc.start();
     this.windFilter = windFilter;
     this.windGain = windGain;
@@ -334,7 +420,7 @@ export class SledAudioEngine {
     rocketSubGain.gain.value = 0;
     rocketNoiseSrc.connect(rocketSubLp);
     rocketSubLp.connect(rocketSubGain);
-    rocketSubGain.connect(compressor);
+    rocketSubGain.connect(sBus);
 
     // Subtle 56Hz combustion chamber harmonic throb
     const rocketOsc = this.ctx.createOscillator();
@@ -357,7 +443,7 @@ export class SledAudioEngine {
     rocketJetGain.gain.value = 0;
     rocketNoiseSrc.connect(rocketJetFilter);
     rocketJetFilter.connect(rocketJetGain);
-    rocketJetGain.connect(compressor);
+    rocketJetGain.connect(sBus);
 
     rocketNoiseSrc.start();
     rocketOsc.start();
@@ -367,7 +453,8 @@ export class SledAudioEngine {
 
     // Dedicated Ambient Weather Bus (Wind gusts, mountain air whistle, monsoon rain hiss & patter)
     const wBus = this.ctx.createGain();
-    wBus.gain.value = this.musicMode === 'playing' ? 0.92 : 0.56;
+    const wInitBase = this.musicMode === 'playing' ? 0.92 : 0.56;
+    wBus.gain.value = wInitBase * this.ambienceVolume;
     wBus.connect(compressor);
     this.weatherBus = wBus;
 
@@ -468,11 +555,17 @@ export class SledAudioEngine {
       if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
 
       // Dynamic Real-Weather Micro-Events (Bird Chirps, Wind Gusts, Raindrops & Distant Thunder)
-      if (this.musicMode === 'playing' || this.musicMode === 'title') {
+      if ((this.musicMode === 'playing' || this.musicMode === 'title') && this.ambienceVolume > 0.01) {
         this.tickWeatherMicroEvents();
       }
 
-      if (this.musicMode !== 'playing' && this.musicMode !== 'title') return;
+      if (
+        this.musicTrack !== 'synth' ||
+        this.musicVolume <= 0.001 ||
+        (this.musicMode !== 'playing' && this.musicMode !== 'title')
+      ) {
+        return;
+      }
 
       const lookAhead = 0.18;
       if (this.nextNoteTime < this.ctx.currentTime - 0.25) {
@@ -857,7 +950,12 @@ export class SledAudioEngine {
   }
 
   private get sfxTarget(): AudioNode | null {
-    return this.masterGain ?? this.ctx?.destination ?? null;
+    return this.sfxBus ?? this.masterGain ?? this.ctx?.destination ?? null;
+  }
+
+  public previewSfx(): void {
+    this.unlock();
+    this.playCoin(3);
   }
 
   public updateSlideLoop(
@@ -1769,10 +1867,17 @@ export class SledAudioEngine {
       clearInterval(this.musicTimerId);
       this.musicTimerId = null;
     }
+    if (this.bgmAudio) {
+      this.bgmAudio.pause();
+      this.bgmAudio.removeAttribute('src');
+      this.bgmAudio.load();
+      this.bgmAudio = null;
+    }
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
       this.masterGain = null;
+      this.sfxBus = null;
       this.echoSend = null;
       this.musicBus = null;
       this.slideGain = null;

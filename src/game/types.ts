@@ -164,3 +164,23 @@ export interface CollectibleSpec {
   radius: number;
   collected: boolean;
 }
+
+export type MusicTrackId = 'coastal' | 'synth' | 'off';
+
+export type GraphicsQuality = 'high' | 'balanced' | 'performance';
+
+export interface GameSettings {
+  muted: boolean;
+  musicTrack: MusicTrackId;
+  musicVolume: number;
+  sfxVolume: number;
+  ambienceVolume: number;
+  graphicsQuality: GraphicsQuality;
+  brightness: number;
+  fov: number;
+  cameraShake: boolean;
+  autoWeather: boolean;
+  showControlHints: boolean;
+  steerSensitivity: number;
+}
+

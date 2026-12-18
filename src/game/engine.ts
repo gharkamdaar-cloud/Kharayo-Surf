@@ -50,6 +50,7 @@ import {
   createSkyscraperBuilding,
   createStupa,
   createTajPavilion,
+  createTownhouseBuilding,
   createYak,
   type CityTheme,
   type RabbitSledRig,
@@ -1656,14 +1657,17 @@ export class KharayoGameEngine {
         : this.autumnCardMat;
 
     if (biome === 'city') {
-      // Main City · Neon Metro: layered front & background skyline towers, storefront plazas, bus stops, traffic lights, planters & LED billboards
+      // Main City · Neon Metro: layered front townhouses & towers, background mega-skyscrapers, bus stops, traffic lights, planters & LED billboards
       for (let k = 0; k < 4; k++) {
         const bz = zStart - 6 - k * 11.5;
         [-1, 1].forEach((side, sIdx) => {
-          const tower = createSkyscraperBuilding(this.textures, 'city', idx * 3 + k + sIdx);
-          tower.position.set(side * (TRACK_HALF_WIDTH + 5.8 + (k % 2) * 1.3), 0, bz);
-          tower.rotation.y = side > 0 ? 0 : Math.PI;
-          group.add(tower);
+          const useTownhouse = (idx + k + sIdx) % 2 === 1;
+          const building = useTownhouse
+            ? createTownhouseBuilding(this.textures, 'city', idx * 3 + k + sIdx)
+            : createSkyscraperBuilding(this.textures, 'city', idx * 3 + k + sIdx);
+          building.position.set(side * (TRACK_HALF_WIDTH + 5.7 + (k % 2) * 1.1), 0, bz);
+          building.rotation.y = side > 0 ? 0 : Math.PI;
+          group.add(building);
 
           // Second-row deep metropolitan skyline mega-towers behind street front
           if (k < 3) {
@@ -1701,10 +1705,10 @@ export class KharayoGameEngine {
         group.add(trafficLight);
       });
 
-      // Giant street-facing & elevated Neon Light Boards
+      // Giant street-facing & elevated Neon Light Boards placed in building gaps so facades stay visible
       [-1, 1].forEach((side, sIdx) => {
         const board = createCityBillboard(this.textures, 'city', idx + sIdx);
-        board.position.set(side * (TRACK_HALF_WIDTH + 3.35), 0.15, zStart - (sIdx === 0 ? 15 : 35));
+        board.position.set(side * (TRACK_HALF_WIDTH + 3.35), 0.15, zStart - (sIdx === 0 ? 11.7 : 34.8));
         board.rotation.y = side * -0.42;
         group.add(board);
       });
@@ -1840,15 +1844,42 @@ export class KharayoGameEngine {
         }
       }
 
-      // Real City Skyline Buildings, Sidewalk Furniture, Glowing Country Light Boards & Streetlamps in Every Country!
+      // Real City Skyline Buildings, Detailed Nepali Houses, Townhouses, Sidewalk Furniture & Streetlamps in Every Country!
+      const isNepalBiome =
+        biome === 'lake' || biome === 'pokhara' || biome === 'kathmandu' || biome === 'lumbini' || biome === 'chitwan';
       for (let b = 0; b < 3; b++) {
         const bz = zStart - 8 - b * 15;
         [-1, 1].forEach((side, sIdx) => {
-          const tower = createSkyscraperBuilding(this.textures, cityTheme, idx * 2 + b + sIdx);
-          const outerOffset = isCityCorridor ? 6.2 : 10.6;
-          tower.position.set(side * (TRACK_HALF_WIDTH + outerOffset + (b % 2) * 1.6), 0.15, bz);
-          tower.rotation.y = side > 0 ? 0 : Math.PI;
-          group.add(tower);
+          const variantId = idx * 2 + b + sIdx;
+          const isNepali = isNepalBiome && (b + sIdx) % 2 === 0;
+          let building: THREE.Group;
+          if (isNepali) {
+            building = createNepaliHouse(this.textures, 5.2, 8.2, 3.35, true);
+          } else if ((b + sIdx + idx) % 2 === 1) {
+            building = createTownhouseBuilding(this.textures, cityTheme, variantId);
+          } else {
+            building = createSkyscraperBuilding(this.textures, cityTheme, variantId);
+          }
+          const outerOffset = (isCityCorridor ? 6.0 : isNepali ? 8.0 : 10.4) + (b % 2) * 1.2;
+          const bankY = isCityCorridor
+            ? 0.15
+            : Math.pow(Math.max(0.05, (outerOffset - 0.2) / 26), 1.15) * 5.8 + 0.18;
+          const houseX = side * (TRACK_HALF_WIDTH + outerOffset);
+          building.position.set(houseX, bankY, bz);
+          building.rotation.y = side > 0 ? 0 : Math.PI;
+          group.add(building);
+
+          // Stone retaining terrace foundation under elevated countryside houses so plinths & steps stay crisp above grass
+          if (!isCityCorridor) {
+            const terraceH = bankY + 0.45;
+            const terrace = new THREE.Mesh(
+              new THREE.BoxGeometry(isNepali ? 6.1 : 6.6, terraceH, isNepali ? 8.9 : 7.4),
+              this.stoneEdgeMat
+            );
+            terrace.position.set(houseX, bankY - terraceH * 0.5, bz);
+            terrace.receiveShadow = true;
+            group.add(terrace);
+          }
 
           if (isCityCorridor) {
             const lamp = createCityStreetLamp();
@@ -1885,7 +1916,7 @@ export class KharayoGameEngine {
 
       const bbSide = idx % 2 === 0 ? 1 : -1;
       const countryBoard = createCityBillboard(this.textures, cityTheme, idx);
-      countryBoard.position.set(bbSide * (TRACK_HALF_WIDTH + 3.4), 0.25, zStart - 22);
+      countryBoard.position.set(bbSide * (TRACK_HALF_WIDTH + 3.4), 0.25, zStart - (isCityCorridor ? 15.5 : 30.5));
       countryBoard.rotation.y = bbSide * -0.4;
       group.add(countryBoard);
     }
