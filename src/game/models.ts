@@ -1,6 +1,45 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ProceduralTextureSet } from './textures';
 import type { CharacterId } from './types';
+
+function markShared<T extends THREE.BufferGeometry | THREE.Material>(obj: T): T {
+  obj.userData.shared = true;
+  return obj;
+}
+
+function mergeStaticGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const normalized = geos.map((src) => {
+    const g = src.index ? src.toNonIndexed() : src.clone();
+    src.dispose();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) {
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    }
+    for (const key of Object.keys(g.attributes)) {
+      if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+        g.deleteAttribute(key);
+      }
+    }
+    return g;
+  });
+  const merged = mergeGeometries(normalized, false);
+  for (let i = 0; i < normalized.length; i++) {
+    normalized[i].dispose();
+  }
+  if (!merged) {
+    throw new Error('Failed to merge static geometries');
+  }
+  return markShared(merged);
+}
+
+const _sharedCacheResetters: Array<() => void> = [];
+
+export function invalidateModelTextureCaches(): void {
+  for (let i = 0; i < _sharedCacheResetters.length; i++) {
+    _sharedCacheResetters[i]();
+  }
+}
 
 export interface RabbitSledRig {
   root: THREE.Group;
@@ -2177,49 +2216,77 @@ export function createStupa(textures?: ProceduralTextureSet): THREE.Group {
   return group;
 }
 
-export function createHaystack(textures?: ProceduralTextureSet): THREE.Group {
-  const group = new THREE.Group();
-  const strawMat = new THREE.MeshStandardMaterial({
-    color: 0xdca02a,
-    bumpMap: textures?.rockBump,
-    bumpScale: 0.08,
-    roughness: 0.94,
-  });
-  const darkStrawMat = new THREE.MeshStandardMaterial({ color: 0xa66a14, roughness: 0.96 });
-  const ropeMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 });
-  const poleMat = new THREE.MeshStandardMaterial({
-    map: textures?.woodPlankMap,
-    color: 0x8b5a2b,
-    roughness: 0.85,
-  });
+interface HaystackCache {
+  hasTextures: boolean;
+  strawMat: THREE.MeshStandardMaterial;
+  darkStrawMat: THREE.MeshStandardMaterial;
+  ropeMat: THREE.MeshStandardMaterial;
+  poleMat: THREE.MeshStandardMaterial;
+  strawGeo: THREE.BufferGeometry;
+  darkStrawGeo: THREE.BufferGeometry;
+  ropeGeo: THREE.BufferGeometry;
+  poleGeo: THREE.BufferGeometry;
+}
+let cachedHaystack: HaystackCache | null = null;
+_sharedCacheResetters.push(() => {
+  cachedHaystack = null;
+});
 
-  // Layered stacked hay tiers with twine rings
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.24, 0.65, 16), darkStrawMat);
-  base.position.y = 0.325;
+function getHaystackCache(textures?: ProceduralTextureSet): HaystackCache {
+  if (cachedHaystack && (!textures || cachedHaystack.hasTextures)) return cachedHaystack;
+  const baseGeo = new THREE.CylinderGeometry(1.02, 1.24, 0.65, 16);
+  baseGeo.translate(0, 0.325, 0);
+  const midGeo = new THREE.CylinderGeometry(0.84, 1.06, 0.6, 16);
+  midGeo.translate(0, 0.88, 0);
+  const capGeo = new THREE.ConeGeometry(0.86, 0.72, 14);
+  capGeo.translate(0, 1.48, 0);
+  const twineA = new THREE.TorusGeometry(1.02, 0.035, 6, 16);
+  twineA.rotateX(Math.PI / 2);
+  twineA.translate(0, 0.58, 0);
+  const twineB = new THREE.TorusGeometry(0.86, 0.035, 6, 16);
+  twineB.rotateX(Math.PI / 2);
+  twineB.translate(0, 1.08, 0);
+  const poleGeo = new THREE.CylinderGeometry(0.065, 0.085, 2.35, 8);
+  poleGeo.translate(0, 1.18, 0);
+
+  cachedHaystack = {
+    hasTextures: Boolean(textures),
+    strawMat: markShared(new THREE.MeshStandardMaterial({
+      color: 0xdca02a,
+      bumpMap: textures?.rockBump,
+      bumpScale: 0.08,
+      roughness: 0.94,
+    })),
+    darkStrawMat: markShared(new THREE.MeshStandardMaterial({ color: 0xa66a14, roughness: 0.96 })),
+    ropeMat: markShared(new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 })),
+    poleMat: markShared(new THREE.MeshStandardMaterial({
+      map: textures?.woodPlankMap,
+      color: 0x8b5a2b,
+      roughness: 0.85,
+    })),
+    strawGeo: mergeStaticGeos([midGeo, capGeo]),
+    darkStrawGeo: mergeStaticGeos([baseGeo]),
+    ropeGeo: mergeStaticGeos([twineA, twineB]),
+    poleGeo: mergeStaticGeos([poleGeo]),
+  };
+  return cachedHaystack;
+}
+
+export function createHaystack(textures?: ProceduralTextureSet): THREE.Group {
+  const c = getHaystackCache(textures);
+  const group = new THREE.Group();
+
+  const base = new THREE.Mesh(c.darkStrawGeo, c.darkStrawMat);
   base.castShadow = true;
   base.receiveShadow = true;
   group.add(base);
 
-  const mid = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 1.06, 0.6, 16), strawMat);
-  mid.position.y = 0.88;
-  mid.castShadow = true;
-  group.add(mid);
+  const straw = new THREE.Mesh(c.strawGeo, c.strawMat);
+  straw.castShadow = true;
+  group.add(straw);
 
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.86, 0.72, 14), strawMat);
-  cap.position.y = 1.48;
-  cap.castShadow = true;
-  group.add(cap);
-
-  [0.58, 1.08].forEach((ry, idx) => {
-    const twine = new THREE.Mesh(new THREE.TorusGeometry(1.02 - idx * 0.16, 0.035, 6, 16), ropeMat);
-    twine.rotation.x = Math.PI / 2;
-    twine.position.y = ry;
-    group.add(twine);
-  });
-
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.085, 2.35, 8), poleMat);
-  pole.position.y = 1.18;
-  group.add(pole);
+  group.add(new THREE.Mesh(c.ropeGeo, c.ropeMat));
+  group.add(new THREE.Mesh(c.poleGeo, c.poleMat));
 
   return group;
 }
@@ -2295,95 +2362,153 @@ export function createGrassClumpGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-export function createBoulder(textures?: ProceduralTextureSet): THREE.Group {
-  const group = new THREE.Group();
-  const rockMat = new THREE.MeshStandardMaterial({
-    color: 0x6b7280,
-    normalMap: textures?.rockNormal,
-    normalScale: new THREE.Vector2(1.15, 1.15),
-    roughness: 0.86,
-    metalness: 0.04,
-  });
-  const darkRockMat = new THREE.MeshStandardMaterial({
-    color: 0x4b5563,
-    normalMap: textures?.rockNormal,
-    normalScale: new THREE.Vector2(1.1, 1.1),
-    roughness: 0.9,
-    metalness: 0.03,
-  });
-  const mossMat = new THREE.MeshStandardMaterial({
-    color: 0x3f6a18,
-    normalMap: textures?.alpineGrassNormal,
-    normalScale: new THREE.Vector2(0.8, 0.8),
-    roughness: 0.94,
-  });
+interface BoulderCache {
+  hasTextures: boolean;
+  rockMat: THREE.MeshStandardMaterial;
+  darkRockMat: THREE.MeshStandardMaterial;
+  mossMat: THREE.MeshStandardMaterial;
+  mainGeo: THREE.BufferGeometry;
+  darkGeo: THREE.BufferGeometry;
+  mossGeo: THREE.BufferGeometry;
+}
+let cachedBoulder: BoulderCache | null = null;
+_sharedCacheResetters.push(() => {
+  cachedBoulder = null;
+});
 
-  const main = new THREE.Mesh(createRiverStoneGeometry(1.02, 1.3), rockMat);
-  main.scale.set(1.16, 0.92, 1.06);
-  main.position.y = 0.62;
-  main.rotation.set(0.15, 0.4, 0.08);
+function getBoulderCache(textures?: ProceduralTextureSet): BoulderCache {
+  if (cachedBoulder && (!textures || cachedBoulder.hasTextures)) return cachedBoulder;
+  const mainG = createRiverStoneGeometry(1.02, 1.3);
+  mainG.scale(1.16, 0.92, 1.06);
+  const qMain = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, 0.4, 0.08));
+  mainG.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(0, 0.62, 0), qMain, new THREE.Vector3(1, 1, 1)));
+
+  const sideG = createRiverStoneGeometry(0.6, 3.8);
+  const qSide = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.2, 0.8, 0.15));
+  sideG.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(0.68, 0.36, 0.28), qSide, new THREE.Vector3(1, 1, 1)));
+
+  const pebG = createRiverStoneGeometry(0.35, 5.1);
+  pebG.translate(-0.74, 0.18, -0.28);
+
+  const mossG = createRiverStoneGeometry(0.46, 2.2);
+  mossG.scale(1.22, 0.32, 1.1);
+  mossG.translate(-0.12, 1.18, 0.04);
+
+  cachedBoulder = {
+    hasTextures: Boolean(textures),
+    rockMat: markShared(new THREE.MeshStandardMaterial({
+      color: 0x6b7280,
+      normalMap: textures?.rockNormal,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughness: 0.86,
+      metalness: 0.04,
+    })),
+    darkRockMat: markShared(new THREE.MeshStandardMaterial({
+      color: 0x4b5563,
+      normalMap: textures?.rockNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughness: 0.9,
+      metalness: 0.03,
+    })),
+    mossMat: markShared(new THREE.MeshStandardMaterial({
+      color: 0x3f6a18,
+      normalMap: textures?.alpineGrassNormal,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughness: 0.94,
+    })),
+    mainGeo: mergeStaticGeos([mainG]),
+    darkGeo: mergeStaticGeos([sideG, pebG]),
+    mossGeo: mergeStaticGeos([mossG]),
+  };
+  return cachedBoulder;
+}
+
+export function createBoulder(textures?: ProceduralTextureSet): THREE.Group {
+  const c = getBoulderCache(textures);
+  const group = new THREE.Group();
+
+  const main = new THREE.Mesh(c.mainGeo, c.rockMat);
   main.castShadow = true;
   main.receiveShadow = true;
   group.add(main);
 
-  const side = new THREE.Mesh(createRiverStoneGeometry(0.6, 3.8), darkRockMat);
-  side.position.set(0.68, 0.36, 0.28);
-  side.rotation.set(-0.2, 0.8, 0.15);
-  side.castShadow = true;
-  group.add(side);
+  const dark = new THREE.Mesh(c.darkGeo, c.darkRockMat);
+  dark.castShadow = true;
+  group.add(dark);
 
-  const pebble = new THREE.Mesh(createRiverStoneGeometry(0.35, 5.1), darkRockMat);
-  pebble.position.set(-0.74, 0.18, -0.28);
-  group.add(pebble);
-
-  const moss = new THREE.Mesh(createRiverStoneGeometry(0.46, 2.2), mossMat);
-  moss.scale.set(1.22, 0.32, 1.1);
-  moss.position.set(-0.12, 1.18, 0.04);
-  group.add(moss);
-
+  group.add(new THREE.Mesh(c.mossGeo, c.mossMat));
   return group;
 }
 
-export function createFenceBarrier(textures: ProceduralTextureSet): THREE.Group {
-  const group = new THREE.Group();
-  const woodMat = new THREE.MeshStandardMaterial({
-    map: textures.woodPlankMap,
-    bumpMap: textures.woodBump,
-    bumpScale: 0.05,
-    color: 0xffffff,
-    roughness: 0.84,
-  });
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.92 });
-  const warnMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45 });
+interface FenceCache {
+  woodMat: THREE.MeshStandardMaterial;
+  stoneMat: THREE.MeshStandardMaterial;
+  warnMat: THREE.MeshStandardMaterial;
+  woodGeo: THREE.BufferGeometry;
+  stoneGeo: THREE.BufferGeometry;
+  warnGeo: THREE.BufferGeometry;
+}
+let cachedFence: FenceCache | null = null;
+_sharedCacheResetters.push(() => {
+  cachedFence = null;
+});
+
+function getFenceCache(textures: ProceduralTextureSet): FenceCache {
+  if (cachedFence) return cachedFence;
+  const woodGeos: THREE.BufferGeometry[] = [];
+  const stoneGeos: THREE.BufferGeometry[] = [];
+  const warnGeos: THREE.BufferGeometry[] = [];
 
   [-1.22, 1.22].forEach((px) => {
-    const stoneFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.28, 8), stoneMat);
-    stoneFoot.position.set(px, 0.14, 0);
-    group.add(stoneFoot);
+    const sf = new THREE.CylinderGeometry(0.24, 0.3, 0.28, 8);
+    sf.translate(px, 0.14, 0);
+    stoneGeos.push(sf);
 
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.38, 10), woodMat);
-    post.position.set(px, 0.69, 0);
-    post.castShadow = true;
-    group.add(post);
+    const post = new THREE.CylinderGeometry(0.11, 0.13, 1.38, 10);
+    post.translate(px, 0.69, 0);
+    woodGeos.push(post);
 
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.16, 8), warnMat);
-    cap.position.set(px, 1.44, 0);
-    group.add(cap);
+    const cap = new THREE.ConeGeometry(0.14, 0.16, 8);
+    cap.translate(px, 1.44, 0);
+    warnGeos.push(cap);
   });
 
   [0.48, 0.98].forEach((ry) => {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(2.95, 0.15, 0.11), woodMat);
-    rail.position.set(0, ry, 0);
-    rail.castShadow = true;
-    group.add(rail);
+    const rail = new THREE.BoxGeometry(2.95, 0.15, 0.11);
+    rail.translate(0, ry, 0);
+    woodGeos.push(rail);
   });
 
-  // Diagonal bracing crossbeam
-  const brace = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 0.08), woodMat);
-  brace.position.set(0, 0.74, 0.05);
-  brace.rotation.z = 0.22;
-  group.add(brace);
+  const brace = new THREE.BoxGeometry(2.4, 0.1, 0.08);
+  brace.rotateZ(0.22);
+  brace.translate(0, 0.74, 0.05);
+  woodGeos.push(brace);
 
+  cachedFence = {
+    woodMat: markShared(new THREE.MeshStandardMaterial({
+      map: textures.woodPlankMap,
+      bumpMap: textures.woodBump,
+      bumpScale: 0.05,
+      color: 0xffffff,
+      roughness: 0.84,
+    })),
+    stoneMat: markShared(new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.92 })),
+    warnMat: markShared(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45 })),
+    woodGeo: mergeStaticGeos(woodGeos),
+    stoneGeo: mergeStaticGeos(stoneGeos),
+    warnGeo: mergeStaticGeos(warnGeos),
+  };
+  return cachedFence;
+}
+
+export function createFenceBarrier(textures: ProceduralTextureSet): THREE.Group {
+  const c = getFenceCache(textures);
+  const group = new THREE.Group();
+  const wood = new THREE.Mesh(c.woodGeo, c.woodMat);
+  wood.castShadow = true;
+  group.add(wood);
+  group.add(new THREE.Mesh(c.stoneGeo, c.stoneMat));
+  group.add(new THREE.Mesh(c.warnGeo, c.warnMat));
   return group;
 }
 
@@ -3484,24 +3609,23 @@ interface CoinPartCache {
   facePlateMat: THREE.MeshPhysicalMaterial;
   reedMat: THREE.MeshStandardMaterial;
   gemMat: THREE.MeshPhysicalMaterial;
-  rimGeo: THREE.TorusGeometry;
-  innerRimGeo: THREE.TorusGeometry;
-  reedGeo: THREE.BoxGeometry;
-  faceGeo: THREE.CylinderGeometry;
-  faceDiscGeo: THREE.CircleGeometry;
-  filigreeGeo: THREE.TorusGeometry;
-  beadGeo: THREE.SphereGeometry;
-  starGeo: THREE.OctahedronGeometry;
-  gemGeo: THREE.OctahedronGeometry;
+  goldMergedGeo: THREE.BufferGeometry;
+  reedMergedGeo: THREE.BufferGeometry;
+  innerGeo: THREE.BufferGeometry;
+  faceDiscMergedGeo: THREE.BufferGeometry;
+  gemGeo: THREE.BufferGeometry;
 }
 
 let cachedCoinParts: CoinPartCache | null = null;
+_sharedCacheResetters.push(() => {
+  cachedCoinParts = null;
+});
 
 function getCoinParts(textures?: ProceduralTextureSet): CoinPartCache {
   if (cachedCoinParts && (!textures || cachedCoinParts.hasTextures)) {
     return cachedCoinParts;
   }
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = markShared(new THREE.MeshPhysicalMaterial({
     color: 0xfbbf24,
     roughness: 0.14,
     metalness: 0.94,
@@ -3509,15 +3633,15 @@ function getCoinParts(textures?: ProceduralTextureSet): CoinPartCache {
     clearcoatRoughness: 0.08,
     emissive: 0x92400e,
     emissiveIntensity: 0.24,
-  });
-  const innerMat = new THREE.MeshStandardMaterial({
+  }));
+  const innerMat = markShared(new THREE.MeshStandardMaterial({
     color: 0xd97706,
     roughness: 0.24,
     metalness: 0.88,
     emissive: 0x78350f,
     emissiveIntensity: 0.16,
-  });
-  const facePlateMat = new THREE.MeshPhysicalMaterial({
+  }));
+  const facePlateMat = markShared(new THREE.MeshPhysicalMaterial({
     color: textures ? 0xffffff : 0xf59e0b,
     map: textures?.coinFaceMap ?? null,
     bumpMap: textures?.coinFaceBump ?? null,
@@ -3528,23 +3652,68 @@ function getCoinParts(textures?: ProceduralTextureSet): CoinPartCache {
     clearcoatRoughness: 0.1,
     emissive: 0x92400e,
     emissiveIntensity: 0.18,
-  });
-  const reedMat = new THREE.MeshStandardMaterial({
+  }));
+  const reedMat = markShared(new THREE.MeshStandardMaterial({
     color: 0xf59e0b,
     roughness: 0.2,
     metalness: 0.92,
-  });
-  const gemMat = new THREE.MeshPhysicalMaterial({
+  }));
+  const gemMat = markShared(new THREE.MeshPhysicalMaterial({
     color: 0xfef9c3,
     roughness: 0.06,
     metalness: 0.18,
     clearcoat: 1.0,
     emissive: 0xf97316,
     emissiveIntensity: 0.58,
+  }));
+
+  // Build identical 24K coin geometry merged per material (59 -> 5 draw calls!)
+  const goldGeos: THREE.BufferGeometry[] = [];
+  goldGeos.push(new THREE.TorusGeometry(0.41, 0.06, 14, 32));
+  [-0.03, 0.03].forEach((cz) => {
+    const collar = new THREE.TorusGeometry(0.34, 0.024, 10, 28);
+    collar.translate(0, 0, cz);
+    goldGeos.push(collar);
   });
+  [-0.038, 0.038].forEach((fz) => {
+    const ring = new THREE.TorusGeometry(0.265, 0.015, 6, 28);
+    ring.translate(0, 0, fz);
+    goldGeos.push(ring);
+    for (let b = 0; b < 12; b++) {
+      const bang = (b / 12) * Math.PI * 2;
+      const bead = new THREE.SphereGeometry(0.021, 6, 6);
+      bead.translate(Math.cos(bang) * 0.295, Math.sin(bang) * 0.295, fz);
+      goldGeos.push(bead);
+    }
+  });
+  const crestA = new THREE.OctahedronGeometry(0.145, 0);
+  crestA.scale(1.06, 1.06, 0.44);
+  goldGeos.push(crestA);
+  const crestB = new THREE.OctahedronGeometry(0.145, 0);
+  crestB.scale(0.88, 0.88, 0.42);
+  crestB.rotateZ(Math.PI / 4);
+  goldGeos.push(crestB);
+
+  const reedGeos: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 24; i++) {
+    const ang = (i / 24) * Math.PI * 2;
+    const ridge = new THREE.BoxGeometry(0.026, 0.028, 0.114);
+    ridge.rotateZ(ang);
+    ridge.translate(Math.cos(ang) * 0.442, Math.sin(ang) * 0.442, 0);
+    reedGeos.push(ridge);
+  }
 
   const faceGeo = new THREE.CylinderGeometry(0.365, 0.365, 0.064, 32);
   faceGeo.rotateX(Math.PI / 2);
+
+  const frontDisc = new THREE.CircleGeometry(0.358, 32);
+  frontDisc.translate(0, 0, 0.035);
+  const backDisc = new THREE.CircleGeometry(0.358, 32);
+  backDisc.rotateY(Math.PI);
+  backDisc.translate(0, 0, -0.035);
+
+  const gemGeo = new THREE.OctahedronGeometry(0.066, 0);
+  gemGeo.scale(1, 1, 1.55);
 
   cachedCoinParts = {
     hasTextures: Boolean(textures),
@@ -3553,15 +3722,11 @@ function getCoinParts(textures?: ProceduralTextureSet): CoinPartCache {
     facePlateMat,
     reedMat,
     gemMat,
-    rimGeo: new THREE.TorusGeometry(0.41, 0.06, 14, 32),
-    innerRimGeo: new THREE.TorusGeometry(0.34, 0.024, 10, 28),
-    reedGeo: new THREE.BoxGeometry(0.026, 0.028, 0.114),
-    faceGeo,
-    faceDiscGeo: new THREE.CircleGeometry(0.358, 32),
-    filigreeGeo: new THREE.TorusGeometry(0.265, 0.015, 6, 28),
-    beadGeo: new THREE.SphereGeometry(0.021, 6, 6),
-    starGeo: new THREE.OctahedronGeometry(0.145, 0),
-    gemGeo: new THREE.OctahedronGeometry(0.066, 0),
+    goldMergedGeo: mergeStaticGeos(goldGeos),
+    reedMergedGeo: mergeStaticGeos(reedGeos),
+    innerGeo: markShared(faceGeo),
+    faceDiscMergedGeo: mergeStaticGeos([frontDisc, backDisc]),
+    gemGeo: markShared(gemGeo),
   };
   return cachedCoinParts;
 }
@@ -3569,108 +3734,72 @@ function getCoinParts(textures?: ProceduralTextureSet): CoinPartCache {
 export function createCoin(textures?: ProceduralTextureSet): THREE.Group {
   const parts = getCoinParts(textures);
   const group = new THREE.Group();
-
-  // Outer beveled 24K gold rim + stepped inner bevel collar
-  const rim = new THREE.Mesh(parts.rimGeo, parts.goldMat);
-  group.add(rim);
-
-  [-0.03, 0.03].forEach((cz) => {
-    const collar = new THREE.Mesh(parts.innerRimGeo, parts.goldMat);
-    collar.position.z = cz;
-    group.add(collar);
-  });
-
-  // 24 precision milled / reeded edge ridges around circumference
-  for (let i = 0; i < 24; i++) {
-    const ang = (i / 24) * Math.PI * 2;
-    const ridge = new THREE.Mesh(parts.reedGeo, parts.reedMat);
-    ridge.position.set(Math.cos(ang) * 0.442, Math.sin(ang) * 0.442, 0);
-    ridge.rotation.z = ang;
-    group.add(ridge);
-  }
-
-  // Die-struck core + minted front & back relief discs
-  const faceCore = new THREE.Mesh(parts.faceGeo, parts.innerMat);
-  group.add(faceCore);
-
-  const frontDisc = new THREE.Mesh(parts.faceDiscGeo, parts.facePlateMat);
-  frontDisc.position.z = 0.035;
-  group.add(frontDisc);
-
-  const backDisc = new THREE.Mesh(parts.faceDiscGeo, parts.facePlateMat);
-  backDisc.position.z = -0.035;
-  backDisc.rotation.y = Math.PI;
-  group.add(backDisc);
-
-  // Front & back embossed filigree ring + 12 crisp perimeter beads
-  [-0.038, 0.038].forEach((fz) => {
-    const ring = new THREE.Mesh(parts.filigreeGeo, parts.goldMat);
-    ring.position.z = fz;
-    group.add(ring);
-
-    for (let b = 0; b < 12; b++) {
-      const bang = (b / 12) * Math.PI * 2;
-      const bead = new THREE.Mesh(parts.beadGeo, parts.goldMat);
-      bead.position.set(Math.cos(bang) * 0.295, Math.sin(bang) * 0.295, fz);
-      group.add(bead);
-    }
-  });
-
-  // Crisp 8-point sculpted starburst bezel + faceted diamond jewel centerpiece
-  const crestA = new THREE.Mesh(parts.starGeo, parts.goldMat);
-  crestA.scale.set(1.06, 1.06, 0.44);
-  group.add(crestA);
-
-  const crestB = new THREE.Mesh(parts.starGeo, parts.goldMat);
-  crestB.rotation.z = Math.PI / 4;
-  crestB.scale.set(0.88, 0.88, 0.42);
-  group.add(crestB);
-
-  const centerGem = new THREE.Mesh(parts.gemGeo, parts.gemMat);
-  centerGem.scale.set(1, 1, 1.55);
-  group.add(centerGem);
-
+  group.add(
+    new THREE.Mesh(parts.goldMergedGeo, parts.goldMat),
+    new THREE.Mesh(parts.reedMergedGeo, parts.reedMat),
+    new THREE.Mesh(parts.innerGeo, parts.innerMat),
+    new THREE.Mesh(parts.faceDiscMergedGeo, parts.facePlateMat),
+    new THREE.Mesh(parts.gemGeo, parts.gemMat)
+  );
   return group;
 }
+
+let cachedCrystal: { mat: THREE.MeshPhysicalMaterial; geo: THREE.BufferGeometry } | null = null;
+_sharedCacheResetters.push(() => {
+  cachedCrystal = null;
+});
 
 export function createCrystalPickup(): THREE.Group {
+  if (!cachedCrystal) {
+    const gem = new THREE.OctahedronGeometry(0.46, 0);
+    gem.scale(0.82, 1.38, 0.82);
+    const ring = new THREE.TorusGeometry(0.48, 0.035, 6, 16);
+    ring.rotateX(Math.PI * 0.38);
+    cachedCrystal = {
+      mat: markShared(new THREE.MeshPhysicalMaterial({
+        color: 0x38bdf8,
+        roughness: 0.08,
+        metalness: 0.15,
+        clearcoat: 1.0,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.5,
+      })),
+      geo: mergeStaticGeos([gem, ring]),
+    };
+  }
   const group = new THREE.Group();
-  const gemMat = new THREE.MeshPhysicalMaterial({
-    color: 0x38bdf8,
-    roughness: 0.08,
-    metalness: 0.15,
-    clearcoat: 1.0,
-    emissive: 0x0284c7,
-    emissiveIntensity: 0.5,
-  });
-  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), gemMat);
-  gem.scale.set(0.82, 1.38, 0.82);
-  group.add(gem);
-
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.035, 6, 16), gemMat);
-  ring.rotation.x = Math.PI * 0.38;
-  group.add(ring);
+  group.add(new THREE.Mesh(cachedCrystal.geo, cachedCrystal.mat));
   return group;
 }
 
+let cachedHeart: { mat: THREE.MeshPhysicalMaterial; geo: THREE.BufferGeometry } | null = null;
+_sharedCacheResetters.push(() => {
+  cachedHeart = null;
+});
+
 export function createHeartPickup(): THREE.Group {
+  if (!cachedHeart) {
+    const left = new THREE.SphereGeometry(0.24, 12, 12);
+    left.translate(-0.14, 0.1, 0);
+    const right = new THREE.SphereGeometry(0.24, 12, 12);
+    right.translate(0.14, 0.1, 0);
+    const tip = new THREE.ConeGeometry(0.32, 0.46, 12);
+    tip.rotateX(Math.PI);
+    tip.translate(0, -0.14, 0);
+    cachedHeart = {
+      mat: markShared(new THREE.MeshPhysicalMaterial({
+        color: 0xf43f5e,
+        roughness: 0.16,
+        metalness: 0.12,
+        clearcoat: 0.8,
+        emissive: 0x9f1239,
+        emissiveIntensity: 0.42,
+      })),
+      geo: mergeStaticGeos([left, right, tip]),
+    };
+  }
   const group = new THREE.Group();
-  const heartMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf43f5e,
-    roughness: 0.16,
-    metalness: 0.12,
-    clearcoat: 0.8,
-    emissive: 0x9f1239,
-    emissiveIntensity: 0.42,
-  });
-  const left = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), heartMat);
-  left.position.set(-0.14, 0.1, 0);
-  const right = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), heartMat);
-  right.position.set(0.14, 0.1, 0);
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.46, 12), heartMat);
-  tip.rotation.x = Math.PI;
-  tip.position.set(0, -0.14, 0);
-  group.add(left, right, tip);
+  group.add(new THREE.Mesh(cachedHeart.geo, cachedHeart.mat));
   return group;
 }
 
@@ -4181,10 +4310,10 @@ function makeCurvedFrondGeo(width: number, length: number, droop: number): THREE
   return geo;
 }
 
-const _pineFrondLarge = makeCurvedFrondGeo(2.55, 2.25, 0.54);
-const _pineFrondMid = makeCurvedFrondGeo(2.05, 1.85, 0.42);
-const _pineFrondTop = makeCurvedFrondGeo(1.42, 1.32, 0.28);
-const _leafCardGeo = makeCurvedFrondGeo(2.35, 2.2, 0.36);
+const _pineFrondLarge = markShared(makeCurvedFrondGeo(2.55, 2.25, 0.54));
+const _pineFrondMid = markShared(makeCurvedFrondGeo(2.05, 1.85, 0.42));
+const _pineFrondTop = markShared(makeCurvedFrondGeo(1.42, 1.32, 0.28));
+const _leafCardGeo = markShared(makeCurvedFrondGeo(2.35, 2.2, 0.36));
 
 export function createDetailedTree(
   biome: string,
@@ -5659,73 +5788,104 @@ export function createSkyscraperBuilding(
   return group;
 }
 
+let cachedStreetLamp: {
+  poleMat: THREE.MeshStandardMaterial;
+  glowMat: THREE.MeshStandardMaterial;
+  poleGeo: THREE.BufferGeometry;
+  bulbGeo: THREE.BufferGeometry;
+} | null = null;
+_sharedCacheResetters.push(() => {
+  cachedStreetLamp = null;
+});
+
 export function createCityStreetLamp(): THREE.Group {
+  if (!cachedStreetLamp) {
+    const base = new THREE.CylinderGeometry(0.14, 0.2, 0.55, 10);
+    base.translate(0, 0.28, 0);
+    const post = new THREE.CylinderGeometry(0.075, 0.11, 5.1, 10);
+    post.translate(0, 2.8, 0);
+    const arm = new THREE.BoxGeometry(1.45, 0.09, 0.1);
+    arm.translate(0.68, 5.25, 0);
+    const hood = new THREE.BoxGeometry(0.56, 0.14, 0.28);
+    hood.translate(1.22, 5.24, 0);
+    const bulb = new THREE.BoxGeometry(0.46, 0.08, 0.22);
+    bulb.translate(1.22, 5.15, 0);
+    cachedStreetLamp = {
+      poleMat: markShared(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.36, metalness: 0.78 })),
+      glowMat: markShared(new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfde047,
+        emissiveIntensity: 1.25,
+        roughness: 0.15,
+      })),
+      poleGeo: mergeStaticGeos([base, post, arm, hood]),
+      bulbGeo: mergeStaticGeos([bulb]),
+    };
+  }
   const group = new THREE.Group();
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.36, metalness: 0.78 });
-  const glowMat = new THREE.MeshStandardMaterial({
-    color: 0xfef9c3,
-    emissive: 0xfde047,
-    emissiveIntensity: 1.25,
-    roughness: 0.15,
-  });
-
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.55, 10), poleMat);
-  base.position.y = 0.28;
-  group.add(base);
-
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.11, 5.1, 10), poleMat);
-  post.position.y = 2.8;
-  post.castShadow = true;
-  group.add(post);
-
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.09, 0.1), poleMat);
-  arm.position.set(0.68, 5.25, 0);
-  group.add(arm);
-
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.28), poleMat);
-  hood.position.set(1.22, 5.24, 0);
-  group.add(hood);
-
-  const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.22), glowMat);
-  bulb.position.set(1.22, 5.15, 0);
-  group.add(bulb);
-
+  const pole = new THREE.Mesh(cachedStreetLamp.poleGeo, cachedStreetLamp.poleMat);
+  pole.castShadow = true;
+  group.add(pole);
+  group.add(new THREE.Mesh(cachedStreetLamp.bulbGeo, cachedStreetLamp.glowMat));
   return group;
 }
 
+let cachedRailGate: {
+  darkMetal: THREE.MeshStandardMaterial;
+  redMat: THREE.MeshStandardMaterial;
+  whiteMat: THREE.MeshStandardMaterial;
+  metalGeo: THREE.BufferGeometry;
+  redGeo: THREE.BufferGeometry;
+  whiteGeo: THREE.BufferGeometry;
+} | null = null;
+_sharedCacheResetters.push(() => {
+  cachedRailGate = null;
+});
+
 export function createRailCrossingGate(): THREE.Group {
-  const group = new THREE.Group();
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.72 });
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xb91c1c, emissiveIntensity: 0.7 });
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+  if (!cachedRailGate) {
+    const metalGeos: THREE.BufferGeometry[] = [];
+    const redGeos: THREE.BufferGeometry[] = [];
+    const whiteGeos: THREE.BufferGeometry[] = [];
 
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.5, 8), darkMetal);
-  post.position.y = 1.25;
-  group.add(post);
+    const post = new THREE.CylinderGeometry(0.08, 0.1, 2.5, 8);
+    post.translate(0, 1.25, 0);
+    metalGeos.push(post);
 
-  // Twin red railway warning flashers
-  [-0.2, 0.2].forEach((lx) => {
-    const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 10), darkMetal);
-    housing.rotation.x = Math.PI / 2;
-    housing.position.set(lx, 2.32, 0);
-    group.add(housing);
+    [-0.2, 0.2].forEach((lx) => {
+      const housing = new THREE.CylinderGeometry(0.14, 0.14, 0.12, 10);
+      housing.rotateX(Math.PI / 2);
+      housing.translate(lx, 2.32, 0);
+      metalGeos.push(housing);
 
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), redMat);
-    lamp.position.set(lx, 2.32, 0.07);
-    group.add(lamp);
-  });
+      const lamp = new THREE.SphereGeometry(0.1, 8, 8);
+      lamp.translate(lx, 2.32, 0.07);
+      redGeos.push(lamp);
+    });
 
-  // Diagonal red & white striped barrier boom
-  const armPivot = new THREE.Group();
-  armPivot.position.set(0, 1.35, 0);
-  armPivot.rotation.z = 0.22;
-  for (let i = 0; i < 6; i++) {
-    const seg = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.09, 0.06), i % 2 === 0 ? redMat : whiteMat);
-    seg.position.set(0.28 + i * 0.38, 0, 0);
-    armPivot.add(seg);
+    for (let i = 0; i < 6; i++) {
+      const seg = new THREE.BoxGeometry(0.38, 0.09, 0.06);
+      seg.translate(0.28 + i * 0.38, 0, 0);
+      seg.rotateZ(0.22);
+      seg.translate(0, 1.35, 0);
+      (i % 2 === 0 ? redGeos : whiteGeos).push(seg);
+    }
+
+    cachedRailGate = {
+      darkMetal: markShared(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.72 })),
+      redMat: markShared(new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xb91c1c, emissiveIntensity: 0.7 })),
+      whiteMat: markShared(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 })),
+      metalGeo: mergeStaticGeos(metalGeos),
+      redGeo: mergeStaticGeos(redGeos),
+      whiteGeo: mergeStaticGeos(whiteGeos),
+    };
   }
-  group.add(armPivot);
-
+  const group = new THREE.Group();
+  group.add(
+    new THREE.Mesh(cachedRailGate.metalGeo, cachedRailGate.darkMetal),
+    new THREE.Mesh(cachedRailGate.redGeo, cachedRailGate.redMat),
+    new THREE.Mesh(cachedRailGate.whiteGeo, cachedRailGate.whiteMat)
+  );
   return group;
 }
 
@@ -6061,51 +6221,62 @@ export function createCityGantryPortal(
   return group;
 }
 
+let cachedTrafficLight: {
+  poleMat: THREE.MeshStandardMaterial;
+  housingMat: THREE.MeshStandardMaterial;
+  bulbMats: THREE.MeshStandardMaterial[];
+  poleGeo: THREE.BufferGeometry;
+  housingGeo: THREE.BufferGeometry;
+  bulbGeos: THREE.BufferGeometry[];
+} | null = null;
+_sharedCacheResetters.push(() => {
+  cachedTrafficLight = null;
+});
+
 export function createCityTrafficLight(): THREE.Group {
+  if (!cachedTrafficLight) {
+    const base = new THREE.CylinderGeometry(0.16, 0.22, 0.45, 8);
+    base.translate(0, 0.22, 0);
+    const mast = new THREE.CylinderGeometry(0.08, 0.11, 4.7, 8);
+    mast.translate(0, 2.45, 0);
+    const arm = new THREE.BoxGeometry(2.1, 0.11, 0.11);
+    arm.translate(0.95, 4.65, 0);
+
+    const box = new THREE.BoxGeometry(0.42, 1.15, 0.32);
+    box.translate(1.75, 4.25, 0);
+    const pedBox = new THREE.BoxGeometry(0.28, 0.4, 0.26);
+    pedBox.translate(0, 2.35, 0.14);
+
+    const specs = [
+      { y: 4.58, col: 0xef4444, em: 0.45 },
+      { y: 4.25, col: 0xf59e0b, em: 0.45 },
+      { y: 3.92, col: 0x22c55e, em: 1.4 },
+    ];
+    cachedTrafficLight = {
+      poleMat: markShared(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.75 })),
+      housingMat: markShared(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 })),
+      bulbMats: specs.map((l) =>
+        markShared(new THREE.MeshStandardMaterial({ color: l.col, emissive: l.col, emissiveIntensity: l.em }))
+      ),
+      poleGeo: mergeStaticGeos([base, mast, arm]),
+      housingGeo: mergeStaticGeos([box, pedBox]),
+      bulbGeos: specs.map((l) => {
+        const f = new THREE.SphereGeometry(0.11, 8, 8);
+        f.translate(1.75, l.y, 0.17);
+        const b = new THREE.SphereGeometry(0.11, 8, 8);
+        b.translate(1.75, l.y, -0.17);
+        return mergeStaticGeos([f, b]);
+      }),
+    };
+  }
   const group = new THREE.Group();
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.75 });
-  const housingMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
-
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.45, 8), poleMat);
-  base.position.y = 0.22;
-  group.add(base);
-
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 4.7, 8), poleMat);
-  mast.position.y = 2.45;
-  group.add(mast);
-
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.11, 0.11), poleMat);
-  arm.position.set(0.95, 4.65, 0);
-  group.add(arm);
-
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.15, 0.32), housingMat);
-  box.position.set(1.75, 4.25, 0);
-  group.add(box);
-
-  [
-    { y: 4.58, col: 0xef4444 },
-    { y: 4.25, col: 0xf59e0b },
-    { y: 3.92, col: 0x22c55e },
-  ].forEach((l, i) => {
-    const bulbMat = new THREE.MeshStandardMaterial({
-      color: l.col,
-      emissive: l.col,
-      emissiveIntensity: i === 2 ? 1.4 : 0.45,
-    });
-    const frontBulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), bulbMat);
-    frontBulb.position.set(1.75, l.y, 0.17);
-    group.add(frontBulb);
-
-    const backBulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), bulbMat);
-    backBulb.position.set(1.75, l.y, -0.17);
-    group.add(backBulb);
-  });
-
-  // Pedestrian signal box mid-pole
-  const pedBox = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.4, 0.26), housingMat);
-  pedBox.position.set(0, 2.35, 0.14);
-  group.add(pedBox);
-
+  group.add(
+    new THREE.Mesh(cachedTrafficLight.poleGeo, cachedTrafficLight.poleMat),
+    new THREE.Mesh(cachedTrafficLight.housingGeo, cachedTrafficLight.housingMat),
+    new THREE.Mesh(cachedTrafficLight.bulbGeos[0], cachedTrafficLight.bulbMats[0]),
+    new THREE.Mesh(cachedTrafficLight.bulbGeos[1], cachedTrafficLight.bulbMats[1]),
+    new THREE.Mesh(cachedTrafficLight.bulbGeos[2], cachedTrafficLight.bulbMats[2])
+  );
   return group;
 }
 

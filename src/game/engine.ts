@@ -52,6 +52,7 @@ import {
   createTajPavilion,
   createTownhouseBuilding,
   createYak,
+  invalidateModelTextureCaches,
   type CityTheme,
   type RabbitSledRig,
 } from './models';
@@ -165,6 +166,24 @@ const _cHemiSkyTarget = new THREE.Color();
 const _cHemiGroundTarget = new THREE.Color();
 const _cCloudTarget = new THREE.Color();
 
+// Module-scope static biome bank vertex color constants (zero allocation per segment)
+const _bcDampMud = new THREE.Color(0x5b5241);
+const _bcMossTurf = new THREE.Color(0x4b6a2d);
+const _bcSunlitHill = new THREE.Color(0xa6bd78);
+const _bcPokharaBase = new THREE.Color(0x886b3a);
+const _bcPokharaTop = new THREE.Color(0xf6dfba);
+const _bcIceBlue = new THREE.Color(0xdbeafe);
+const _bcSnowWhite = new THREE.Color(0xf8fafc);
+const _bcChitwanSand = new THREE.Color(0xd9b37c);
+const _bcChitwanJungle = new THREE.Color(0x2f6f34);
+const _bcLumbiniGrass = new THREE.Color(0x65a30d);
+const _bcChinaJade = new THREE.Color(0x1e6b3a);
+const _bcChinaGold = new THREE.Color(0x65a30d);
+const _bcAmericaSand = new THREE.Color(0xd97745);
+const _bcAmericaMesa = new THREE.Color(0x9a3412);
+const _bcIndiaEarth = new THREE.Color(0xd98664);
+const _bcIndiaGarden = new THREE.Color(0x4d8b31);
+
 export interface EngineCallbacks {
   onHudUpdate: (hud: HudSnapshot) => void;
   onStateChange: (state: GameState, summary?: RunSummary) => void;
@@ -255,6 +274,17 @@ export class KharayoGameEngine {
   private cableMat: THREE.MeshStandardMaterial;
   private shoreStoneGeo: THREE.BufferGeometry;
   private shoreReedGeo: THREE.BufferGeometry;
+  private warningMats: Record<'train' | 'bus' | 'car' | 'bike', THREE.MeshBasicMaterial>;
+  private sharedMats = new Set<THREE.Material>();
+  private sharedGeos = new Set<THREE.BufferGeometry>();
+  private scratchSegs: TrackSegmentSpec[] = [];
+  private scratchRamps: RampSpec[] = [];
+  private scratchRoofs: RoofPlatformSpec[] = [];
+  private scratchObstacles: ObstacleSpec[] = [];
+  private particleHadActive = false;
+  private lastWeatherColorMode: WeatherType | null = null;
+  private lastWeatherActiveCount = -1;
+  private warningPlaneGeos: Record<'train' | 'bus' | 'car' | 'bike', THREE.PlaneGeometry>;
 
   // Game state
   private gameState: GameState = 'title';
@@ -818,6 +848,85 @@ export class KharayoGameEngine {
     });
     this.shoreStoneGeo = createRiverStoneGeometry(0.68, 2.1);
     this.shoreReedGeo = createGrassClumpGeometry();
+    this.warningMats = {
+      train: new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+      bus: new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+      car: new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+      bike: new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    };
+    this.warningPlaneGeos = {
+      train: new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 2, 2.15),
+      bus: new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 2, 1.9),
+      car: new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 2, 1.45),
+      bike: new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 2, 0.95),
+    };
+    [
+      this.waterGroundMat,
+      this.cityGroundMat,
+      this.pokharaGroundMat,
+      this.mustangGroundMat,
+      this.kathmanduGroundMat,
+      this.everestGroundMat,
+      this.chitwanWaterMat,
+      this.lumbiniWaterMat,
+      this.chinaGroundMat,
+      this.americaGroundMat,
+      this.indiaGroundMat,
+      this.citySidewalkMat,
+      this.stoneEdgeMat,
+      this.foliageMat,
+      this.reedMat,
+      this.mustangGrassMat,
+      this.treeTrunkMat,
+      this.pineCardMat,
+      this.autumnCardMat,
+      this.greenLeafMat,
+      this.palmFrondMat,
+      this.woodMat,
+      this.cableMat,
+      this.warningMats.train,
+      this.warningMats.bus,
+      this.warningMats.car,
+      this.warningMats.bike,
+      ...Object.values(this.bankMats),
+      ...Object.values(this.treeCrownMats),
+    ].forEach((m) => this.sharedMats.add(m));
+    [
+      this.shoreStoneGeo,
+      this.shoreReedGeo,
+      this.warningPlaneGeos.train,
+      this.warningPlaneGeos.bus,
+      this.warningPlaneGeos.car,
+      this.warningPlaneGeos.bike,
+    ].forEach((g) => this.sharedGeos.add(g));
 
     // 7. Distant Sculpted Snow-Capped Himalayan Peaks & Foothills
     this.mountainRange = createHimalayanMountainRange(this.textures);
@@ -1032,6 +1141,8 @@ export class KharayoGameEngine {
       this.keysHeld.clear();
       this.steerPointerId = null;
       this.swipeSteerVelocity = 0;
+    } else {
+      this.lastTimeMs = performance.now();
     }
   };
 
@@ -1198,17 +1309,7 @@ export class KharayoGameEngine {
     const prevVisible = this.rabbitRig.root.visible;
 
     this.scene.remove(this.rabbitRig.root);
-    this.rabbitRig.root.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        mesh.geometry?.dispose();
-        if (Array.isArray(mesh.material)) {
-          mesh.material.forEach((m) => m.dispose());
-        } else {
-          mesh.material?.dispose();
-        }
-      }
-    });
+    this.disposeObjectTree(this.rabbitRig.root);
 
     this.rabbitRig = createCuteHeroRig(this.textures, characterId);
     this.rabbitRig.root.position.copy(prevPos);
@@ -1267,6 +1368,7 @@ export class KharayoGameEngine {
     this.swipeSteerVelocity = 0;
     this.resetWorld();
     this.gameState = 'playing';
+    this.lastTimeMs = performance.now();
     document.body.dataset.state = 'playing';
     this.renderer.domElement.focus();
     this.emitHud();
@@ -1387,10 +1489,35 @@ export class KharayoGameEngine {
     return this.audio.isMuted();
   }
 
+  private disposeObjectTree(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
+          (mesh as THREE.InstancedMesh).dispose();
+        }
+        const geo = mesh.geometry;
+        if (geo && !geo.userData?.shared && !this.sharedGeos.has(geo)) {
+          geo.dispose();
+        }
+        const mat = mesh.material;
+        if (Array.isArray(mat)) {
+          for (let i = 0; i < mat.length; i++) {
+            const m = mat[i];
+            if (m && !m.userData?.shared && !this.sharedMats.has(m)) m.dispose();
+          }
+        } else if (mat && !mat.userData?.shared && !this.sharedMats.has(mat)) {
+          mat.dispose();
+        }
+      }
+    });
+  }
+
   private resetWorld(): void {
-    // Dispose / remove old segments
+    // Safely dispose & remove old segments to prevent unbounded GPU memory leaks
     for (const seg of this.builtSegments) {
       this.scene.remove(seg.group);
+      this.disposeObjectTree(seg.group);
     }
     this.builtSegments = [];
     this.nextSegmentIndex = 0;
@@ -1627,22 +1754,6 @@ export class KharayoGameEngine {
           biome === 'america' ||
           biome === 'india');
       const vCols = useVertColors ? new Float32Array(pos.count * 3) : null;
-      const dampMud = new THREE.Color(0x5b5241);
-      const mossTurf = new THREE.Color(0x4b6a2d);
-      const sunlitHill = new THREE.Color(0xa6bd78);
-      const pokharaBase = new THREE.Color(0x886b3a);
-      const pokharaTop = new THREE.Color(0xf6dfba);
-      const iceBlue = new THREE.Color(0xdbeafe);
-      const snowWhite = new THREE.Color(0xf8fafc);
-      const chitwanSand = new THREE.Color(0xd9b37c);
-      const chitwanJungle = new THREE.Color(0x2f6f34);
-      const lumbiniGrass = new THREE.Color(0x65a30d);
-      const chinaJade = new THREE.Color(0x1e6b3a);
-      const chinaGold = new THREE.Color(0x65a30d);
-      const americaSand = new THREE.Color(0xd97745);
-      const americaMesa = new THREE.Color(0x9a3412);
-      const indiaEarth = new THREE.Color(0xd98664);
-      const indiaGarden = new THREE.Color(0x4d8b31);
 
       for (let v = 0; v < pos.count; v++) {
         const vx = pos.getX(v);
@@ -1661,23 +1772,23 @@ export class KharayoGameEngine {
           if (isCityCorridor) {
             _colorTmp.setHex(0x64748b);
           } else if (biome === 'lake') {
-            _colorTmp.copy(dampMud);
-            _colorTmp.lerp(mossTurf, THREE.MathUtils.clamp((distOut - 0.04) / 0.14, 0, 1));
-            _colorTmp.lerp(sunlitHill, THREE.MathUtils.clamp((distOut - 0.18) / 0.55, 0, 1));
+            _colorTmp.copy(_bcDampMud);
+            _colorTmp.lerp(_bcMossTurf, THREE.MathUtils.clamp((distOut - 0.04) / 0.14, 0, 1));
+            _colorTmp.lerp(_bcSunlitHill, THREE.MathUtils.clamp((distOut - 0.18) / 0.55, 0, 1));
           } else if (biome === 'everest') {
-            _colorTmp.copy(iceBlue).lerp(snowWhite, THREE.MathUtils.clamp(distOut / 0.45, 0, 1));
+            _colorTmp.copy(_bcIceBlue).lerp(_bcSnowWhite, THREE.MathUtils.clamp(distOut / 0.45, 0, 1));
           } else if (biome === 'chitwan') {
-            _colorTmp.copy(chitwanSand).lerp(chitwanJungle, THREE.MathUtils.clamp((distOut - 0.08) / 0.3, 0, 1));
+            _colorTmp.copy(_bcChitwanSand).lerp(_bcChitwanJungle, THREE.MathUtils.clamp((distOut - 0.08) / 0.3, 0, 1));
           } else if (biome === 'lumbini') {
-            _colorTmp.copy(dampMud).lerp(lumbiniGrass, THREE.MathUtils.clamp(distOut / 0.28, 0, 1));
+            _colorTmp.copy(_bcDampMud).lerp(_bcLumbiniGrass, THREE.MathUtils.clamp(distOut / 0.28, 0, 1));
           } else if (biome === 'china') {
-            _colorTmp.copy(chinaJade).lerp(chinaGold, THREE.MathUtils.clamp(distOut / 0.55, 0, 1));
+            _colorTmp.copy(_bcChinaJade).lerp(_bcChinaGold, THREE.MathUtils.clamp(distOut / 0.55, 0, 1));
           } else if (biome === 'america') {
-            _colorTmp.copy(americaSand).lerp(americaMesa, THREE.MathUtils.clamp(distOut / 0.5, 0, 1));
+            _colorTmp.copy(_bcAmericaSand).lerp(_bcAmericaMesa, THREE.MathUtils.clamp(distOut / 0.5, 0, 1));
           } else if (biome === 'india') {
-            _colorTmp.copy(indiaEarth).lerp(indiaGarden, THREE.MathUtils.clamp(distOut / 0.42, 0, 1));
+            _colorTmp.copy(_bcIndiaEarth).lerp(_bcIndiaGarden, THREE.MathUtils.clamp(distOut / 0.42, 0, 1));
           } else {
-            _colorTmp.copy(pokharaBase).lerp(pokharaTop, THREE.MathUtils.clamp(distOut / 0.35, 0, 1));
+            _colorTmp.copy(_bcPokharaBase).lerp(_bcPokharaTop, THREE.MathUtils.clamp(distOut / 0.35, 0, 1));
           }
           vCols[v * 3] = _colorTmp.r;
           vCols[v * 3 + 1] = _colorTmp.g;
@@ -1706,7 +1817,8 @@ export class KharayoGameEngine {
         const rz = zStart - t * SEGMENT_LENGTH - ((r * 1.37) % 1.4);
         const rx = side * (TRACK_HALF_WIDTH + 0.85 + Math.sin(r * 2.1 + idx) * 0.65);
         _v3A.set(rx, 0.02 + (r % 3) * 0.04, rz);
-        _quat.setFromEuler(new THREE.Euler((r % 4) * 0.25, r * 1.4 + idx, (r % 3) * 0.2));
+        _euler.set((r % 4) * 0.25, r * 1.4 + idx, (r % 3) * 0.2);
+        _quat.setFromEuler(_euler);
         const sz = r % 3 === 0 ? 0.48 : 0.72 + (r % 3) * 0.34;
         _scaleV.set(sz, sz * (0.48 + (r % 3) * 0.12), sz * (0.9 + ((r + 1) % 3) * 0.25));
         _mat4.compose(_v3A, _quat, _scaleV);
@@ -2014,7 +2126,8 @@ export class KharayoGameEngine {
         const bx = side * offsetX + (Math.random() - 0.5) * 0.9;
         const bz = zStart - (b / bladeCount) * SEGMENT_LENGTH;
         _v3A.set(bx, biome === 'lake' || biome === 'chitwan' || biome === 'lumbini' ? 0.04 : 0.0, bz);
-        _quat.setFromEuler(new THREE.Euler((Math.random() - 0.5) * 0.18, Math.random() * Math.PI, (Math.random() - 0.5) * 0.18));
+        _euler.set((Math.random() - 0.5) * 0.18, Math.random() * Math.PI, (Math.random() - 0.5) * 0.18);
+        _quat.setFromEuler(_euler);
         _scaleV.setScalar(0.75 + Math.random() * 0.5);
         _mat4.compose(_v3A, _quat, _scaleV);
         blades.setMatrixAt(b, _mat4);
@@ -2394,21 +2507,12 @@ export class KharayoGameEngine {
           });
         }
 
-        // Telegraphed crossing lane stripe for moving buses, cars, motorbikes, and street trains
+        // Telegraphed crossing lane stripe for moving buses, cars, motorbikes, and street trains (shared materials & geos)
         let warningMesh: THREE.Mesh | undefined;
         if (isVehicle && vx !== 0) {
-          const stripeWidth = kind === 'train' ? 2.15 : kind === 'bus' ? 1.9 : kind === 'car' ? 1.45 : 0.95;
-          warningMesh = new THREE.Mesh(
-            new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 2, stripeWidth),
-            new THREE.MeshBasicMaterial({
-              color: kind === 'train' ? 0xef4444 : kind === 'bike' ? 0xfbbf24 : 0xf59e0b,
-              transparent: true,
-              opacity: kind === 'train' ? 0.34 : kind === 'bus' ? 0.28 : 0.22,
-              depthWrite: false,
-              polygonOffset: true,
-              polygonOffsetFactor: -1,
-            })
-          );
+          const wKey: 'train' | 'bus' | 'car' | 'bike' =
+            kind === 'train' ? 'train' : kind === 'bus' ? 'bus' : kind === 'car' ? 'car' : 'bike';
+          warningMesh = new THREE.Mesh(this.warningPlaneGeos[wKey], this.warningMats[wKey]);
           warningMesh.rotation.x = -Math.PI / 2;
           warningMesh.position.set(0, 0.03, oz);
           group.add(warningMesh);
@@ -2567,19 +2671,18 @@ export class KharayoGameEngine {
 
   private updateParticles(dt: number): void {
     let anyActive = false;
+    let matrixDirty = false;
+    let colorDirty = false;
     for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
       const p = this.particles[i];
-      if (!p.active) {
-        _mat4.makeScale(0, 0, 0);
-        this.particleMesh.setMatrixAt(i, _mat4);
-        continue;
-      }
+      if (!p.active) continue;
       anyActive = true;
       p.life += dt;
       if (p.life >= p.maxLife) {
         p.active = false;
         _mat4.makeScale(0, 0, 0);
         this.particleMesh.setMatrixAt(i, _mat4);
+        matrixDirty = true;
         continue;
       }
       p.vy -= p.gravity * dt;
@@ -2595,11 +2698,16 @@ export class KharayoGameEngine {
       _mat4.compose(_v3A, _quat, _scaleV);
       this.particleMesh.setMatrixAt(i, _mat4);
       this.particleMesh.setColorAt(i, p.color);
+      matrixDirty = true;
+      colorDirty = true;
     }
-    if (anyActive || this.particleCursor > 0) {
+    if (matrixDirty || this.particleHadActive) {
       this.particleMesh.instanceMatrix.needsUpdate = true;
-      if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
+      if (colorDirty && this.particleMesh.instanceColor) {
+        this.particleMesh.instanceColor.needsUpdate = true;
+      }
     }
+    this.particleHadActive = anyActive;
   }
 
   private updateWeatherSystem(dt: number): void {
@@ -2807,11 +2915,20 @@ export class KharayoGameEngine {
 
       _mat4.compose(_v3A, _quat, _scaleV);
       this.weatherMesh.setMatrixAt(i, _mat4);
-      this.weatherMesh.setColorAt(i, _colorTmp);
+      if (this.lastWeatherColorMode !== w || this.lastWeatherActiveCount !== activeWeatherCount) {
+        this.weatherMesh.setColorAt(i, _colorTmp);
+      }
     }
 
     this.weatherMesh.instanceMatrix.needsUpdate = true;
-    if (this.weatherMesh.instanceColor) this.weatherMesh.instanceColor.needsUpdate = true;
+    if (
+      (this.lastWeatherColorMode !== w || this.lastWeatherActiveCount !== activeWeatherCount) &&
+      this.weatherMesh.instanceColor
+    ) {
+      this.weatherMesh.instanceColor.needsUpdate = true;
+      this.lastWeatherColorMode = w;
+      this.lastWeatherActiveCount = activeWeatherCount;
+    }
   }
 
   private updateTrailGeometry(): void {
@@ -2889,12 +3006,17 @@ export class KharayoGameEngine {
     const nowMs = performance.now();
     const rawDt = (nowMs - this.lastTimeMs) / 1000;
     this.lastTimeMs = nowMs;
+
+    // Skip rendering when tab is hidden, on the static opaque Title cover art, or while paused
+    if (document.hidden || this.gameState === 'title' || this.gameState === 'paused') {
+      this.scheduleNextFrame();
+      return;
+    }
+
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
     this.elapsedTime += dt;
 
-    if (this.gameState === 'title') {
-      this.updateTitleShowcase(dt);
-    } else if (this.gameState === 'playing') {
+    if (this.gameState === 'playing') {
       this.updatePlaying(dt);
     } else if (this.gameState === 'gameover') {
       this.updateParticles(dt);
@@ -3060,11 +3182,15 @@ export class KharayoGameEngine {
     this.px = THREE.MathUtils.clamp(this.px + this.vx * dt, -TRACK_HALF_WIDTH, TRACK_HALF_WIDTH);
     this.pz -= this.forwardSpeed * dt;
 
-    // Gather active segments, ramps, roofs, obstacles
-    const allSegs: TrackSegmentSpec[] = [];
-    const allRamps: RampSpec[] = [];
-    const allRoofs: RoofPlatformSpec[] = [];
-    const allObstacles: ObstacleSpec[] = [];
+    // Gather active segments, ramps, roofs, obstacles (zero per-frame array allocations)
+    const allSegs = this.scratchSegs;
+    const allRamps = this.scratchRamps;
+    const allRoofs = this.scratchRoofs;
+    const allObstacles = this.scratchObstacles;
+    allSegs.length = 0;
+    allRamps.length = 0;
+    allRoofs.length = 0;
+    allObstacles.length = 0;
 
     for (let i = 0; i < this.builtSegments.length; i++) {
       const bs = this.builtSegments[i];
@@ -3340,18 +3466,14 @@ export class KharayoGameEngine {
             }
           }
         }
-        if (item.warningMesh) {
-          (item.warningMesh.material as THREE.MeshBasicMaterial).opacity =
-            0.18 + Math.abs(Math.sin(this.elapsedTime * 7)) * 0.22;
-        }
       }
 
-      // Spin collectibles, apply active Coin Magnet pull & check pickup
+      // Spin collectibles, apply active Coin Magnet pull & check pickup (skip ones already behind camera)
       const pickupRadiusBonus = this.rocketTimer > 0 ? 2.25 : this.boostTimer > 0 ? 0.95 : 0.65;
       const magnetActive = this.magnetTimer > 0;
       for (let c = 0; c < bs.collectibles.length; c++) {
         const col = bs.collectibles[c];
-        if (col.spec.collected) continue;
+        if (col.spec.collected || col.spec.z > this.pz + 10) continue;
         col.mesh.rotation.y += dt * 2.8;
 
         const pull = stepMagnetPull(this.px, this.py, this.pz, col.spec, dt, magnetActive);
@@ -3538,10 +3660,18 @@ export class KharayoGameEngine {
     this.trailHistoryZ[0] = this.pz + 0.35;
     this.updateTrailGeometry();
 
-    // Stream endless segments
+    // Update shared warning stripe pulse once per frame instead of per obstacle
+    const warnPulse = 0.18 + Math.abs(Math.sin(this.elapsedTime * 7)) * 0.22;
+    this.warningMats.train.opacity = warnPulse + 0.04;
+    this.warningMats.bus.opacity = warnPulse;
+    this.warningMats.car.opacity = warnPulse * 0.9;
+    this.warningMats.bike.opacity = warnPulse * 0.9;
+
+    // Stream endless segments & safely dispose despawned GPU buffers
     while (this.builtSegments.length > 0 && this.builtSegments[0].spec.zEnd > this.pz + 38) {
       const old = this.builtSegments.shift()!;
       this.scene.remove(old.group);
+      this.disposeObjectTree(old.group);
     }
     while (this.builtSegments.length < 6) {
       this.spawnNextSegment();
@@ -3550,9 +3680,11 @@ export class KharayoGameEngine {
     // Keep distant Himalayan range, sky dome & directional shadow box centered with player Z
     this.mountainRange.position.z = this.pz;
     this.skyDome.position.z = this.pz;
-    this.dirLight.position.set(this.px + 24, 36, this.pz + 18);
-    this.dirLight.target.position.set(this.px, 0, this.pz - 14);
-    this.dirLight.target.updateMatrixWorld();
+    if (this.dirLight.castShadow) {
+      this.dirLight.position.set(this.px + 24, 36, this.pz + 18);
+      this.dirLight.target.position.set(this.px, 0, this.pz - 14);
+      this.dirLight.target.updateMatrixWorld();
+    }
 
     // Animate water texture scroll & shaders
     this.textures.waterMap.offset.y -= dt * 0.32;
@@ -3648,8 +3780,11 @@ export class KharayoGameEngine {
     const speedRatio = Math.max(0, (this.forwardSpeed - 20) / 28);
     const targetFov =
       baseFov + speedRatio * 10 + (this.rocketTimer > 0 ? 10 : this.boostTimer > 0 ? 7 : 0);
-    this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
-    this.camera.updateProjectionMatrix();
+    const nextFov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
+    if (Math.abs(nextFov - this.camera.fov) > 0.002) {
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
+    }
 
     const camY = isPortrait ? 5.15 : 4.7;
     const camZOffset = isPortrait ? 8.9 : 8.6;
@@ -3745,24 +3880,19 @@ export class KharayoGameEngine {
     this.resizeObserver.disconnect();
     this.unbindInputEvents();
     this.audio.dispose();
+    for (const seg of this.builtSegments) {
+      this.scene.remove(seg.group);
+      this.disposeObjectTree(seg.group);
+    }
+    this.builtSegments = [];
+    invalidateModelTextureCaches();
     this.textures.dispose();
-    this.shoreStoneGeo.dispose();
-    this.shoreReedGeo.dispose();
-    this.pineCardMat.dispose();
-    this.autumnCardMat.dispose();
-    this.greenLeafMat.dispose();
-    this.palmFrondMat.dispose();
-    this.mustangGrassMat.dispose();
-    this.everestGroundMat.dispose();
-    this.chitwanWaterMat.dispose();
-    this.lumbiniWaterMat.dispose();
-    this.chinaGroundMat.dispose();
-    this.americaGroundMat.dispose();
-    this.indiaGroundMat.dispose();
-    this.cityGroundMat.dispose();
-    this.citySidewalkMat.dispose();
+    this.sharedGeos.forEach((g) => g.dispose());
+    this.sharedMats.forEach((m) => m.dispose());
     this.trailGeo.dispose();
     this.trailMat.dispose();
+    this.particleMesh.geometry.dispose();
+    (this.particleMesh.material as THREE.Material).dispose();
     this.weatherMesh.geometry.dispose();
     this.weatherMat.dispose();
     this.renderer.dispose();
