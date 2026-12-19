@@ -2,6 +2,70 @@ import type { GameSettings, MusicTrackId, SurfaceType, WeatherType } from './typ
 
 export type MusicMode = 'title' | 'playing' | 'paused' | 'gameover';
 const COASTAL_BGM_SRC = '/assets/aistudio/Coastal_Momentum_fbe161bb.mp3';
+const CUSTOM_BGM_DB = 'kharayo_surf_audio_v1';
+const CUSTOM_BGM_STORE = 'tracks';
+const CUSTOM_BGM_KEY = 'coastal_custom';
+
+export interface MusicPlaybackStatus {
+  externalMissing: boolean;
+  customTrackName: string | null;
+}
+
+function saveCustomTrackToIdb(blob: Blob, name: string): void {
+  try {
+    if (typeof indexedDB === 'undefined') return;
+    const req = indexedDB.open(CUSTOM_BGM_DB, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(CUSTOM_BGM_STORE)) {
+        req.result.createObjectStore(CUSTOM_BGM_STORE);
+      }
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction(CUSTOM_BGM_STORE, 'readwrite');
+      tx.objectStore(CUSTOM_BGM_STORE).put({ blob, name }, CUSTOM_BGM_KEY);
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    };
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadCustomTrackFromIdb(): Promise<{ blob: Blob; name: string } | null> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') {
+        resolve(null);
+        return;
+      }
+      const req = indexedDB.open(CUSTOM_BGM_DB, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(CUSTOM_BGM_STORE)) {
+          req.result.createObjectStore(CUSTOM_BGM_STORE);
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(CUSTOM_BGM_STORE, 'readonly');
+        const getReq = tx.objectStore(CUSTOM_BGM_STORE).get(CUSTOM_BGM_KEY);
+        getReq.onsuccess = () => {
+          const val = getReq.result as { blob?: Blob; name?: string } | undefined;
+          db.close();
+          if (val?.blob && val?.name) resolve({ blob: val.blob, name: val.name });
+          else resolve(null);
+        };
+        getReq.onerror = () => {
+          db.close();
+          resolve(null);
+        };
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
 
 // Cheerful D-major pentatonic scale frequencies (D4..A5) for crisp coin/crystal chimes
 const PENTA_COIN_HZ = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98];
@@ -78,6 +142,12 @@ export class SledAudioEngine {
   private musicVolume = 0.72;
   private sfxVolume = 0.85;
   private ambienceVolume = 0.7;
+  private externalBgmChecked = false;
+  private externalBgmMissing = false;
+  private customBgmUrl: string | null = null;
+  private customBgmName: string | null = null;
+  private statusListeners = new Set<(status: MusicPlaybackStatus) => void>();
+  private userUnlocked = false;
 
   private musicMode: MusicMode = 'title';
   private weather: WeatherType = 'sunny';
@@ -93,13 +163,114 @@ export class SledAudioEngine {
   private nextDropMs = 0;
   private nextThunderMs = 0;
 
+  public onMusicStatusChange(listener: (status: MusicPlaybackStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    listener(this.getMusicStatus());
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
+  public getMusicStatus(): MusicPlaybackStatus {
+    return {
+      externalMissing: this.externalBgmMissing && !this.customBgmUrl,
+      customTrackName: this.customBgmName,
+    };
+  }
+
+  private emitMusicStatus(): void {
+    const status = this.getMusicStatus();
+    this.statusListeners.forEach((fn) => fn(status));
+  }
+
+  private isExternalBgmReady(): boolean {
+    return Boolean(this.customBgmUrl) || !this.externalBgmMissing;
+  }
+
+  private shouldUseSynthSequencer(): boolean {
+    if (this.musicVolume <= 0.001) return false;
+    if (this.musicTrack === 'synth') return true;
+    if (this.musicTrack === 'coastal' && !this.isExternalBgmReady()) return true;
+    return false;
+  }
+
+  private probeBundledBgm(): void {
+    if (this.externalBgmChecked || typeof window === 'undefined') return;
+    this.externalBgmChecked = true;
+
+    // First try loading any user-selected MP3 persisted in IndexedDB
+    void loadCustomTrackFromIdb().then((saved) => {
+      if (saved) {
+        if (this.customBgmUrl) URL.revokeObjectURL(this.customBgmUrl);
+        this.customBgmUrl = URL.createObjectURL(saved.blob);
+        this.customBgmName = saved.name;
+        this.externalBgmMissing = false;
+        if (this.bgmAudio) {
+          this.bgmAudio.src = this.customBgmUrl;
+          this.bgmAudio.load();
+        }
+        this.emitMusicStatus();
+        this.applyBusVolumes();
+        if (this.userUnlocked) this.syncExternalBgm(true);
+        return;
+      }
+
+      // Otherwise verify the bundled MP3 isn't missing (Vite SPA fallback returns text/html!)
+      if (typeof fetch !== 'function') return;
+      void fetch(COASTAL_BGM_SRC, { method: 'HEAD' })
+        .then((res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          const okAudio = res.ok && (ct.includes('audio') || ct.includes('mpeg') || ct.includes('octet-stream'));
+          if (!okAudio && !this.customBgmUrl) {
+            this.externalBgmMissing = true;
+            this.emitMusicStatus();
+            this.applyBusVolumes();
+          }
+        })
+        .catch(() => {
+          if (!this.customBgmUrl) {
+            this.externalBgmMissing = true;
+            this.emitMusicStatus();
+            this.applyBusVolumes();
+          }
+        });
+    });
+  }
+
+  public async setCustomBgmFile(file: File): Promise<string> {
+    if (this.customBgmUrl) URL.revokeObjectURL(this.customBgmUrl);
+    this.customBgmUrl = URL.createObjectURL(file);
+    this.customBgmName = file.name.replace(/\.[^.]+$/, '');
+    this.externalBgmMissing = false;
+    this.musicTrack = 'coastal';
+    saveCustomTrackToIdb(file, this.customBgmName);
+
+    const el = this.ensureBgmAudio();
+    if (el) {
+      el.src = this.customBgmUrl;
+      el.load();
+    }
+    this.emitMusicStatus();
+    this.unlock();
+    this.applyBusVolumes();
+    this.syncExternalBgm(true);
+    return this.customBgmName;
+  }
+
   private ensureBgmAudio(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
     if (!this.bgmAudio) {
-      const el = new Audio(COASTAL_BGM_SRC);
+      const el = new Audio(this.customBgmUrl ?? COASTAL_BGM_SRC);
       el.loop = true;
       el.preload = 'auto';
       el.volume = 0;
+      el.addEventListener('error', () => {
+        if (!this.customBgmUrl) {
+          this.externalBgmMissing = true;
+          this.emitMusicStatus();
+          this.applyBusVolumes();
+        }
+      });
       this.bgmAudio = el;
     }
     return this.bgmAudio;
@@ -113,9 +284,15 @@ export class SledAudioEngine {
   }
 
   private syncExternalBgm(tryPlay: boolean): void {
+    this.probeBundledBgm();
     const el = this.ensureBgmAudio();
     if (!el) return;
-    const shouldPlay = !this.muted && this.musicTrack === 'coastal' && this.musicVolume > 0.001;
+    const shouldPlay =
+      !this.muted &&
+      this.musicTrack === 'coastal' &&
+      this.isExternalBgmReady() &&
+      this.musicVolume > 0.001;
+
     if (!shouldPlay) {
       el.volume = 0;
       if (!el.paused) {
@@ -123,10 +300,25 @@ export class SledAudioEngine {
       }
       return;
     }
+
+    const expectedSrc = this.customBgmUrl ?? COASTAL_BGM_SRC;
+    if (this.customBgmUrl && el.src !== expectedSrc) {
+      el.src = expectedSrc;
+      el.load();
+    }
+
     const targetVol = Math.max(0, Math.min(1, this.musicVolume * this.getMusicModeScale(this.musicMode)));
     el.volume = targetVol;
     if (tryPlay && el.paused) {
-      void el.play().catch(() => {});
+      void el.play().catch((err) => {
+        // Only mark missing on media/decode errors, NOT autoplay NotAllowedError
+        const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
+        if (name === 'NotSupportedError' && !this.customBgmUrl) {
+          this.externalBgmMissing = true;
+          this.emitMusicStatus();
+          this.applyBusVolumes();
+        }
+      });
     }
   }
 
@@ -135,14 +327,14 @@ export class SledAudioEngine {
       const now = this.ctx.currentTime;
       if (this.masterGain) {
         this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.85, now, 0.04);
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.88, now, 0.04);
       }
       if (this.sfxBus) {
         this.sfxBus.gain.setTargetAtTime(this.sfxVolume, now, 0.04);
       }
       if (this.musicBus) {
-        const synthBase = this.musicMode === 'playing' ? 0.45 : this.musicMode === 'title' ? 0.32 : 0.08;
-        const synthTarget = this.musicTrack === 'synth' ? synthBase * this.musicVolume : 0;
+        const synthBase = this.musicMode === 'playing' ? 0.62 : this.musicMode === 'title' ? 0.44 : 0.1;
+        const synthTarget = this.shouldUseSynthSequencer() ? synthBase * this.musicVolume : 0;
         this.musicBus.gain.setTargetAtTime(synthTarget, now, 0.08);
       }
       if (this.weatherBus) {
@@ -150,7 +342,7 @@ export class SledAudioEngine {
         this.weatherBus.gain.setTargetAtTime(wBase * this.ambienceVolume, now, 0.16);
       }
     }
-    this.syncExternalBgm(false);
+    this.syncExternalBgm(this.userUnlocked && (this.musicMode === 'playing' || this.musicMode === 'title'));
   }
 
   public applyAudioSettings(settings: GameSettings): void {
@@ -161,9 +353,7 @@ export class SledAudioEngine {
     this.ambienceVolume = settings.ambienceVolume;
     this.setMuted(settings.muted);
     this.applyBusVolumes();
-    if (prevTrack !== this.musicTrack && this.musicTrack === 'coastal') {
-      this.syncExternalBgm(true);
-    } else if (!this.muted && this.musicTrack === 'coastal' && this.musicVolume > 0.001) {
+    if (prevTrack !== this.musicTrack || (!this.muted && this.musicTrack === 'coastal' && this.musicVolume > 0.001)) {
       this.syncExternalBgm(true);
     }
   }
@@ -177,7 +367,7 @@ export class SledAudioEngine {
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.85, now, 0.04);
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.88, now, 0.04);
     }
     if (muted) {
       if (this.slideGain && this.ctx) {
@@ -246,6 +436,8 @@ export class SledAudioEngine {
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
+    this.userUnlocked = true;
+    this.probeBundledBgm();
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -266,6 +458,7 @@ export class SledAudioEngine {
       this.startMusicSequencer();
       this.initialized = true;
     }
+    this.applyBusVolumes();
     this.syncExternalBgm(true);
   }
 
@@ -312,8 +505,8 @@ export class SledAudioEngine {
 
     // Dedicated Music Bus -> Studio Compressor
     const mBus = this.ctx.createGain();
-    const synthInitBase = this.musicMode === 'playing' ? 0.45 : 0.32;
-    mBus.gain.value = this.musicTrack === 'synth' ? synthInitBase * this.musicVolume : 0;
+    const synthInitBase = this.musicMode === 'playing' ? 0.62 : 0.44;
+    mBus.gain.value = this.shouldUseSynthSequencer() ? synthInitBase * this.musicVolume : 0;
     mBus.connect(compressor);
     this.musicBus = mBus;
 
@@ -560,8 +753,7 @@ export class SledAudioEngine {
       }
 
       if (
-        this.musicTrack !== 'synth' ||
-        this.musicVolume <= 0.001 ||
+        !this.shouldUseSynthSequencer() ||
         (this.musicMode !== 'playing' && this.musicMode !== 'title')
       ) {
         return;
@@ -1873,6 +2065,11 @@ export class SledAudioEngine {
       this.bgmAudio.load();
       this.bgmAudio = null;
     }
+    if (this.customBgmUrl) {
+      URL.revokeObjectURL(this.customBgmUrl);
+      this.customBgmUrl = null;
+    }
+    this.statusListeners.clear();
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;

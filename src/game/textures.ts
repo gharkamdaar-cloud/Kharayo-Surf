@@ -44,6 +44,12 @@ export interface ProceduralTextureSet {
   bunnyFurMap: THREE.CanvasTexture;
   bunnyFurBump: THREE.CanvasTexture;
   bunnyFurNormal: THREE.CanvasTexture;
+  knitRibMap: THREE.CanvasTexture;
+  knitRibNormal: THREE.CanvasTexture;
+  emeraldIrisMap: THREE.CanvasTexture;
+  glacierIrisMap: THREE.CanvasTexture;
+  amberScarfMap: THREE.CanvasTexture;
+  tealScarfMap: THREE.CanvasTexture;
   coinFaceMap: THREE.CanvasTexture;
   coinFaceBump: THREE.CanvasTexture;
   cityRoadMap: THREE.CanvasTexture;
@@ -896,6 +902,140 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   const bunnyFurBump = finalizeTexture(furC, false, maxAniso, 3, 3);
   const bunnyFurNormal = finalizeTexture(heightToNormalCanvas(furHeights, S, 2.1), false, maxAniso, 3, 3);
 
+  // 19b. Chunky Ribbed Knit Yarn Texture + Normal Map (Momo Mouse scarf, Pema Penguin beanie & scarf)
+  const [knitC, knitCtx] = makeCanvas(S, S);
+  const knitImg = knitCtx.createImageData(S, S);
+  const knitHeights = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const colPhase = (x / 16) * Math.PI * 2;
+      const rib = Math.cos(colPhase) * 0.5 + 0.5;
+      const stitchRow = (y + Math.abs(Math.sin(colPhase * 0.5)) * 6) % 12;
+      const stitch = Math.sin((stitchRow / 12) * Math.PI);
+      const fiber = hash2(x, y, S, 2027) * 0.14;
+      const h = THREE.MathUtils.clamp(rib * 0.58 + stitch * 0.28 + fiber, 0, 1);
+      knitHeights[y * S + x] = h;
+      const lum = Math.round(178 + h * 76);
+      const idx = (y * S + x) * 4;
+      knitImg.data[idx] = lum;
+      knitImg.data[idx + 1] = lum;
+      knitImg.data[idx + 2] = lum;
+      knitImg.data[idx + 3] = 255;
+    }
+  }
+  knitCtx.putImageData(knitImg, 0, 0);
+  const knitRibMap = finalizeTexture(knitC, true, maxAniso, 3, 2);
+  const knitRibNormal = finalizeTexture(heightToNormalCanvas(knitHeights, S, 3.0), false, maxAniso, 3, 2);
+
+  // 19c. Vivid Emerald Cat Iris Texture (Mitho Cat)
+  const [catIrisC, ciCtx] = makeCanvas(S, S);
+  const ciGrad = ciCtx.createRadialGradient(128, 128, 22, 128, 128, 124);
+  ciGrad.addColorStop(0, '#07140d');
+  ciGrad.addColorStop(0.36, '#07140d');
+  ciGrad.addColorStop(0.45, '#d9f99d');
+  ciGrad.addColorStop(0.62, '#22c55e');
+  ciGrad.addColorStop(0.84, '#059669');
+  ciGrad.addColorStop(1, '#064e3b');
+  ciCtx.fillStyle = ciGrad;
+  ciCtx.fillRect(0, 0, S, S);
+  for (let a = 0; a < 72; a++) {
+    const rad = (a / 72) * Math.PI * 2;
+    ciCtx.strokeStyle = a % 2 === 0 ? 'rgba(217, 249, 157, 0.36)' : 'rgba(6, 78, 59, 0.28)';
+    ciCtx.lineWidth = a % 3 === 0 ? 1.9 : 1.0;
+    ciCtx.beginPath();
+    ciCtx.moveTo(128 + Math.cos(rad) * 52, 128 + Math.sin(rad) * 52);
+    ciCtx.lineTo(128 + Math.cos(rad) * 118, 128 + Math.sin(rad) * 118);
+    ciCtx.stroke();
+  }
+  const ciBounce = ciCtx.createRadialGradient(128, 186, 6, 128, 180, 62);
+  ciBounce.addColorStop(0, 'rgba(236, 252, 203, 0.55)');
+  ciBounce.addColorStop(1, 'rgba(236, 252, 203, 0)');
+  ciCtx.fillStyle = ciBounce;
+  ciCtx.fillRect(0, 0, S, S);
+  const emeraldIrisMap = finalizeTexture(catIrisC, true, maxAniso, 1, 1);
+
+  // 19d. Glossy Glacier-Sapphire Penguin Iris Texture (Pema Penguin)
+  const [penIrisC, piCtx] = makeCanvas(S, S);
+  const piGrad = piCtx.createRadialGradient(128, 128, 22, 128, 128, 124);
+  piGrad.addColorStop(0, '#070b14');
+  piGrad.addColorStop(0.54, '#070b14');
+  piGrad.addColorStop(0.62, '#3b82f6');
+  piGrad.addColorStop(0.84, '#1e3a8a');
+  piGrad.addColorStop(1, '#0c1428');
+  piCtx.fillStyle = piGrad;
+  piCtx.fillRect(0, 0, S, S);
+  const piBounce = piCtx.createRadialGradient(128, 188, 6, 128, 180, 56);
+  piBounce.addColorStop(0, 'rgba(186, 230, 253, 0.52)');
+  piBounce.addColorStop(1, 'rgba(186, 230, 253, 0)');
+  piCtx.fillStyle = piBounce;
+  piCtx.fillRect(0, 0, S, S);
+  const glacierIrisMap = finalizeTexture(penIrisC, true, maxAniso, 1, 1);
+
+  // 19e. Traditional Golden-Amber & Crimson Nepali Woven Scarf Texture (rich saturated hues for bright sun)
+  const [ambScarfC, asCtx] = makeCanvas(S, S);
+  asCtx.fillStyle = '#c85a08';
+  asCtx.fillRect(0, 0, S, S);
+  for (let y = 0; y < S; y += 64) {
+    asCtx.fillStyle = '#7f1d1d';
+    asCtx.fillRect(0, y + 6, S, 12);
+    asCtx.fillStyle = '#f59e0b';
+    asCtx.fillRect(0, y + 20, S, 4);
+    asCtx.fillStyle = '#92400e';
+    asCtx.fillRect(0, y + 48, S, 7);
+    for (let x = 0; x < S; x += 32) {
+      asCtx.fillStyle = '#7f1d1d';
+      asCtx.beginPath();
+      asCtx.moveTo(x + 16, y + 24);
+      asCtx.lineTo(x + 29, y + 35);
+      asCtx.lineTo(x + 16, y + 46);
+      asCtx.lineTo(x + 3, y + 35);
+      asCtx.closePath();
+      asCtx.fill();
+      asCtx.fillStyle = '#f59e0b';
+      asCtx.beginPath();
+      asCtx.moveTo(x + 16, y + 29);
+      asCtx.lineTo(x + 23, y + 35);
+      asCtx.lineTo(x + 16, y + 41);
+      asCtx.lineTo(x + 9, y + 35);
+      asCtx.closePath();
+      asCtx.fill();
+      asCtx.fillStyle = '#0f172a';
+      asCtx.fillRect(x + 14, y + 33, 4, 4);
+    }
+  }
+  const amberScarfMap = finalizeTexture(ambScarfC, true, maxAniso, 2, 1);
+
+  // 19f. Himalayan Teal & Gold Woven Scarf Texture (Kanchen Panda)
+  const [tealScarfC, tsCtx] = makeCanvas(S, S);
+  tsCtx.fillStyle = '#0d4a46';
+  tsCtx.fillRect(0, 0, S, S);
+  for (let y = 0; y < S; y += 64) {
+    tsCtx.fillStyle = '#0f625c';
+    tsCtx.fillRect(0, y, S, 24);
+    tsCtx.fillStyle = '#d97706';
+    tsCtx.fillRect(0, y + 8, S, 5);
+    tsCtx.fillRect(0, y + 50, S, 5);
+    for (let x = 0; x < S; x += 32) {
+      tsCtx.fillStyle = '#f59e0b';
+      tsCtx.beginPath();
+      tsCtx.moveTo(x + 16, y + 20);
+      tsCtx.lineTo(x + 28, y + 34);
+      tsCtx.lineTo(x + 16, y + 48);
+      tsCtx.lineTo(x + 4, y + 34);
+      tsCtx.closePath();
+      tsCtx.fill();
+      tsCtx.fillStyle = '#082f2c';
+      tsCtx.beginPath();
+      tsCtx.moveTo(x + 16, y + 26);
+      tsCtx.lineTo(x + 22, y + 34);
+      tsCtx.lineTo(x + 16, y + 42);
+      tsCtx.lineTo(x + 10, y + 34);
+      tsCtx.closePath();
+      tsCtx.fill();
+    }
+  }
+  const tealScarfMap = finalizeTexture(tealScarfC, true, maxAniso, 2, 1);
+
   // 20. Everest Glacial Ice & Packed Alpine Snow Texture
   const [iceC, iceCtx] = makeCanvas(S, S);
   const iceImg = iceCtx.createImageData(S, S);
@@ -1537,6 +1677,12 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     bunnyFurMap,
     bunnyFurBump,
     bunnyFurNormal,
+    knitRibMap,
+    knitRibNormal,
+    emeraldIrisMap,
+    glacierIrisMap,
+    amberScarfMap,
+    tealScarfMap,
     coinFaceMap,
     coinFaceBump,
     cityRoadMap,
@@ -1594,6 +1740,12 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
       bunnyFurMap.dispose();
       bunnyFurBump.dispose();
       bunnyFurNormal.dispose();
+      knitRibMap.dispose();
+      knitRibNormal.dispose();
+      emeraldIrisMap.dispose();
+      glacierIrisMap.dispose();
+      amberScarfMap.dispose();
+      tealScarfMap.dispose();
       coinFaceMap.dispose();
       coinFaceBump.dispose();
       cityRoadMap.dispose();

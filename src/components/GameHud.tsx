@@ -1,5 +1,5 @@
 import React from 'react';
-import { CloudRain, Magnet, Pause, Rocket, RotateCcw, Shield, Sun, Volume2, VolumeX, Wind, Zap } from 'lucide-react';
+import { CloudRain, Magnet, Pause, Rocket, RotateCcw, Settings, Shield, Sun, Volume2, VolumeX, Wind, Zap } from 'lucide-react';
 import { BIOME_LABELS, WEATHER_LABELS } from '../game/rules';
 import type { HudSnapshot } from '../game/types';
 
@@ -9,6 +9,7 @@ interface GameHudProps {
   onPause: () => void;
   onRestart: () => void;
   onToggleMute: () => void;
+  onOpenSettings: () => void;
   onCycleWeather: () => void;
 }
 
@@ -18,6 +19,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onPause,
   onRestart,
   onToggleMute,
+  onOpenSettings,
   onCycleWeather,
 }) => {
   const boostReady = hud.boostCharge >= 1 && !hud.isBoosting && !hud.isRocketFlying;
@@ -196,6 +198,19 @@ export const GameHud: React.FC<GameHudProps> = ({
             ) : (
               <CloudRain className="h-4 w-4 sm:h-4.5 sm:w-4.5 text-blue-300" />
             )}
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-open-settings"
+            aria-label="Open Settings"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenSettings();
+            }}
+            className="touch-manipulation flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-slate-900/75 text-white border border-white/20 shadow-md hover:bg-slate-900/95 active:scale-95 transition-transform"
+          >
+            <Settings className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
           </button>
           <button
             type="button"

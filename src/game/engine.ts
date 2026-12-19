@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { SledAudioEngine } from './audio';
+import { SledAudioEngine, type MusicPlaybackStatus } from './audio';
 import {
   createAmericaLandmark,
   createAmericaRouteGate,
@@ -62,6 +62,7 @@ import {
   computeScore,
   consumeShieldOnHit,
   COYOTE_TIME_SEC,
+  DEFAULT_GAME_SETTINGS,
   DOUBLE_TAP_WINDOW_MS,
   evaluateJump,
   evaluateObstacleCollisions,
@@ -92,6 +93,7 @@ import type {
   BiomeType,
   CharacterId,
   CollectibleSpec,
+  GameSettings,
   GameState,
   HudSnapshot,
   ObstacleKind,
@@ -167,12 +169,15 @@ export interface EngineCallbacks {
   onHudUpdate: (hud: HudSnapshot) => void;
   onStateChange: (state: GameState, summary?: RunSummary) => void;
   onCoinsEarned?: (coins: number) => void;
+  onMuteChange?: (muted: boolean) => void;
+  onMusicStatusChange?: (status: MusicPlaybackStatus) => void;
 }
 
 export interface EngineOptions {
   initialCharacter?: CharacterId;
   initialLocation?: BiomeType;
   initialWeather?: WeatherType;
+  initialSettings?: GameSettings;
 }
 
 export class KharayoGameEngine {
@@ -185,6 +190,7 @@ export class KharayoGameEngine {
   private dirLight: THREE.DirectionalLight;
   private textures: ProceduralTextureSet;
   private audio = new SledAudioEngine();
+  private settings: GameSettings = { ...DEFAULT_GAME_SETTINGS };
   private isSoftwareGl: boolean;
 
   private rabbitRig: RabbitSledRig;
@@ -328,7 +334,14 @@ export class KharayoGameEngine {
     if (options?.initialWeather) {
       this.weather = options.initialWeather;
     }
+    if (options?.initialSettings) {
+      this.settings = { ...options.initialSettings };
+    }
+    if (callbacks.onMusicStatusChange) {
+      this.audio.onMusicStatusChange(callbacks.onMusicStatusChange);
+    }
     this.audio.setWeather(this.weather);
+    this.audio.applyAudioSettings(this.settings);
 
     const saved = loadBestStats();
     this.bestDistance = saved.bestDistance;
@@ -359,14 +372,15 @@ export class KharayoGameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.toneMappingExposure = this.settings.brightness;
+    this.renderer.setPixelRatio(this.computeTargetPixelRatio());
     this.renderer.setSize(width, height);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.graphicsQuality !== 'performance';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.filter = 'saturate(1.26) contrast(1.09)';
     this.renderer.domElement.tabIndex = 0;
     this.container.appendChild(this.renderer.domElement);
 
@@ -378,15 +392,15 @@ export class KharayoGameEngine {
       depthWrite: false,
       fog: false,
       uniforms: {
-        topColor: { value: new THREE.Color(0x1f6bb3) },
-        midColor: { value: new THREE.Color(0x64b3e4) },
-        horizonColor: { value: new THREE.Color(0xd2ebfa) },
+        topColor: { value: new THREE.Color(0x0c4a9e) },
+        midColor: { value: new THREE.Color(0x389be8) },
+        horizonColor: { value: new THREE.Color(0xcde8fb) },
         sunDir: { value: new THREE.Vector3(0.38, 0.34, -0.86).normalize() },
         uTime: { value: 0 },
         uCloudCover: { value: 0.25 },
         uCloudSpeed: { value: 1.0 },
         uSunIntensity: { value: 1.0 },
-        uCloudColor: { value: new THREE.Color(0xf7fbff) },
+        uCloudColor: { value: new THREE.Color(0xfff9ee) },
       },
       vertexShader: `
         varying vec3 vLocalDir;
@@ -430,10 +444,12 @@ export class KharayoGameEngine {
           vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.25, h));
           col = mix(col, topColor, smoothstep(0.22, 0.72, h));
 
-          // Warm solar scattering halo & soft sunlit disc modulated by cloud cover
+          // Warm golden-hour horizon glow + sunlit scattering halo
           float sunDot = max(dot(dir, normalize(sunDir)), 0.0);
-          col += vec3(1.0, 0.9, 0.72) * pow(sunDot, 10.0) * (0.24 * uSunIntensity);
-          col += vec3(1.0, 0.97, 0.9) * smoothstep(0.9965, 0.9993, sunDot) * (0.8 * uSunIntensity);
+          float horizonBand = exp(-h * 7.5);
+          col = mix(col, vec3(1.0, 0.88, 0.72), horizonBand * 0.28 * uSunIntensity);
+          col += vec3(1.0, 0.84, 0.56) * pow(sunDot, 8.5) * (0.34 * uSunIntensity);
+          col += vec3(1.0, 0.96, 0.86) * smoothstep(0.996, 0.9992, sunDot) * (0.95 * uSunIntensity);
 
           // Dynamic weather clouds (sunny cirrus wisps -> windy streaks -> thick monsoon clouds)
           if (h > 0.02) {
@@ -452,8 +468,8 @@ export class KharayoGameEngine {
     this.skyDome = new THREE.Mesh(skyGeo, this.skyMat);
     this.scene.add(this.skyDome);
 
-    this.scene.background = new THREE.Color(0x88c9ee);
-    this.scene.fog = new THREE.Fog(0xc4e5f7, 96, 320);
+    this.scene.background = new THREE.Color(0x52a8e4);
+    this.scene.fog = new THREE.Fog(0xb8dff5, 110, 360);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -466,14 +482,14 @@ export class KharayoGameEngine {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
 
-    // 5. Warm/Cool 3-Point Outdoor Himalayan Lighting (crisp sunlight + cool alpine fill)
-    this.hemiLight = new THREE.HemisphereLight(0xbbe4ff, 0x4b3b2c, 0.78);
+    // 5. Warm/Cool 3-Point Outdoor Himalayan Lighting (golden sunlight + vivid cerulean fill)
+    this.hemiLight = new THREE.HemisphereLight(0x82cfff, 0x6b472a, 0.82);
     this.hemiLight.position.set(0, 60, 0);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xfff1d6, 2.35);
+    this.dirLight = new THREE.DirectionalLight(0xffe1b0, 2.7);
     this.dirLight.position.set(24, 36, 18);
-    this.dirLight.castShadow = !this.isSoftwareGl;
+    this.dirLight.castShadow = !this.isSoftwareGl && this.settings.graphicsQuality === 'high';
     this.dirLight.shadow.mapSize.width = 1024;
     this.dirLight.shadow.mapSize.height = 1024;
     this.dirLight.shadow.camera.near = 2;
@@ -494,12 +510,13 @@ export class KharayoGameEngine {
     this.waterGroundMat = new THREE.MeshPhysicalMaterial({
       map: this.textures.waterMap,
       normalMap: this.textures.waterNormal,
-      normalScale: new THREE.Vector2(1.05, 1.05),
-      color: 0xffffff,
-      roughness: 0.08,
-      metalness: 0.18,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      color: 0x5cc4ea,
+      roughness: 0.16,
+      metalness: 0.14,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.14,
+      envMapIntensity: 0.32,
     });
     this.waterGroundMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = { value: 0 };
@@ -535,24 +552,24 @@ export class KharayoGameEngine {
            float shallowFactor = 1.0 - smoothstep(0.0, 2.4, shoreDist);
            float ripple = sin(vWaterWorldPos.x * 1.6 + vWaterWorldPos.z * 0.9 - uTime * 2.4) * 0.5
                         + cos(vWaterWorldPos.x * 2.3 - vWaterWorldPos.z * 1.4 + uTime * 1.9) * 0.5;
-           vec3 deepGlacial = vec3(0.035, 0.21, 0.31);
-           vec3 shallowJade = vec3(0.08, 0.37, 0.42);
-           vec3 skyReflect = vec3(0.70, 0.86, 0.97);
-           vec3 baseWater = mix(deepGlacial, shallowJade, shallowFactor * 0.72);
-           diffuseColor.rgb = mix(diffuseColor.rgb * 0.55 + baseWater * 0.65, skyReflect, fresnelW * 0.68);
-           float glint = pow(max(0.0, ripple), 4.0) * (0.14 + fresnelW * 0.25);
-           diffuseColor.rgb += vec3(0.85, 0.95, 1.0) * glint;
-           float foamLine = smoothstep(0.55, 0.05, shoreDist + ripple * 0.14);
-           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.92, 0.96), foamLine * 0.42);`
+           vec3 deepGlacial = vec3(0.01, 0.20, 0.42);
+           vec3 shallowJade = vec3(0.02, 0.48, 0.58);
+           vec3 skyReflect = vec3(0.28, 0.62, 0.88);
+           vec3 baseWater = mix(deepGlacial, shallowJade, shallowFactor * 0.78);
+           diffuseColor.rgb = mix(diffuseColor.rgb * 0.32 + baseWater * 0.88, skyReflect, fresnelW * 0.28);
+           float glint = pow(max(0.0, ripple), 4.5) * (0.16 + fresnelW * 0.22);
+           diffuseColor.rgb += vec3(1.0, 0.92, 0.72) * glint;
+           float foamLine = smoothstep(0.58, 0.04, shoreDist + ripple * 0.14);
+           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.95, 1.0), foamLine * 0.44);`
         );
     };
 
     this.pokharaGroundMat = new THREE.MeshStandardMaterial({
       map: this.textures.mustardGrassMap,
       normalMap: this.textures.alpineGrassNormal,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      color: 0xffffff,
-      roughness: 0.88,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      color: 0xf4f8df,
+      roughness: 0.86,
       metalness: 0.0,
     });
     this.mustangGroundMat = new THREE.MeshStandardMaterial({
@@ -944,14 +961,27 @@ export class KharayoGameEngine {
     this.scheduleNextFrame();
   }
 
+  private computeTargetPixelRatio(): number {
+    if (this.isSoftwareGl) return 1;
+    const dpr = window.devicePixelRatio || 1;
+    if (this.settings.graphicsQuality === 'performance') return 1;
+    if (this.settings.graphicsQuality === 'balanced') return Math.min(dpr, 1.35);
+    return Math.min(dpr, 2);
+  }
+
+  private getEffectiveBaseFov(isPortrait: boolean): number {
+    return isPortrait ? Math.min(82, this.settings.fov + 12) : this.settings.fov;
+  }
+
   private handleResize(): void {
     if (this.disposed) return;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
     const aspect = width / height;
     this.camera.aspect = aspect;
-    this.camera.fov = aspect < 0.85 ? 72 : 58;
+    this.camera.fov = this.getEffectiveBaseFov(aspect < 0.85);
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.computeTargetPixelRatio());
     this.renderer.setSize(width, height);
     if (this.gameState === 'title') {
       this.snapTitleCamera();
@@ -959,10 +989,15 @@ export class KharayoGameEngine {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private onGlobalUnlock = (): void => {
+    this.audio.unlock();
+  };
+
   private bindInputEvents(): void {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    window.addEventListener('pointerdown', this.onGlobalUnlock);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
 
     const dom = this.renderer.domElement;
@@ -976,6 +1011,7 @@ export class KharayoGameEngine {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('pointerdown', this.onGlobalUnlock);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
 
     const dom = this.renderer.domElement;
@@ -1094,10 +1130,14 @@ export class KharayoGameEngine {
 
     // Smooth, balanced drag steering tuned for both portrait thumbs and wide screens
     const vw = Math.max(320, this.container.clientWidth);
-    const sensitivity = vw < 640 ? 18.5 : 22;
+    const sensitivity = (vw < 640 ? 18.5 : 22) * this.settings.steerSensitivity;
     const steerDelta = (dx / vw) * sensitivity;
     this.px = THREE.MathUtils.clamp(this.px + steerDelta, -TRACK_HALF_WIDTH, TRACK_HALF_WIDTH);
-    this.swipeSteerVelocity = THREE.MathUtils.clamp(steerDelta * 36, -15, 15);
+    this.swipeSteerVelocity = THREE.MathUtils.clamp(
+      steerDelta * 36,
+      -15 * this.settings.steerSensitivity,
+      15 * this.settings.steerSensitivity
+    );
 
     // Swipe up anywhere to jump effortlessly on mobile
     if (!this.swipeJumpTriggered && totalDy < -28) {
@@ -1300,12 +1340,46 @@ export class KharayoGameEngine {
     this.audio.playUiClick();
   }
 
+  public previewSfx(): void {
+    this.audio.previewSfx();
+  }
+
+  public async loadCustomMusicFile(file: File): Promise<string> {
+    return this.audio.setCustomBgmFile(file);
+  }
+
+  public applySettings(next: GameSettings): void {
+    if (this.disposed) return;
+    const prevQuality = this.settings.graphicsQuality;
+    this.settings = { ...next };
+    this.audio.applyAudioSettings(this.settings);
+    this.renderer.toneMappingExposure = this.settings.brightness;
+
+    if (prevQuality !== this.settings.graphicsQuality) {
+      this.renderer.setPixelRatio(this.computeTargetPixelRatio());
+      const shadowsOn = !this.isSoftwareGl && this.settings.graphicsQuality === 'high';
+      this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.graphicsQuality !== 'performance';
+      this.dirLight.castShadow = shadowsOn;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    const aspect = this.camera.aspect || 1;
+    if (this.gameState === 'title' || this.gameState === 'paused') {
+      this.camera.fov = this.getEffectiveBaseFov(aspect < 0.85);
+      this.camera.updateProjectionMatrix();
+      this.updateWeatherSystem(0.25);
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
   public playShopFeedback(kind: 'unlock' | 'equip'): void {
     this.audio.playShopAction(kind);
   }
 
   public toggleMute(): boolean {
     const muted = this.audio.toggleMute();
+    this.settings.muted = muted;
+    this.callbacks.onMuteChange?.(muted);
     return muted;
   }
 
@@ -2532,34 +2606,34 @@ export class KharayoGameEngine {
     const w = this.weather;
     const blend = Math.min(1, 1 - Math.exp(-3.4 * dt));
 
-    // 1. Atmosphere, Sky Shader, Fog & Lighting Transitions
+    // 1. Atmosphere, Sky Shader, Fog & Color-Graded Lighting Transitions
     if (w === 'rainy') {
-      _cTopTarget.setHex(0x213549);
-      _cMidTarget.setHex(0x4a657d);
-      _cHorTarget.setHex(0x8399ab);
-      _cFogTarget.setHex(0x7d94a6);
-      _cSunTarget.setHex(0xc8dcf0);
-      _cHemiSkyTarget.setHex(0x94aec4);
-      _cHemiGroundTarget.setHex(0x334155);
-      _cCloudTarget.setHex(0x8ea2b5);
+      _cTopTarget.setHex(0x10253a);
+      _cMidTarget.setHex(0x35576f);
+      _cHorTarget.setHex(0x6f8b9e);
+      _cFogTarget.setHex(0x688396);
+      _cSunTarget.setHex(0xb8d4f0);
+      _cHemiSkyTarget.setHex(0x7ca2be);
+      _cHemiGroundTarget.setHex(0x283648);
+      _cCloudTarget.setHex(0x7d94a9);
     } else if (w === 'windy') {
-      _cTopTarget.setHex(0x265b91);
-      _cMidTarget.setHex(0x7ba5c8);
-      _cHorTarget.setHex(0xdce7f0);
-      _cFogTarget.setHex(0xcfe0ea);
-      _cSunTarget.setHex(0xf1f5f9);
-      _cHemiSkyTarget.setHex(0xc7dff5);
-      _cHemiGroundTarget.setHex(0x475569);
-      _cCloudTarget.setHex(0xe6eef6);
+      _cTopTarget.setHex(0x164478);
+      _cMidTarget.setHex(0x5c96c7);
+      _cHorTarget.setHex(0xd6e6f2);
+      _cFogTarget.setHex(0xc2d8e8);
+      _cSunTarget.setHex(0xfff4e0);
+      _cHemiSkyTarget.setHex(0xa8d4f7);
+      _cHemiGroundTarget.setHex(0x4b515c);
+      _cCloudTarget.setHex(0xebf2f9);
     } else {
-      _cTopTarget.setHex(0x1b6cc0);
-      _cMidTarget.setHex(0x63b5e8);
-      _cHorTarget.setHex(0xd8f0fe);
-      _cFogTarget.setHex(0xcce8fa);
-      _cSunTarget.setHex(0xfff3d4);
-      _cHemiSkyTarget.setHex(0xbbe4ff);
-      _cHemiGroundTarget.setHex(0x5b4632);
-      _cCloudTarget.setHex(0xf8fbff);
+      _cTopTarget.setHex(0x0c4a9e);
+      _cMidTarget.setHex(0x389be8);
+      _cHorTarget.setHex(0xcde8fb);
+      _cFogTarget.setHex(0xb8dff5);
+      _cSunTarget.setHex(0xffe1b0);
+      _cHemiSkyTarget.setHex(0x82cfff);
+      _cHemiGroundTarget.setHex(0x6b472a);
+      _cCloudTarget.setHex(0xfff9ee);
     }
 
     this.skyMat.uniforms.topColor.value.lerp(_cTopTarget, blend);
@@ -2571,8 +2645,8 @@ export class KharayoGameEngine {
     }
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.lerp(_cFogTarget, blend);
-      const targetNear = w === 'rainy' ? 42 : w === 'windy' ? 76 : 96;
-      const targetFar = w === 'rainy' ? 185 : w === 'windy' ? 268 : 325;
+      const targetNear = w === 'rainy' ? 48 : w === 'windy' ? 82 : 110;
+      const targetFar = w === 'rainy' ? 205 : w === 'windy' ? 290 : 360;
       this.scene.fog.near = THREE.MathUtils.lerp(this.scene.fog.near, targetNear, blend);
       this.scene.fog.far = THREE.MathUtils.lerp(this.scene.fog.far, targetFar, blend);
     }
@@ -2580,21 +2654,31 @@ export class KharayoGameEngine {
     this.dirLight.color.lerp(_cSunTarget, blend);
     this.dirLight.intensity = THREE.MathUtils.lerp(
       this.dirLight.intensity,
-      w === 'rainy' ? 1.42 : w === 'windy' ? 2.1 : 2.65,
+      w === 'rainy' ? 1.52 : w === 'windy' ? 2.25 : 2.75,
       blend
     );
     this.hemiLight.color.lerp(_cHemiSkyTarget, blend);
     this.hemiLight.groundColor.lerp(_cHemiGroundTarget, blend);
     this.hemiLight.intensity = THREE.MathUtils.lerp(
       this.hemiLight.intensity,
-      w === 'rainy' ? 0.72 : w === 'windy' ? 0.78 : 0.85,
+      w === 'rainy' ? 0.72 : w === 'windy' ? 0.78 : 0.84,
       blend
     );
+    const weatherExposureScale = w === 'rainy' ? 0.89 : w === 'windy' ? 0.94 : 0.97;
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(
       this.renderer.toneMappingExposure,
-      w === 'rainy' ? 0.96 : w === 'windy' ? 1.02 : 1.06,
+      this.settings.brightness * weatherExposureScale,
       blend
     );
+    const gradeFilter =
+      w === 'rainy'
+        ? 'saturate(1.08) contrast(1.12)'
+        : w === 'windy'
+        ? 'saturate(1.16) contrast(1.08)'
+        : 'saturate(1.26) contrast(1.09)';
+    if (this.renderer.domElement.style.filter !== gradeFilter) {
+      this.renderer.domElement.style.filter = gradeFilter;
+    }
 
     const cloudTarget = w === 'rainy' ? 0.92 : w === 'windy' ? 0.56 : 0.24;
     const cloudSpeedTarget = w === 'rainy' ? 2.4 : w === 'windy' ? 4.4 : 1.0;
@@ -2634,8 +2718,19 @@ export class KharayoGameEngine {
     const maxX = this.px + 17;
     const minZ = this.pz - 46;
     const maxZ = this.pz + 8;
+    const activeWeatherCount =
+      this.settings.graphicsQuality === 'performance'
+        ? Math.floor(WEATHER_POOL_SIZE * 0.45)
+        : this.settings.graphicsQuality === 'balanced'
+        ? Math.floor(WEATHER_POOL_SIZE * 0.72)
+        : WEATHER_POOL_SIZE;
 
     for (let i = 0; i < WEATHER_POOL_SIZE; i++) {
+      if (i >= activeWeatherCount) {
+        _mat4.makeScale(0, 0, 0);
+        this.weatherMesh.setMatrixAt(i, _mat4);
+        continue;
+      }
       const s = this.weatherSlots[i];
       if (w === 'rainy') {
         s.vx = -2.4 - (i % 3) * 0.4;
@@ -2956,7 +3051,7 @@ export class KharayoGameEngine {
     if (this.keysHeld.has('ArrowLeft') || this.keysHeld.has('KeyA')) steerInput -= 1;
     if (this.keysHeld.has('ArrowRight') || this.keysHeld.has('KeyD')) steerInput += 1;
 
-    const targetVx = steerInput * 14.5 + this.swipeSteerVelocity;
+    const targetVx = steerInput * 14.5 * this.settings.steerSensitivity + this.swipeSteerVelocity;
     if (Math.abs(targetVx - this.vx) > 9.5 && this.isGrounded) {
       this.audio.playSteerWhoosh(targetVx);
     }
@@ -3549,7 +3644,7 @@ export class KharayoGameEngine {
   private applyCameraTransform(dt: number): void {
     const aspect = this.camera.aspect || 1;
     const isPortrait = aspect < 0.85;
-    const baseFov = isPortrait ? 72 : 58;
+    const baseFov = this.getEffectiveBaseFov(isPortrait);
     const speedRatio = Math.max(0, (this.forwardSpeed - 20) / 28);
     const targetFov =
       baseFov + speedRatio * 10 + (this.rocketTimer > 0 ? 10 : this.boostTimer > 0 ? 7 : 0);
@@ -3570,7 +3665,7 @@ export class KharayoGameEngine {
     this.camLook.lerp(_v3B, 1 - Math.exp(-12 * dt));
 
     this.camera.position.copy(this.camPos);
-    if (this.cameraTrauma > 0) {
+    if (this.settings.cameraShake && this.cameraTrauma > 0) {
       const shake = this.cameraTrauma * this.cameraTrauma * 0.65;
       this.camera.position.x += (Math.random() - 0.5) * shake;
       this.camera.position.y += (Math.random() - 0.5) * shake;

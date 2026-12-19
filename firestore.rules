@@ -1,0 +1,293 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // === Reusable Hardened Primitives ===
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidCharacter(c) {
+      return c is string && c in ['rabbit', 'mouse', 'cat', 'penguin', 'dog', 'cow', 'red_panda'];
+    }
+
+    function isValidBiome(b) {
+      return b is string && b in ['lake', 'city', 'pokhara', 'mustang', 'kathmandu', 'everest', 'chitwan', 'lumbini', 'china', 'america', 'india'];
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string && url.size() <= 500 && (url == '' || url.matches('^https://.*'));
+    }
+
+    function isValidIntRange(v, minVal, maxVal) {
+      return v is int && v >= minVal && v <= maxVal;
+    }
+
+    function isValidNumRange(v, minVal, maxVal) {
+      return (v is int || v is float) && v >= minVal && v <= maxVal;
+    }
+
+    // === Validation Blueprints ===
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && isValidPhotoUrl(data.photoURL)
+        && isValidIntRange(data.bestDistance, 0, 1000000)
+        && isValidIntRange(data.bestScore, 0, 100000000)
+        && isValidIntRange(data.coinsBank, 0, 10000000)
+        && isValidIntRange(data.totalRuns, 0, 1000000)
+        && isValidIntRange(data.totalCoinsEarned, 0, 100000000)
+        && data.unlockedCharacters is list
+        && data.unlockedCharacters.size() >= 1
+        && data.unlockedCharacters.size() <= 7
+        && data.unlockedCharacters[0] is string
+        && data.unlockedCharacters.hasOnly(['rabbit', 'mouse', 'cat', 'penguin', 'dog', 'cow', 'red_panda'])
+        && isValidCharacter(data.selectedCharacter)
+        && data.unlockedLocations is list
+        && data.unlockedLocations.size() >= 2
+        && data.unlockedLocations.size() <= 11
+        && data.unlockedLocations[0] is string
+        && data.unlockedLocations.hasOnly(['lake', 'city', 'pokhara', 'mustang', 'kathmandu', 'everest', 'chitwan', 'lumbini', 'china', 'america', 'india'])
+        && isValidBiome(data.selectedLocation)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRunRecord(data, userId, runId) {
+      return data.runId == runId
+        && isValidId(data.runId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidIntRange(data.distance, 0, 1000000)
+        && isValidIntRange(data.score, 0, 100000000)
+        && isValidIntRange(data.coins, 0, 100000)
+        && isValidIntRange(data.nearMissCount, 0, 10000)
+        && isValidIntRange(data.maxCombo, 1, 100)
+        && isValidBiome(data.biome)
+        && isValidCharacter(data.character)
+        && data.causeOfEnd is string && data.causeOfEnd in ['obstacles', 'chasm']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.userId == userId
+        && data.userId == request.auth.uid
+        && data.muted is bool
+        && data.musicTrack is string && data.musicTrack in ['coastal', 'synth', 'off']
+        && isValidNumRange(data.musicVolume, 0, 1)
+        && isValidNumRange(data.sfxVolume, 0, 1)
+        && isValidNumRange(data.ambienceVolume, 0, 1)
+        && data.graphicsQuality is string && data.graphicsQuality in ['high', 'balanced', 'performance']
+        && isValidNumRange(data.brightness, 0.75, 1.35)
+        && isValidIntRange(data.fov, 50, 70)
+        && data.cameraShake is bool
+        && data.autoWeather is bool
+        && data.showControlHints is bool
+        && isValidNumRange(data.steerSensitivity, 0.6, 1.6)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && isValidPhotoUrl(data.photoURL)
+        && isValidIntRange(data.bestScore, 0, 100000000)
+        && isValidIntRange(data.bestDistance, 0, 1000000)
+        && isValidCharacter(data.selectedCharacter)
+        && isValidBiome(data.selectedLocation)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // === Private Player Profiles (Zero PII, Strictly Owner-Only) ===
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasAll([
+          'userId', 'displayName', 'photoURL', 'bestDistance', 'bestScore',
+          'coinsBank', 'totalRuns', 'totalCoinsEarned',
+          'unlockedCharacters', 'selectedCharacter',
+          'unlockedLocations', 'selectedLocation',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'userId', 'displayName', 'photoURL', 'bestDistance', 'bestScore',
+          'coinsBank', 'totalRuns', 'totalCoinsEarned',
+          'unlockedCharacters', 'selectedCharacter',
+          'unlockedLocations', 'selectedLocation',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Sync Progress & Shop State
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoURL', 'bestDistance', 'bestScore',
+            'coinsBank', 'totalRuns', 'totalCoinsEarned',
+            'unlockedCharacters', 'selectedCharacter',
+            'unlockedLocations', 'selectedLocation', 'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+
+      // === Immutable Run History Subcollection (Master Gate checks parent owner) ===
+      match /runs/{runId} {
+        allow get: if isValidId(userId) && isValidId(runId)
+          && isOwner(userId)
+          && get(/databases/$(database)/documents/users/$(userId)).data.userId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && resource.data.userId == request.auth.uid
+          && request.query.limit != null
+          && request.query.limit <= 50;
+
+        allow create: if isValidId(userId) && isValidId(runId)
+          && isOwner(userId)
+          && incoming().keys().hasAll([
+            'runId', 'userId', 'distance', 'score', 'coins',
+            'nearMissCount', 'maxCombo', 'biome', 'character',
+            'causeOfEnd', 'createdAt'
+          ])
+          && incoming().keys().hasOnly([
+            'runId', 'userId', 'distance', 'score', 'coins',
+            'nearMissCount', 'maxCombo', 'biome', 'character',
+            'causeOfEnd', 'createdAt'
+          ])
+          && isValidRunRecord(incoming(), userId, runId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(runId) && isOwner(userId);
+      }
+
+      // === Cloud-Synced Settings Subcollection ===
+      match /settings/{prefId} {
+        allow get: if isValidId(userId) && isValidId(prefId)
+          && prefId == 'preferences'
+          && isOwner(userId)
+          && get(/databases/$(database)/documents/users/$(userId)).data.userId == request.auth.uid;
+
+        allow list: if false;
+
+        allow create: if isValidId(userId) && isValidId(prefId)
+          && prefId == 'preferences'
+          && isOwner(userId)
+          && incoming().keys().hasAll([
+            'userId', 'muted', 'musicTrack', 'musicVolume', 'sfxVolume',
+            'ambienceVolume', 'graphicsQuality', 'brightness', 'fov',
+            'cameraShake', 'autoWeather', 'showControlHints',
+            'steerSensitivity', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'userId', 'muted', 'musicTrack', 'musicVolume', 'sfxVolume',
+            'ambienceVolume', 'graphicsQuality', 'brightness', 'fov',
+            'cameraShake', 'autoWeather', 'showControlHints',
+            'steerSensitivity', 'updatedAt'
+          ])
+          && isValidUserSettings(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId) && isValidId(prefId)
+          && prefId == 'preferences'
+          && isOwner(userId)
+          && isValidUserSettings(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'muted', 'musicTrack', 'musicVolume', 'sfxVolume',
+            'ambienceVolume', 'graphicsQuality', 'brightness', 'fov',
+            'cameraShake', 'autoWeather', 'showControlHints',
+            'steerSensitivity', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+    }
+
+    // === Public Global Leaderboard (Zero PII, Bounded Queries Only) ===
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId)
+        && (resource == null || resource.data.bestScore >= 0);
+
+      allow list: if resource.data.bestScore >= 0
+        && request.query.limit <= 50;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasAll([
+          'userId', 'displayName', 'photoURL', 'bestScore', 'bestDistance',
+          'selectedCharacter', 'selectedLocation', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'userId', 'displayName', 'photoURL', 'bestScore', 'bestDistance',
+          'selectedCharacter', 'selectedLocation', 'createdAt', 'updatedAt'
+        ])
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().bestScore >= existing().bestScore
+        && incoming().bestDistance >= existing().bestDistance
+        && existsAfter(/databases/$(database)/documents/users/$(userId))
+        && (
+          // Action: Update score record & profile display
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoURL', 'bestScore', 'bestDistance',
+            'selectedCharacter', 'selectedLocation', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+  }
+}

@@ -1,9 +1,10 @@
 import React from 'react';
-import { CloudRain, Play, ShoppingBag, Sun, Volume2, VolumeX, Wind } from 'lucide-react';
+import { CloudRain, LogIn, Play, Settings, ShoppingBag, Sun, Trophy, Volume2, VolumeX, Wind } from 'lucide-react';
 import { SHOP_CHARACTERS, SHOP_LOCATIONS, WEATHER_LABELS } from '../game/rules';
 import type { BiomeType, CharacterId, WeatherType } from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
-import { AnimalPortrait } from './ShopModal';
+import heroDesktopImg from '../assets/images/title_hero_desktop_1797696936402.jpg';
+import heroMobileImg from '../assets/images/title_hero_mobile_1797696937440.jpg';
 
 interface TitleScreenProps {
   bestDistance: number;
@@ -13,36 +14,26 @@ interface TitleScreenProps {
   selectedLocation: BiomeType;
   weather: WeatherType;
   autoWeather: boolean;
+  showControlHints: boolean;
   muted: boolean;
+  playerName: string | null;
+  playerPhotoUrl: string | null;
+  playerRank: number | null;
   onStart: () => void;
   onOpenShop: () => void;
+  onOpenSettings: () => void;
+  onOpenLeaderboard: () => void;
+  onOpenAccount: () => void;
   onToggleMute: () => void;
   onCycleWeather: () => void;
 }
 
 const PETALS = [
-  { left: '8%', delay: '0s', duration: '6.8s', color: '#f472b6', size: 14 },
-  { left: '22%', delay: '1.6s', duration: '7.4s', color: '#fb7185', size: 12 },
-  { left: '37%', delay: '0.8s', duration: '6.4s', color: '#fde047', size: 11 },
-  { left: '64%', delay: '2.2s', duration: '7.8s', color: '#f9a8d4', size: 14 },
-  { left: '79%', delay: '0.4s', duration: '6.9s', color: '#fb923c', size: 12 },
-  { left: '91%', delay: '3.1s', duration: '7.2s', color: '#fda4af', size: 13 },
+  { left: '10%', delay: '0s', duration: '7.4s', color: '#f9a8d4', size: 12 },
+  { left: '28%', delay: '2.1s', duration: '8.2s', color: '#fbcfe8', size: 10 },
+  { left: '72%', delay: '1.2s', duration: '7.8s', color: '#f472b6', size: 11 },
+  { left: '89%', delay: '3.0s', duration: '8.5s', color: '#fda4af', size: 12 },
 ];
-
-const CharacterStickerArt: React.FC<{ id: CharacterId; name: string }> = ({ id, name }) => (
-  <div className="flex flex-col items-center">
-    <div className="relative flex items-center justify-center w-14 h-14 sm:w-[68px] sm:h-[68px] rounded-full bg-gradient-to-b from-sky-400 to-indigo-700 border-[3px] border-slate-950 shadow-[0_5px_0_#0f172a]">
-      <div className="absolute inset-1 rounded-full border-2 border-dashed border-amber-300 pointer-events-none" />
-      <AnimalPortrait id={id} className="relative w-10 h-10 sm:w-12 sm:h-12 drop-shadow" />
-      <svg viewBox="0 0 24 24" className="absolute -top-1.5 -right-1.5 w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true">
-        <path d="M12 2 L14.5 9.5 L22 12 L14.5 14.5 L12 22 L9.5 14.5 L2 12 L9.5 9.5 Z" fill="#fde047" stroke="#0f172a" strokeWidth="2" />
-      </svg>
-    </div>
-    <span className="mt-1 font-display text-[11px] sm:text-xs font-extrabold tracking-wide text-white hud-stroke-sm">
-      {name}
-    </span>
-  </div>
-);
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   bestDistance,
@@ -52,9 +43,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   selectedLocation,
   weather,
   autoWeather,
+  showControlHints,
   muted,
+  playerName,
+  playerPhotoUrl,
+  playerRank,
   onStart,
   onOpenShop,
+  onOpenSettings,
+  onOpenLeaderboard,
+  onOpenAccount,
   onToggleMute,
   onCycleWeather,
 }) => {
@@ -65,13 +63,37 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const weatherMeta = WEATHER_LABELS[weather];
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pointer-events-none">
-      {/* Subtle Bottom Horizon Gradient Scrim for Crisp Text Contrast Over Any Biome */}
+    <div
+      className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pointer-events-none bg-[#0c2d4d]"
+      data-testid="title-screen"
+    >
+      {/* Responsive Cover Key-Art Background (replaces live 3D scene while on Title Screen) */}
+      <picture aria-hidden="true" className="pointer-events-none absolute inset-0 block h-full w-full">
+        <source media="(min-width: 640px)" srcSet={heroDesktopImg} />
+        <img
+          src={heroMobileImg}
+          alt=""
+          decoding="async"
+          fetchPriority="high"
+          className="h-full w-full object-cover object-[50%_40%] sm:object-[50%_38%] select-none"
+        />
+      </picture>
+
+      {/* Subtle Top Gradient Scrim so HUD controls stay sharp over bright sky/clouds */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[44%]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[24%]"
         style={{
-          background: 'linear-gradient(to top, rgba(2,6,23,0.72) 0%, rgba(2,6,23,0.28) 58%, rgba(2,6,23,0) 100%)',
+          background: 'linear-gradient(to bottom, rgba(2,6,23,0.48) 0%, rgba(2,6,23,0.16) 58%, rgba(2,6,23,0) 100%)',
+        }}
+      />
+
+      {/* Subtle Bottom Horizon Gradient Scrim for Crisp Logo & Button Contrast */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[40%]"
+        style={{
+          background: 'linear-gradient(to top, rgba(2,6,23,0.68) 0%, rgba(2,6,23,0.24) 56%, rgba(2,6,23,0) 100%)',
         }}
       />
 
@@ -102,118 +124,198 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Top Navigation Bar */}
-      <div className="relative flex items-start justify-between gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-8 sm:pt-6">
-        {/* Top Left Expedition HUD Deck: Coins + Auto Weather + PWA Install */}
-        <div className="flex flex-col items-start gap-2">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-slate-950/80 border-2 border-slate-900 px-3 py-1.5 shadow-[0_4px_0_#0f172a]">
-            <div
-              className="flex items-center gap-1.5 pr-2.5 border-r border-white/15 font-mono-num text-sm sm:text-base font-extrabold text-amber-300"
-              aria-label={`Saved coins: ${coinsBank}`}
-            >
-              <svg viewBox="0 0 24 24" className="h-4.5 w-4.5 shrink-0" aria-hidden="true">
-                <circle cx="12" cy="12" r="9.5" fill="#fbbf24" stroke="#0f172a" strokeWidth="2.4" />
-                <rect x="9.5" y="9.5" width="5" height="5" transform="rotate(45 12 12)" fill="#78350f" />
-              </svg>
-              <span data-testid="title-coins">{coinsBank}</span>
+      <div className="relative flex flex-col gap-1.5 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-8 sm:pt-6">
+        <div className="relative flex items-start justify-between gap-2">
+          {/* Top Left Expedition HUD Deck: Coins + Auto Weather + Sign In + PWA Install */}
+          <div className="flex flex-col items-start gap-1.5 min-w-0">
+            <div className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-slate-950/80 border-2 border-slate-900 px-2.5 sm:px-3 py-1 sm:py-1.5 shadow-[0_4px_0_#0f172a]">
+              <div
+                className="flex items-center gap-1 pr-2 border-r border-white/15 font-mono-num text-xs sm:text-base font-extrabold text-amber-300"
+                aria-label={`Saved coins: ${coinsBank}`}
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4 sm:h-4.5 sm:w-4.5 shrink-0" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.5" fill="#fbbf24" stroke="#0f172a" strokeWidth="2.4" />
+                  <rect x="9.5" y="9.5" width="5" height="5" transform="rotate(45 12 12)" fill="#78350f" />
+                </svg>
+                <span data-testid="title-coins">{coinsBank}</span>
+              </div>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="weather-toggle"
+                aria-label={`Weather: ${weatherMeta.title}. Tap to change weather`}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onCycleWeather();
+                }}
+                className="pointer-events-auto touch-manipulation inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-white hover:text-amber-200 active:scale-95 transition-transform whitespace-nowrap"
+              >
+                {weather === 'sunny' ? (
+                  <Sun className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                ) : weather === 'windy' ? (
+                  <Wind className="h-3.5 w-3.5 text-sky-300 shrink-0" aria-hidden="true" />
+                ) : (
+                  <CloudRain className="h-3.5 w-3.5 text-blue-300 shrink-0" aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline">{autoWeather ? `Auto: ${weatherMeta.title}` : weatherMeta.title}</span>
+                <span className="sm:hidden">{weatherMeta.title}</span>
+              </button>
             </div>
 
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="title-account-btn"
+                aria-label={playerName ? `Online profile: ${playerName}` : 'Sign in online'}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenAccount();
+                }}
+                className="pointer-events-auto touch-manipulation inline-flex items-center gap-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 border-2 border-emerald-400/50 px-2.5 py-1 text-[11px] sm:text-xs font-bold text-white shadow-[0_3px_0_#0f172a] active:scale-95 transition-transform cursor-pointer max-w-[155px]"
+              >
+                {playerName ? (
+                  <>
+                    {playerPhotoUrl ? (
+                      <img
+                        src={playerPhotoUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="h-4.5 w-4.5 rounded-full object-cover shrink-0 border border-emerald-300"
+                      />
+                    ) : (
+                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="truncate">{playerName.split(' ')[0]}</span>
+                    {playerRank ? (
+                      <span className="font-mono-num text-[10px] font-extrabold text-amber-300 shrink-0">
+                        #{playerRank}
+                      </span>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="h-3.5 w-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                    <span className="whitespace-nowrap">Sign In</span>
+                  </>
+                )}
+              </button>
+              <PWAInstallButton />
+            </div>
+          </div>
+
+          {/* Centered Desktop Nepali Prayer-Flag Garland (kept compact so hero art stays unobstructed) */}
+          <div className="hidden sm:flex flex-col items-center absolute left-1/2 -translate-x-1/2 top-0 pointer-events-none">
+            <svg
+              viewBox="0 0 320 30"
+              className="w-[260px] h-auto -mt-1 drop-shadow-[0_3px_5px_rgba(15,23,42,0.35)]"
+              aria-hidden="true"
+            >
+              <path d="M4 4 Q160 18 316 4" fill="none" stroke="#1e293b" strokeWidth="2.2" />
+              {[
+                { x: 24, y: 7, c: '#2563eb', d: '0s' },
+                { x: 56, y: 10, c: '#f8fafc', d: '0.2s' },
+                { x: 88, y: 12, c: '#dc2626', d: '0.4s' },
+                { x: 120, y: 13, c: '#16a34a', d: '0.15s' },
+                { x: 152, y: 13.5, c: '#facc15', d: '0.35s' },
+                { x: 184, y: 13, c: '#2563eb', d: '0.5s' },
+                { x: 216, y: 12, c: '#f8fafc', d: '0.1s' },
+                { x: 248, y: 10, c: '#dc2626', d: '0.3s' },
+                { x: 280, y: 7, c: '#16a34a', d: '0.45s' },
+              ].map((f, i) => (
+                <rect
+                  key={i}
+                  x={f.x}
+                  y={f.y}
+                  width="18"
+                  height="13"
+                  rx="2"
+                  fill={f.c}
+                  stroke="#0f172a"
+                  strokeWidth="1.4"
+                  className="anim-ks-flag"
+                  style={{ animationDelay: f.d }}
+                />
+              ))}
+            </svg>
+          </div>
+
+          {/* Top Right Leaderboard, Settings & Mute Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               tabIndex={-1}
-              data-testid="weather-toggle"
-              aria-label={`Weather: ${weatherMeta.title}. Tap to change weather`}
+              data-testid="open-leaderboard"
+              aria-label="Open Global Leaderboard"
               onClick={(e) => {
                 e.currentTarget.blur();
-                onCycleWeather();
+                onOpenLeaderboard();
               }}
-              className="pointer-events-auto touch-manipulation inline-flex items-center gap-1.5 text-xs font-bold text-white hover:text-amber-200 active:scale-95 transition-transform whitespace-nowrap"
+              className="pointer-events-auto touch-manipulation flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-2xl bg-slate-950/80 text-amber-300 border-2 border-amber-400/50 shadow-[0_4px_0_#0f172a] hover:bg-slate-900 active:scale-95 transition-transform cursor-pointer"
             >
-              {weather === 'sunny' ? (
-                <Sun className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-              ) : weather === 'windy' ? (
-                <Wind className="h-3.5 w-3.5 text-sky-300 shrink-0" aria-hidden="true" />
-              ) : (
-                <CloudRain className="h-3.5 w-3.5 text-blue-300 shrink-0" aria-hidden="true" />
-              )}
-              <span>{autoWeather ? `Auto: ${weatherMeta.title}` : weatherMeta.title}</span>
+              <Trophy className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="open-settings"
+              aria-label="Open Settings"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenSettings();
+              }}
+              className="pointer-events-auto touch-manipulation flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-2xl bg-slate-950/80 text-white border-2 border-white/20 shadow-[0_4px_0_#0f172a] hover:bg-slate-900 active:scale-95 transition-transform cursor-pointer"
+            >
+              <Settings className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="title-mute-toggle"
+              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleMute();
+              }}
+              className="pointer-events-auto touch-manipulation flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-2xl bg-slate-950/80 text-white border-2 border-white/20 shadow-[0_4px_0_#0f172a] hover:bg-slate-900 active:scale-95 transition-transform cursor-pointer"
+            >
+              {muted ? <VolumeX className="h-4.5 w-4.5 sm:h-5 sm:w-5" /> : <Volume2 className="h-4.5 w-4.5 sm:h-5 sm:w-5" />}
             </button>
           </div>
-
-          <PWAInstallButton />
         </div>
 
-        {/* Centered Top Stack: Nepali Prayer-Flag Garland + Animated Hero Medallion */}
-        <div className="flex flex-col items-center">
+        {/* Mobile-only centered prayer flags + compact hero medallion row below top controls */}
+        <div className="flex sm:hidden flex-col items-center pointer-events-none">
           <svg
-            viewBox="0 0 320 34"
-            className="w-[175px] sm:w-[290px] h-auto -mt-1 drop-shadow-[0_3px_5px_rgba(15,23,42,0.35)]"
+            viewBox="0 0 320 26"
+            className="w-[210px] h-auto drop-shadow-[0_2px_4px_rgba(15,23,42,0.35)]"
             aria-hidden="true"
           >
-            <path d="M4 4 Q160 20 316 4" fill="none" stroke="#1e293b" strokeWidth="2.2" />
+            <path d="M4 3 Q160 15 316 3" fill="none" stroke="#1e293b" strokeWidth="2.2" />
             {[
-              { x: 24, y: 8, c: '#2563eb', d: '0s' },
-              { x: 56, y: 11, c: '#f8fafc', d: '0.2s' },
-              { x: 88, y: 13, c: '#dc2626', d: '0.4s' },
-              { x: 120, y: 14, c: '#16a34a', d: '0.15s' },
-              { x: 152, y: 14.5, c: '#facc15', d: '0.35s' },
-              { x: 184, y: 14, c: '#2563eb', d: '0.5s' },
-              { x: 216, y: 13, c: '#f8fafc', d: '0.1s' },
-              { x: 248, y: 11, c: '#dc2626', d: '0.3s' },
-              { x: 280, y: 8, c: '#16a34a', d: '0.45s' },
+              { x: 24, y: 6, c: '#2563eb' },
+              { x: 56, y: 9, c: '#f8fafc' },
+              { x: 88, y: 11, c: '#dc2626' },
+              { x: 120, y: 11.5, c: '#16a34a' },
+              { x: 152, y: 12, c: '#facc15' },
+              { x: 184, y: 11.5, c: '#2563eb' },
+              { x: 216, y: 11, c: '#f8fafc' },
+              { x: 248, y: 9, c: '#dc2626' },
+              { x: 280, y: 6, c: '#16a34a' },
             ].map((f, i) => (
-              <rect
-                key={i}
-                x={f.x}
-                y={f.y}
-                width="20"
-                height="15"
-                rx="2"
-                fill={f.c}
-                stroke="#0f172a"
-                strokeWidth="1.5"
-                className="anim-ks-flag"
-                style={{ animationDelay: f.d }}
-              />
+              <rect key={i} x={f.x} y={f.y} width="18" height="12" rx="2" fill={f.c} stroke="#0f172a" strokeWidth="1.4" />
             ))}
           </svg>
-
-          <button
-            type="button"
-            data-testid="title-hero-badge"
-            aria-label={`Selected racer ${charLabel} — open shop`}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenShop();
-            }}
-            className="pointer-events-auto touch-manipulation cursor-pointer mt-1 sm:mt-1.5 bg-transparent p-0 border-0 active:scale-95 transition-transform"
-          >
-            <div className="anim-ks-sticker">
-              <CharacterStickerArt id={selectedCharacter} name={charLabel} />
-            </div>
-          </button>
         </div>
-
-        {/* Top Right Mute Button */}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleMute();
-          }}
-          className="pointer-events-auto touch-manipulation flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-950/80 text-white border-2 border-white/20 shadow-[0_4px_0_#0f172a] hover:bg-slate-900 active:scale-95 transition-transform"
-        >
-          {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-        </button>
       </div>
 
       {/* Bottom Launch Console */}
-      <div className="relative mt-auto flex flex-col items-center text-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-6">
+      <div className="relative mt-auto flex flex-col items-center text-center px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-5">
         <div className="relative flex items-center justify-center">
           <svg
             viewBox="0 0 520 228"
-            className="w-[270px] sm:w-[375px] md:w-[405px] h-auto drop-shadow-[0_10px_20px_rgba(15,23,42,0.65)]"
+            className="w-[248px] sm:w-[325px] md:w-[355px] h-auto drop-shadow-[0_10px_20px_rgba(15,23,42,0.65)]"
             role="img"
             aria-label={`Kharayo Surf — World Tour ${countryUpper}`}
           >
@@ -492,14 +594,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         {/* Single-Line Control Hint */}
-        <div className="mt-2.5">
-          <p className="sm:hidden text-xs font-semibold text-white/95 hud-stroke-sm tracking-wide text-center">
-            Slide to Steer · Tap to Jump · Double-Tap to Boost
-          </p>
-          <p className="hidden sm:block text-sm font-semibold text-white/95 hud-stroke-sm tracking-wide text-center">
-            Drag or A / D to Steer · Tap / Space Jump · Double-Tap Boost
-          </p>
-        </div>
+        {showControlHints && (
+          <div className="mt-2.5" data-testid="control-hints">
+            <p className="sm:hidden text-xs font-semibold text-white/95 hud-stroke-sm tracking-wide text-center">
+              Slide to Steer · Tap to Jump · Double-Tap to Boost
+            </p>
+            <p className="hidden sm:block text-sm font-semibold text-white/95 hud-stroke-sm tracking-wide text-center">
+              Drag or A / D to Steer · Tap / Space Jump · Double-Tap Boost
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

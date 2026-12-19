@@ -1,0 +1,273 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player profile and cloud-synced progression record (zero PII fields).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID owning this profile."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public racer name shown on leaderboard."
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional HTTPS avatar URL or empty string."
+        },
+        "bestDistance": {
+          "type": "integer",
+          "description": "Highest distance reached in meters (0..1000000)."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest run score achieved (0..100000000)."
+        },
+        "coinsBank": {
+          "type": "integer",
+          "description": "Saved coin balance available in the Shop (0..10000000)."
+        },
+        "totalRuns": {
+          "type": "integer",
+          "description": "Total completed runs synced online (0..1000000)."
+        },
+        "totalCoinsEarned": {
+          "type": "integer",
+          "description": "Cumulative lifetime coins collected (0..100000000)."
+        },
+        "unlockedCharacters": {
+          "type": "array",
+          "description": "Bounded list of unlocked character IDs (1..7 items)."
+        },
+        "selectedCharacter": {
+          "type": "string",
+          "enum": ["rabbit", "mouse", "cat", "penguin", "dog", "cow", "red_panda"],
+          "description": "Currently equipped character ID."
+        },
+        "unlockedLocations": {
+          "type": "array",
+          "description": "Bounded list of unlocked location biome IDs (2..11 items)."
+        },
+        "selectedLocation": {
+          "type": "string",
+          "enum": ["lake", "city", "pokhara", "mustang", "kathmandu", "everest", "chitwan", "lumbini", "china", "america", "india"],
+          "description": "Currently equipped starting location biome ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last profile sync."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "photoURL",
+        "bestDistance",
+        "bestScore",
+        "coinsBank",
+        "totalRuns",
+        "totalCoinsEarned",
+        "unlockedCharacters",
+        "selectedCharacter",
+        "unlockedLocations",
+        "selectedLocation",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RunRecord": {
+      "title": "RunRecord",
+      "description": "Immutable completed run record saved to player history.",
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "distance": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "coins": {
+          "type": "integer"
+        },
+        "nearMissCount": {
+          "type": "integer"
+        },
+        "maxCombo": {
+          "type": "integer"
+        },
+        "biome": {
+          "type": "string",
+          "enum": ["lake", "city", "pokhara", "mustang", "kathmandu", "everest", "chitwan", "lumbini", "china", "america", "india"]
+        },
+        "character": {
+          "type": "string",
+          "enum": ["rabbit", "mouse", "cat", "penguin", "dog", "cow", "red_panda"]
+        },
+        "causeOfEnd": {
+          "type": "string",
+          "enum": ["obstacles", "chasm"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "runId",
+        "userId",
+        "distance",
+        "score",
+        "coins",
+        "nearMissCount",
+        "maxCombo",
+        "biome",
+        "character",
+        "causeOfEnd",
+        "createdAt"
+      ]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Cloud-synced audio, display, and control settings for the owning player.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "muted": { "type": "boolean" },
+        "musicTrack": { "type": "string", "enum": ["coastal", "synth", "off"] },
+        "musicVolume": { "type": "number" },
+        "sfxVolume": { "type": "number" },
+        "ambienceVolume": { "type": "number" },
+        "graphicsQuality": { "type": "string", "enum": ["high", "balanced", "performance"] },
+        "brightness": { "type": "number" },
+        "fov": { "type": "integer" },
+        "cameraShake": { "type": "boolean" },
+        "autoWeather": { "type": "boolean" },
+        "showControlHints": { "type": "boolean" },
+        "steerSensitivity": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "muted",
+        "musicTrack",
+        "musicVolume",
+        "sfxVolume",
+        "ambienceVolume",
+        "graphicsQuality",
+        "brightness",
+        "fov",
+        "cameraShake",
+        "autoWeather",
+        "showControlHints",
+        "steerSensitivity",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public high-score entry containing no PII.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "bestScore": {
+          "type": "integer"
+        },
+        "bestDistance": {
+          "type": "integer"
+        },
+        "selectedCharacter": {
+          "type": "string",
+          "enum": ["rabbit", "mouse", "cat", "penguin", "dog", "cow", "red_panda"]
+        },
+        "selectedLocation": {
+          "type": "string",
+          "enum": ["lake", "city", "pokhara", "mustang", "kathmandu", "everest", "chitwan", "lumbini", "china", "america", "india"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "photoURL",
+        "bestScore",
+        "bestDistance",
+        "selectedCharacter",
+        "selectedLocation",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only user profile and cloud progression save."
+    },
+    "/users/{userId}/runs/{runId}": {
+      "schema": { "$ref": "#/entities/RunRecord" },
+      "description": "Immutable run history belonging strictly to the owning user."
+    },
+    "/users/{userId}/settings/{prefId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Cloud-synced audio, display, and control preferences for the owning user."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Global public leaderboard (zero PII) ranked by bestScore."
+    }
+  }
+}

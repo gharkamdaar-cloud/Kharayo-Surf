@@ -310,65 +310,65 @@ export function createCuteHeroRig(
   > = {
     rabbit: {
       main: 0xfffdfb,
-      sheen: 0xfff5eb,
-      belly: 0xfff9f2,
-      accent: 0xffd6da,
+      sheen: 0xfff1e6,
+      belly: 0xfff8f2,
+      accent: 0xffc6d0,
       nose: 0xf47292,
       pad: 0xf4a2ab,
       brow: 0x7b5234,
     },
     mouse: {
-      main: 0x7b8089,
-      sheen: 0xbac0ca,
-      belly: 0xe8e4df,
-      accent: 0x5c6068,
-      nose: 0xf43f7a,
-      pad: 0xf472b6,
-      brow: 0x2f3238,
+      main: 0x8e95a0,
+      sheen: 0xd1d5db,
+      belly: 0xedeae6,
+      accent: 0x646a74,
+      nose: 0xf47286,
+      pad: 0xf9a8b8,
+      brow: 0x3b4048,
     },
     cat: {
-      main: 0xf49338,
+      main: 0xf49b3e,
       sheen: 0xfef3c7,
-      belly: 0xfff4e0,
-      accent: 0x9a3412,
-      nose: 0xf43f7a,
-      pad: 0xf9a8d4,
-      brow: 0x7c2d12,
+      belly: 0xfff6e5,
+      accent: 0xa13b10,
+      nose: 0xf47286,
+      pad: 0xf9a8b8,
+      brow: 0x8c310d,
     },
     penguin: {
-      main: 0x162235,
-      sheen: 0x64748b,
+      main: 0x1b2f4b,
+      sheen: 0x93c5fd,
       belly: 0xfafcff,
       accent: 0xdc2626,
-      nose: 0xf97316,
-      pad: 0xea580c,
-      brow: 0xfacc15,
+      nose: 0xf59e0b,
+      pad: 0xd97706,
+      brow: 0xfde047,
     },
     dog: {
-      main: 0xd4833b,
+      main: 0xd98a42,
       sheen: 0xfde68a,
-      belly: 0xfff3db,
+      belly: 0xfff4de,
       accent: 0x5c3012,
       nose: 0x1c120c,
       pad: 0x452411,
-      brow: 0xfff3db,
+      brow: 0xfff4de,
     },
     cow: {
       main: 0xfffdf8,
       sheen: 0xffffff,
-      belly: 0xfff7f8,
-      accent: 0x1f2937,
-      nose: 0xf9a8d4,
+      belly: 0xfff7f9,
+      accent: 0x374151,
+      nose: 0xf9a8b8,
       pad: 0x27272a,
-      brow: 0x1f2937,
+      brow: 0x374151,
     },
     red_panda: {
-      main: 0xc94212,
+      main: 0xc94a17,
       sheen: 0xfdba74,
-      belly: 0x231611,
+      belly: 0x2c1a12,
       accent: 0xfff8ef,
       nose: 0x18110e,
-      pad: 0x231611,
+      pad: 0x2c1a12,
       brow: 0xfff8ef,
     },
   };
@@ -377,48 +377,50 @@ export function createCuteHeroRig(
   const furMat = new THREE.MeshPhysicalMaterial({
     map: textures.bunnyFurMap,
     normalMap: textures.bunnyFurNormal,
-    normalScale: new THREE.Vector2(0.42, 0.42),
+    normalScale: new THREE.Vector2(0.62, 0.62),
     bumpMap: textures.bunnyFurBump,
-    bumpScale: 0.008,
+    bumpScale: 0.011,
     color: pal.main,
-    roughness: characterId === 'penguin' ? 0.56 : 0.84,
+    roughness: characterId === 'penguin' ? 0.52 : 0.84,
     metalness: 0.0,
     sheen: 1.0,
-    sheenRoughness: 0.55,
+    sheenRoughness: 0.52,
     sheenColor: new THREE.Color(pal.sheen),
   });
   const softCreamMat = new THREE.MeshPhysicalMaterial({
     map: textures.bunnyFurMap,
     normalMap: textures.bunnyFurNormal,
-    normalScale: new THREE.Vector2(0.3, 0.3),
+    normalScale: new THREE.Vector2(0.45, 0.45),
     color: pal.belly,
-    roughness: 0.86,
+    roughness: 0.85,
     metalness: 0.0,
-    sheen: 0.85,
-    sheenRoughness: 0.64,
+    sheen: 0.9,
+    sheenRoughness: 0.6,
     sheenColor: new THREE.Color(0xffffff),
   });
   const accentMat = new THREE.MeshPhysicalMaterial({
     map: textures.bunnyFurMap,
+    normalMap: textures.bunnyFurNormal,
+    normalScale: new THREE.Vector2(0.48, 0.48),
     color: pal.accent,
     roughness: 0.78,
     metalness: 0.0,
-    sheen: 0.7,
-    sheenRoughness: 0.6,
+    sheen: 0.78,
+    sheenRoughness: 0.58,
     sheenColor: new THREE.Color(pal.sheen),
   });
   const innerEarMat = new THREE.MeshPhysicalMaterial({
     map: textures.bunnyInnerEarMap,
-    color: characterId === 'mouse' || characterId === 'cow' ? 0xffc8dc : 0xffffff,
+    color: characterId === 'mouse' || characterId === 'cow' ? 0xffb8cc : 0xffffff,
     roughness: 0.62,
     metalness: 0.0,
-    sheen: 0.65,
+    sheen: 0.68,
     sheenRoughness: 0.6,
     sheenColor: new THREE.Color(0xffd6da),
   });
   const pawPadMat = new THREE.MeshStandardMaterial({
     color: pal.pad,
-    roughness: 0.56,
+    roughness: 0.54,
     metalness: 0.0,
   });
   const blushMat = new THREE.MeshBasicMaterial({
@@ -431,33 +433,37 @@ export function createCuteHeroRig(
   });
   const noseMat = new THREE.MeshPhysicalMaterial({
     color: pal.nose,
-    roughness: 0.28,
-    metalness: 0.02,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.16,
+    roughness: 0.24,
+    metalness: 0.03,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.14,
   });
   const scleraMat = new THREE.MeshPhysicalMaterial({
     color: 0xfefefe,
-    roughness: 0.1,
+    roughness: 0.08,
     metalness: 0.0,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.03,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.02,
   });
   const irisMat = new THREE.MeshPhysicalMaterial({
-    map: characterId === 'cat' || characterId === 'penguin' ? null : textures.bunnyIrisMap,
-    color: characterId === 'cat' ? 0x10b981 : characterId === 'penguin' ? 0x38bdf8 : 0xffffff,
-    emissive: new THREE.Color(characterId === 'cat' ? 0x047857 : characterId === 'penguin' ? 0x0284c7 : 0x000000),
-    emissiveIntensity: characterId === 'cat' || characterId === 'penguin' ? 0.22 : 0,
-    roughness: 0.06,
+    map:
+      characterId === 'cat'
+        ? textures.emeraldIrisMap
+        : characterId === 'penguin'
+        ? textures.glacierIrisMap
+        : textures.bunnyIrisMap,
+    color: 0xffffff,
+    roughness: 0.05,
     metalness: 0.04,
     clearcoat: 1.0,
     clearcoatRoughness: 0.02,
   });
   const lashMat = new THREE.MeshStandardMaterial({
     color: 0x161210,
-    roughness: 0.32,
+    roughness: 0.3,
   });
   const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const toothMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.22 });
   const browMat = new THREE.MeshStandardMaterial({
     color: pal.brow,
     roughness: 0.72,
@@ -469,28 +475,79 @@ export function createCuteHeroRig(
   });
   const tongueMat = new THREE.MeshPhysicalMaterial({
     color: 0xef6c84,
-    roughness: 0.42,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.2,
+    roughness: 0.4,
+    clearcoat: 0.4,
+    clearcoatRoughness: 0.18,
   });
   const whiskerMat = new THREE.MeshStandardMaterial({
     color: characterId === 'mouse' ? 0xf8fafc : 0xffffff,
     roughness: 0.35,
   });
-  const scarfMat = new THREE.MeshPhysicalMaterial({
-    map: textures.dhakaScarfMap,
-    normalMap: textures.dhakaNormal,
-    normalScale: new THREE.Vector2(0.7, 0.7),
-    color: 0xffffff,
-    roughness: 0.76,
-    metalness: 0.02,
-    sheen: 0.55,
-    sheenRoughness: 0.7,
-    sheenColor: new THREE.Color(0xfef3c7),
-    side: THREE.DoubleSide,
-  });
+  // Character-matched knitted or woven Nepali scarf material (saturated against bright sun)
+  const scarfMat =
+    characterId === 'mouse'
+      ? new THREE.MeshPhysicalMaterial({
+          map: textures.knitRibMap,
+          normalMap: textures.knitRibNormal,
+          normalScale: new THREE.Vector2(1.05, 1.05),
+          color: 0xe05751,
+          roughness: 0.9,
+          envMapIntensity: 0.48,
+          sheen: 0.25,
+          sheenColor: new THREE.Color(0xfca5a5),
+          side: THREE.DoubleSide,
+        })
+      : characterId === 'penguin'
+      ? new THREE.MeshPhysicalMaterial({
+          map: textures.knitRibMap,
+          normalMap: textures.knitRibNormal,
+          normalScale: new THREE.Vector2(1.05, 1.05),
+          color: 0xeab308,
+          roughness: 0.88,
+          envMapIntensity: 0.5,
+          sheen: 0.28,
+          sheenColor: new THREE.Color(0xfde047),
+          side: THREE.DoubleSide,
+        })
+      : characterId === 'red_panda'
+      ? new THREE.MeshPhysicalMaterial({
+          map: textures.tealScarfMap,
+          normalMap: textures.dhakaNormal,
+          normalScale: new THREE.Vector2(0.82, 0.82),
+          color: 0xffffff,
+          roughness: 0.84,
+          envMapIntensity: 0.48,
+          sheen: 0.22,
+          sheenColor: new THREE.Color(0x5eead4),
+          side: THREE.DoubleSide,
+        })
+      : characterId === 'dog'
+      ? new THREE.MeshPhysicalMaterial({
+          map: textures.dhakaScarfMap,
+          normalMap: textures.dhakaNormal,
+          normalScale: new THREE.Vector2(0.82, 0.82),
+          color: 0xffffff,
+          roughness: 0.82,
+          envMapIntensity: 0.5,
+          sheen: 0.22,
+          sheenColor: new THREE.Color(0xf59e0b),
+          side: THREE.DoubleSide,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          map: textures.amberScarfMap,
+          normalMap: textures.dhakaNormal,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          color: 0xffffff,
+          roughness: 0.82,
+          metalness: 0.02,
+          envMapIntensity: 0.48,
+          sheen: 0.22,
+          sheenRoughness: 0.8,
+          sheenColor: new THREE.Color(0xf59e0b),
+          side: THREE.DoubleSide,
+        });
   const tasselMat = new THREE.MeshStandardMaterial({
-    color: 0xfef3c7,
+    color: characterId === 'mouse' ? 0xfecdd3 : characterId === 'penguin' ? 0xfef08a : 0xfef3c7,
     roughness: 0.86,
   });
   const goldBellMat = new THREE.MeshStandardMaterial({
@@ -514,15 +571,30 @@ export function createCuteHeroRig(
   rabbitGroup.add(tummy);
 
   if (characterId === 'cow') {
-    // Cute cow patches on torso
-    const spot1 = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), accentMat);
-    spot1.scale.set(0.65, 1.15, 0.95);
-    spot1.position.set(-0.27, 0.56, 0.08);
-    rabbitGroup.add(spot1);
-    const spot2 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), accentMat);
-    spot2.scale.set(0.75, 0.95, 0.7);
-    spot2.position.set(0.24, 0.44, 0.21);
-    rabbitGroup.add(spot2);
+    // Rich spotted calf patches across shoulders, back & flank (visible from behind during gameplay!)
+    const cowSpots: Array<[number, number, number, number, number, number, number]> = [
+      [-0.26, 0.56, 0.1, 0.14, 0.65, 1.15, 0.95],
+      [0.24, 0.46, 0.22, 0.13, 0.78, 0.95, 0.78],
+      [-0.08, 0.62, 0.32, 0.12, 1.15, 0.9, 0.42],
+      [0.14, 0.39, 0.31, 0.1, 0.95, 0.82, 0.42],
+    ];
+    cowSpots.forEach(([x, y, z, r, sx, sy, sz]) => {
+      const spot = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), accentMat);
+      spot.scale.set(sx, sy, sz);
+      spot.position.set(x, y, z);
+      rabbitGroup.add(spot);
+    });
+  } else if (characterId === 'cat') {
+    // Classic orange tabby stripes across upper back so gameplay rear camera shows rich tabby pattern
+    [0.68, 0.58, 0.48].forEach((sy, idx) => {
+      const backStripe = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.022, 0.24 - idx * 0.03, 5, 8),
+        browMat
+      );
+      backStripe.rotation.z = Math.PI / 2;
+      backStripe.position.set(0, sy, 0.32 + idx * 0.02);
+      rabbitGroup.add(backStripe);
+    });
   }
 
   // Subtle chest tuft (fluffy ruff for mammal pals)
@@ -604,31 +676,42 @@ export function createCuteHeroRig(
       tailMesh.add(tuftTip);
     }
   } else if (characterId === 'cat' || characterId === 'red_panda') {
-    const tailCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, 0.14, 0.2),
-      new THREE.Vector3(0.08, 0.38, 0.34),
-      new THREE.Vector3(0.16, 0.56, 0.26),
-    ]);
-    const radius = characterId === 'red_panda' ? 0.098 : 0.058;
-    const lushTail = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 16, radius, 8, false), furMat);
+    const isPanda = characterId === 'red_panda';
+    const tailCurve = new THREE.CatmullRomCurve3(
+      isPanda
+        ? [
+            new THREE.Vector3(0, 0, 0),
+            new THREE.Vector3(0.05, 0.14, 0.24),
+            new THREE.Vector3(0.16, 0.38, 0.44),
+            new THREE.Vector3(0.24, 0.62, 0.38),
+          ]
+        : [
+            new THREE.Vector3(0, 0, 0),
+            new THREE.Vector3(0, 0.14, 0.2),
+            new THREE.Vector3(0.08, 0.38, 0.34),
+            new THREE.Vector3(0.16, 0.56, 0.26),
+          ]
+    );
+    const radius = isPanda ? 0.125 : 0.062;
+    const lushTail = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 18, radius, 10, false), furMat);
     lushTail.castShadow = true;
     tailMesh.add(lushTail);
+    const tipPt = tailCurve.getPoint(1);
     const tailTip = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.08, 10, 10),
-      characterId === 'red_panda' ? pawPadMat : softCreamMat
+      new THREE.SphereGeometry(radius * 1.12, 12, 10),
+      isPanda ? pawPadMat : softCreamMat
     );
-    tailTip.position.set(0.16, 0.56, 0.26);
+    tailTip.position.copy(tipPt);
     tailMesh.add(tailTip);
-    const ringTs = characterId === 'red_panda' ? [0.22, 0.44, 0.66, 0.84] : [0.32, 0.58, 0.82];
-    ringTs.forEach((t) => {
+    const ringTs = isPanda ? [0.18, 0.36, 0.54, 0.72, 0.88] : [0.28, 0.54, 0.8];
+    ringTs.forEach((t, idx) => {
       const pt = tailCurve.getPoint(t);
       const stripe = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * 1.06, 10, 10),
-        characterId === 'red_panda' ? softCreamMat : accentMat
+        new THREE.SphereGeometry(radius * (1.08 + (isPanda ? Math.sin(t * Math.PI) * 0.08 : 0)), 10, 10),
+        isPanda ? (idx % 2 === 0 ? accentMat : pawPadMat) : accentMat
       );
       stripe.position.copy(pt);
-      stripe.scale.set(1, 0.66, 1);
+      stripe.scale.set(1, 0.68, 1);
       tailMesh.add(stripe);
     });
   } else if (characterId === 'dog') {
@@ -692,55 +775,89 @@ export function createCuteHeroRig(
   const rightArm = makeArm(1);
   rabbitGroup.add(leftArm, rightArm);
 
-  // Signature Neckwear: Dog Collar + Tag, Cow Brass Bell, or Woven Nepali Dhaka Scarf
-  const collarRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
-  if (characterId === 'dog' || characterId === 'cow') {
-    const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.236, 0.055, 12, 24), collarRedMat);
-    collarRing.rotation.x = Math.PI / 2 - 0.1;
-    collarRing.position.set(0, 0.76, -0.04);
-    rabbitGroup.add(collarRing);
+  // Signature Neckwear: Cow Marigold Flower Garland, or Character-Matched Knitted / Woven Nepali Scarf
+  const scarfTailGeo = new THREE.PlaneGeometry(0.23, 0.66, 4, 10);
+  scarfTailGeo.translate(0, -0.33, 0);
+  let scarfTail: THREE.Mesh;
 
-    const pendant = new THREE.Mesh(
-      characterId === 'cow' ? new THREE.ConeGeometry(0.075, 0.13, 12) : new THREE.CylinderGeometry(0.062, 0.062, 0.02, 16),
-      goldBellMat
+  if (characterId === 'cow') {
+    // Braided marigold-orange flower collar studded with colorful Himalayan blossoms (visible 360°!)
+    const marigoldMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.78, envMapIntensity: 0.5 });
+    const collarBraid = new THREE.Mesh(new THREE.TorusGeometry(0.256, 0.06, 12, 28), marigoldMat);
+    collarBraid.rotation.x = Math.PI / 2 - 0.1;
+    collarBraid.position.set(0, 0.76, -0.04);
+    rabbitGroup.add(collarBraid);
+
+    const flowerColors = [0xfacc15, 0xec4899, 0x0ea5e9, 0xea580c, 0xeab308];
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.58 });
+    const flowerCount = 10;
+    for (let fi = 0; fi < flowerCount; fi++) {
+      const ang = (fi / flowerCount) * Math.PI * 2;
+      const fx = Math.cos(ang) * 0.295;
+      const fz = Math.sin(ang) * 0.295 - 0.04;
+      const fy = 0.765 + Math.sin(ang) * 0.024;
+      const petalMat = new THREE.MeshStandardMaterial({
+        color: flowerColors[fi % flowerColors.length],
+        roughness: 0.52,
+      });
+      const flower = new THREE.Group();
+      flower.position.set(fx, fy, fz);
+      flower.lookAt(fx * 2, fy, fz * 2);
+      for (let p = 0; p < 5; p++) {
+        const pa = (p / 5) * Math.PI * 2;
+        const petal = new THREE.Mesh(new THREE.SphereGeometry(0.025, 7, 6), petalMat);
+        petal.scale.set(1.0, 1.25, 0.45);
+        petal.position.set(Math.cos(pa) * 0.028, Math.sin(pa) * 0.028, 0);
+        flower.add(petal);
+      }
+      const centerDot = new THREE.Mesh(new THREE.SphereGeometry(0.019, 8, 6), goldBellMat);
+      centerDot.position.z = 0.01;
+      flower.add(centerDot);
+      const tinyLeaf = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), leafMat);
+      tinyLeaf.scale.set(1.6, 0.5, 0.35);
+      tinyLeaf.position.set(0.04, -0.026, -0.01);
+      tinyLeaf.rotation.z = -0.5;
+      flower.add(tinyLeaf);
+      rabbitGroup.add(flower);
+    }
+
+    // Small golden pendant charm hanging down rear-side as flowing sash marker for animation rig
+    scarfTail = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.11, 0.28, 2, 4),
+      marigoldMat
     );
-    if (characterId === 'dog') pendant.rotation.x = Math.PI / 2;
-    pendant.position.set(0, 0.67, -0.265);
-    rabbitGroup.add(pendant);
-  }
-
-  const scarfCollar = new THREE.Mesh(new THREE.TorusGeometry(0.232, 0.06, 12, 24), scarfMat);
-  scarfCollar.rotation.x = Math.PI / 2 - 0.1;
-  scarfCollar.position.set(0, 0.77, -0.04);
-  if (characterId !== 'dog') {
+    scarfTail.position.set(0.08, 0.74, 0.26);
+    scarfTail.rotation.x = Math.PI / 2 - 0.2;
+    const tasselBloom = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), marigoldMat);
+    tasselBloom.position.set(0, -0.15, 0);
+    scarfTail.add(tasselBloom);
+    rabbitGroup.add(scarfTail);
+  } else {
+    const scarfCollar = new THREE.Mesh(new THREE.TorusGeometry(0.244, 0.068, 14, 28), scarfMat);
+    scarfCollar.rotation.x = Math.PI / 2 - 0.1;
+    scarfCollar.position.set(0, 0.77, -0.04);
     rabbitGroup.add(scarfCollar);
-  }
 
-  const scarfFold = new THREE.Mesh(new THREE.TorusGeometry(0.242, 0.03, 8, 22), scarfMat);
-  scarfFold.rotation.x = Math.PI / 2 - 0.14;
-  scarfFold.position.set(0, 0.74, -0.05);
-  if (characterId !== 'dog') {
+    const scarfFold = new THREE.Mesh(new THREE.TorusGeometry(0.256, 0.036, 10, 26), scarfMat);
+    scarfFold.rotation.x = Math.PI / 2 - 0.15;
+    scarfFold.position.set(0, 0.735, -0.05);
     rabbitGroup.add(scarfFold);
-  }
 
-  const scarfKnot = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 10), scarfMat);
-  scarfKnot.scale.set(1.15, 0.85, 0.95);
-  scarfKnot.position.set(0.14, 0.76, 0.13);
-  if (characterId !== 'dog') {
+    const scarfKnot = new THREE.Mesh(new THREE.SphereGeometry(0.082, 12, 10), scarfMat);
+    scarfKnot.scale.set(1.2, 0.88, 1.0);
+    scarfKnot.position.set(0.14, 0.76, 0.16);
     rabbitGroup.add(scarfKnot);
-  }
 
-  const scarfGeo = new THREE.PlaneGeometry(0.21, 0.62, 3, 8);
-  scarfGeo.translate(0, -0.31, 0);
-  const scarfTail = new THREE.Mesh(scarfGeo, characterId === 'dog' ? collarRedMat : scarfMat);
-  scarfTail.position.set(0.14, 0.77, 0.16);
-  scarfTail.rotation.x = Math.PI / 2 - 0.12;
-  [-0.08, -0.04, 0, 0.04, 0.08].forEach((tx) => {
-    const tassel = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.07, 5), tasselMat);
-    tassel.position.set(tx, -0.65, 0);
-    scarfTail.add(tassel);
-  });
-  rabbitGroup.add(scarfTail);
+    scarfTail = new THREE.Mesh(scarfTailGeo, scarfMat);
+    scarfTail.position.set(0.14, 0.77, 0.19);
+    scarfTail.rotation.x = Math.PI / 2 - 0.12;
+    [-0.09, -0.045, 0, 0.045, 0.09].forEach((tx) => {
+      const tassel = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.009, 0.075, 5), tasselMat);
+      tassel.position.set(tx, -0.69, 0);
+      scarfTail.add(tassel);
+    });
+    rabbitGroup.add(scarfTail);
+  }
 
   // 3. Cute Expressive Head Group
   const headGroup = new THREE.Group();
@@ -775,71 +892,132 @@ export function createCuteHeroRig(
     lowerFace.position.set(0, -0.09, -0.165);
     headGroup.add(lowerFace);
 
-    // Knitted winter beanie + snow-white brim + fluffy pom-pom
-    const beanieMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.78 });
-    const brimMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 });
+    // Chunky ribbed crimson winter beanie + thick folded snow-white cuff + oversized fluffy pom-pom!
+    const beanieMat = new THREE.MeshPhysicalMaterial({
+      map: textures.knitRibMap,
+      normalMap: textures.knitRibNormal,
+      normalScale: new THREE.Vector2(1.18, 1.18),
+      color: 0xb91c1c,
+      roughness: 0.9,
+      envMapIntensity: 0.45,
+      sheen: 0.25,
+      sheenColor: new THREE.Color(0xf87171),
+    });
+    const brimMat = new THREE.MeshPhysicalMaterial({
+      map: textures.knitRibMap,
+      normalMap: textures.knitRibNormal,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      color: 0xf8fafc,
+      roughness: 0.9,
+      sheen: 0.85,
+      sheenColor: new THREE.Color(0xffffff),
+    });
     const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.27, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      new THREE.SphereGeometry(0.285, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
       beanieMat
     );
-    cap.position.set(0, 0.16, 0.02);
+    cap.position.set(0, 0.165, 0.02);
     cap.rotation.x = -0.18;
+    cap.castShadow = true;
     headGroup.add(cap);
-    const brim = new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.045, 10, 24), brimMat);
+    const brim = new THREE.Mesh(new THREE.TorusGeometry(0.265, 0.062, 14, 30), brimMat);
     brim.rotation.x = Math.PI / 2 - 0.18;
     brim.position.set(0, 0.21, -0.01);
+    brim.castShadow = true;
     headGroup.add(brim);
-    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), brimMat);
-    pom.position.set(0, 0.45, 0.05);
-    headGroup.add(pom);
+    // Multi-puff fluffy pom-pom so silhouette looks super cozy from front & back
+    const pomCenter = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 12), brimMat);
+    pomCenter.position.set(0, 0.465, 0.06);
+    headGroup.add(pomCenter);
+    [
+      [-0.048, 0.46, 0.055],
+      [0.048, 0.46, 0.055],
+      [0, 0.49, 0.095],
+      [0, 0.48, 0.01],
+    ].forEach(([px, py, pz]) => {
+      const fluff = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), brimMat);
+      fluff.position.set(px, py, pz);
+      headGroup.add(fluff);
+    });
   } else if (characterId === 'cow') {
-    // Bold asymmetric black cow spots on eye + crown + cheek
-    const eyePatch = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 12), accentMat);
-    eyePatch.scale.set(1.08, 1.15, 0.46);
-    eyePatch.position.set(0.135, 0.06, -0.25);
-    headGroup.add(eyePatch);
-
-    const sideSpot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), accentMat);
-    sideSpot.scale.set(0.7, 1.0, 0.9);
-    sideSpot.position.set(-0.24, 0.14, -0.05);
-    headGroup.add(sideSpot);
+    // Charcoal patches framing BOTH eyes + playful crown cow spot & back-of-head spot (like portrait!)
+    [-1, 1].forEach((side) => {
+      const eyePatch = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12), accentMat);
+      eyePatch.scale.set(1.06, 1.12, 0.48);
+      eyePatch.position.set(side * 0.132, 0.052, -0.242);
+      headGroup.add(eyePatch);
+    });
+    const backHeadSpot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), accentMat);
+    backHeadSpot.scale.set(1.15, 0.85, 0.45);
+    backHeadSpot.position.set(-0.08, 0.1, 0.27);
+    headGroup.add(backHeadSpot);
+    // Soft fluffy curly cream forelock tuft between horns
+    [-0.04, 0, 0.045].forEach((tx, idx) => {
+      const curl = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), furMat);
+      curl.scale.set(0.95, 1.25, 1.1);
+      curl.position.set(tx, 0.345 + (idx === 1 ? 0.025 : 0), -0.05);
+      curl.rotation.z = tx * 4;
+      headGroup.add(curl);
+    });
   } else if (characterId === 'cat') {
-    // Distinct dark ginger tabby forehead "M" stripes + cheek tiger whiskers marks
-    [-0.055, 0, 0.055].forEach((sx, idx) => {
-      const stripe = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.09, 4, 6), browMat);
-      stripe.position.set(sx, 0.25 - Math.abs(idx - 1) * 0.015, -0.212);
+    // Rich ginger tabby forehead "M" + back-of-head stripes + fluffy cream cheek ruffs!
+    [-0.06, 0, 0.06].forEach((sx, idx) => {
+      const stripe = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.105, 5, 7), browMat);
+      stripe.position.set(sx, 0.25 - Math.abs(idx - 1) * 0.018, -0.215);
       stripe.rotation.x = 0.72;
       headGroup.add(stripe);
     });
+    // Rear head tabby stripes visible from gameplay chase camera
+    [-0.09, 0, 0.09].forEach((sx, idx) => {
+      const rearStripe = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.14 - Math.abs(idx - 1) * 0.02, 5, 7), browMat);
+      rearStripe.position.set(sx, 0.12, 0.285);
+      rearStripe.rotation.x = -0.25;
+      headGroup.add(rearStripe);
+    });
     [-1, 1].forEach((side) => {
       [-0.03, -0.085].forEach((cy) => {
-        const cheekStripe = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.085, 4, 6), browMat);
-        cheekStripe.position.set(side * 0.275, cy, -0.175);
+        const cheekStripe = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.095, 4, 6), browMat);
+        cheekStripe.position.set(side * 0.278, cy, -0.175);
         cheekStripe.rotation.z = Math.PI / 2 - side * 0.18;
         cheekStripe.rotation.y = -side * 0.45;
         headGroup.add(cheekStripe);
       });
+      // Fluffy cheek ruff tufts peeking horizontally past head
+      [-0.04, -0.1].forEach((ty, tidx) => {
+        const ruff = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.15, 7), tidx === 1 ? softCreamMat : furMat);
+        ruff.position.set(side * 0.34, ty, -0.02);
+        ruff.rotation.z = -side * (1.35 + tidx * 0.22);
+        headGroup.add(ruff);
+      });
     });
   } else if (characterId === 'red_panda') {
-    // Classic red panda snowy cheek mask + soft warm russet outer cheek markings + bamboo sprig
-    const cheekMarkMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.72 });
+    // Classic red panda snowy cheek mask + bright white eyebrow arches + dark teardrop streaks!
+    const cheekMarkMat = new THREE.MeshStandardMaterial({ color: 0x6b270e, roughness: 0.72 });
     [-1, 1].forEach((side) => {
-      const whiteCheek = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 12), accentMat);
-      whiteCheek.scale.set(1.15, 0.88, 0.72);
-      whiteCheek.position.set(side * 0.135, -0.065, -0.22);
+      const whiteCheek = new THREE.Mesh(new THREE.SphereGeometry(0.165, 16, 12), accentMat);
+      whiteCheek.scale.set(1.22, 0.9, 0.74);
+      whiteCheek.position.set(side * 0.145, -0.068, -0.22);
       headGroup.add(whiteCheek);
 
-      const pandaMark = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.052, 6, 8), cheekMarkMat);
-      pandaMark.position.set(side * 0.155, -0.032, -0.282);
+      // Rounded cheek fur tuft sticking out at sides
+      const sideFluff = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.14, 7), accentMat);
+      sideFluff.position.set(side * 0.33, -0.06, -0.04);
+      sideFluff.rotation.z = -side * 1.45;
+      headGroup.add(sideFluff);
+
+      const pandaMark = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.058, 6, 8), cheekMarkMat);
+      pandaMark.position.set(side * 0.158, -0.032, -0.285);
       pandaMark.rotation.z = -side * 0.42;
       headGroup.add(pandaMark);
     });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.55 });
-    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), leafMat);
-    leaf.scale.set(1.7, 0.35, 0.8);
-    leaf.position.set(-0.22, 0.33, -0.1);
-    leaf.rotation.z = 0.55;
-    headGroup.add(leaf);
+  } else if (characterId === 'dog') {
+    // Lush golden fluffy mountain puppy cheek & crown tufts (clearly readable from behind too!)
+    [-1, 1].forEach((side) => {
+      const fluff = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), furMat);
+      fluff.scale.set(1.25, 0.95, 0.9);
+      fluff.position.set(side * 0.27, -0.08, 0.02);
+      headGroup.add(fluff);
+    });
   }
 
   // Plump Smooth Cloud Cheeks (smaller/sleeker for penguin so it reads clearly as a bird)
@@ -965,9 +1143,27 @@ export function createCuteHeroRig(
 
     const smileGeo = new THREE.ExtrudeGeometry(smileShape, { depth: 0.02, bevelEnabled: false });
     const smileMesh = new THREE.Mesh(smileGeo, mouthDarkMat);
-    smileMesh.position.set(0, -0.102, characterId === 'cow' || characterId === 'dog' ? -0.415 : -0.355);
+    const smileZ = characterId === 'cow' || characterId === 'dog' ? -0.415 : -0.355;
+    smileMesh.position.set(0, -0.102, smileZ);
     smileMesh.rotation.x = 0.14;
     headGroup.add(smileMesh);
+
+    if (characterId === 'rabbit' || characterId === 'mouse') {
+      // Cute paired white front buck teeth matching portrait smiles!
+      [-0.017, 0.017].forEach((tx) => {
+        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.032, 0.016), toothMat);
+        tooth.position.set(tx, -0.108, smileZ - 0.008);
+        headGroup.add(tooth);
+      });
+    } else if (characterId === 'cat') {
+      // Tiny playful kitten fangs
+      [-0.034, 0.034].forEach((tx) => {
+        const fang = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.026, 6), toothMat);
+        fang.rotation.x = Math.PI;
+        fang.position.set(tx, -0.106, smileZ - 0.006);
+        headGroup.add(fang);
+      });
+    }
 
     const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.046, 14, 10), tongueMat);
     tongue.scale.set(characterId === 'dog' ? 1.35 : 1.2, characterId === 'dog' ? 1.05 : 0.58, 0.65);
@@ -1059,13 +1255,14 @@ export function createCuteHeroRig(
     });
 
     if (characterId === 'red_panda' || characterId === 'dog') {
-      const browDot = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), browMat);
-      browDot.scale.set(1.25, 0.78, 0.55);
-      browDot.position.set(side * 0.004, 0.105, -0.028);
+      const browDot = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), browMat);
+      browDot.scale.set(characterId === 'red_panda' ? 1.45 : 1.3, 0.72, 0.58);
+      browDot.position.set(side * 0.008, 0.11, -0.024);
+      browDot.rotation.z = side * (characterId === 'red_panda' ? 0.35 : 0.22);
       eyeSocket.add(browDot);
     } else if (characterId !== 'penguin') {
       const brow = new THREE.Mesh(
-        new THREE.TorusGeometry(0.122, 0.0055, 6, 16, Math.PI * 0.42),
+        new THREE.TorusGeometry(0.122, 0.006, 6, 16, Math.PI * 0.42),
         browMat
       );
       brow.position.set(side * 0.004, 0.072, -0.03);
@@ -1185,37 +1382,63 @@ export function createCuteHeroRig(
     }
 
     if (characterId === 'dog') {
-      // Fluffy dark-brown floppy mountain puppy ears hanging down by the cheeks
-      earPivot.position.set(side * 0.25, 0.18, -0.02);
-      const earDrop = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.26, 8, 12), accentMat);
-      earDrop.scale.set(0.95, 1.0, 0.55);
-      earDrop.position.set(side * 0.06, -0.15, 0.02);
-      earDrop.rotation.z = side * 0.28;
+      // Feathered chocolate-brown floppy mountain puppy ears curving gracefully down by cheeks
+      earPivot.position.set(side * 0.255, 0.19, -0.01);
+      const earDrop = new THREE.Mesh(new THREE.CapsuleGeometry(0.118, 0.29, 8, 14), accentMat);
+      earDrop.scale.set(0.95, 1.0, 0.58);
+      earDrop.position.set(side * 0.075, -0.15, 0.02);
+      earDrop.rotation.z = side * 0.34;
       earDrop.castShadow = true;
       earPivot.add(earDrop);
+      const earTipPuff = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), accentMat);
+      earTipPuff.scale.set(1.05, 0.9, 0.58);
+      earTipPuff.position.set(side * 0.14, -0.29, 0.02);
+      earPivot.add(earTipPuff);
       return earPivot;
     }
 
     if (characterId === 'cow') {
-      // Floppy spotted cow ears + yellow farm ear-tag + curved cream cow horns
-      earPivot.position.set(side * 0.27, 0.16, 0);
-      const cowEar = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), accentMat);
-      cowEar.scale.set(1.5, 0.64, 0.45);
-      cowEar.position.set(side * 0.095, -0.03, 0);
-      cowEar.rotation.z = side * 0.25;
+      // Plush horizontal spotted cow ears with pink interiors + dangling shiny golden brass bell + curved smooth baby horns!
+      earPivot.position.set(side * 0.275, 0.16, 0);
+      const cowEar = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 12), accentMat);
+      cowEar.scale.set(1.55, 0.66, 0.48);
+      cowEar.position.set(side * 0.105, -0.02, 0);
+      cowEar.rotation.z = side * 0.2;
+      cowEar.castShadow = true;
       earPivot.add(cowEar);
 
+      const cowInnerEar = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 8), innerEarMat);
+      cowInnerEar.scale.set(1.38, 0.46, 0.32);
+      cowInnerEar.position.set(side * 0.105, -0.025, -0.042);
+      cowInnerEar.rotation.z = side * 0.2;
+      earPivot.add(cowInnerEar);
+
       if (side === -1) {
-        const tag = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.018), goldBellMat);
-        tag.position.set(side * 0.11, -0.095, -0.025);
-        earPivot.add(tag);
+        // Hanging brass ring + classic alpine cowbell on left ear (matching portrait!)
+        const bellRing = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.005, 6, 12), goldBellMat);
+        bellRing.position.set(side * 0.13, -0.08, -0.015);
+        earPivot.add(bellRing);
+        const bellBody = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.056, 0.088, 14), goldBellMat);
+        bellBody.position.set(side * 0.13, -0.145, -0.015);
+        bellBody.castShadow = true;
+        earPivot.add(bellBody);
+        const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), goldBellMat);
+        clapper.position.set(side * 0.13, -0.194, -0.015);
+        earPivot.add(clapper);
       }
 
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.056, 0.19, 10), tasselMat);
-      horn.position.set(-side * 0.08, 0.16, -0.02);
-      horn.rotation.z = side * 0.34;
-      horn.rotation.x = -0.14;
-      earPivot.add(horn);
+      // Smooth gently curved rounded cream calf horn
+      const hornCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-side * 0.085, 0.11, -0.02),
+        new THREE.Vector3(-side * 0.115, 0.2, -0.025),
+        new THREE.Vector3(-side * 0.078, 0.275, -0.03),
+      ]);
+      const hornMesh = new THREE.Mesh(new THREE.TubeGeometry(hornCurve, 10, 0.04, 10, false), tasselMat);
+      hornMesh.castShadow = true;
+      earPivot.add(hornMesh);
+      const hornTip = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), tasselMat);
+      hornTip.position.set(-side * 0.078, 0.275, -0.03);
+      earPivot.add(hornTip);
       return earPivot;
     }
 

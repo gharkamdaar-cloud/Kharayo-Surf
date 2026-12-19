@@ -1,14 +1,17 @@
 import React from 'react';
-import { Award, Home, Pause, Play, RotateCcw, ShoppingBag } from 'lucide-react';
+import { Award, Cloud, Home, Pause, Play, RotateCcw, Settings, ShoppingBag, Trophy } from 'lucide-react';
 import type { GameState, RunSummary } from '../game/types';
 
 interface StatusModalProps {
   gameState: GameState;
   summary: RunSummary | null;
   coinsBank: number;
+  isOnlineSynced?: boolean;
   onResume: () => void;
   onRestart: () => void;
   onOpenShop: () => void;
+  onOpenSettings: () => void;
+  onOpenLeaderboard: () => void;
   onTitle: () => void;
 }
 
@@ -16,9 +19,12 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   gameState,
   summary,
   coinsBank,
+  isOnlineSynced,
   onResume,
   onRestart,
   onOpenShop,
+  onOpenSettings,
+  onOpenLeaderboard,
   onTitle,
 }) => {
   if (gameState !== 'paused' && gameState !== 'gameover') return null;
@@ -121,21 +127,37 @@ export const StatusModal: React.FC<StatusModalProps> = ({
           )}
 
           {!isPaused && (
-            <button
-              type="button"
-              data-testid="gameover-shop"
-              onClick={onOpenShop}
-              className="touch-manipulation flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-400 hover:bg-sky-300 active:scale-95 py-3 font-display text-base font-extrabold text-slate-950 border-2 border-slate-950 shadow-[0_4px_0_#0f172a] transition-transform"
-            >
-              <ShoppingBag className="h-4.5 w-4.5" aria-hidden="true" />
-              <span>
-                Shop <span className="font-mono-num">({coinsBank} Coins)</span>
-              </span>
-            </button>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                data-testid="gameover-shop"
+                onClick={onOpenShop}
+                className="touch-manipulation flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-2xl bg-sky-400 hover:bg-sky-300 active:scale-95 py-3 px-2 font-display text-sm sm:text-base font-extrabold text-slate-950 border-2 border-slate-950 shadow-[0_4px_0_#0f172a] transition-transform cursor-pointer whitespace-nowrap"
+              >
+                <ShoppingBag className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                <span>Shop ({coinsBank})</span>
+              </button>
+              <button
+                type="button"
+                data-testid="gameover-leaderboard"
+                onClick={onOpenLeaderboard}
+                className="touch-manipulation flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-2xl bg-emerald-400 hover:bg-emerald-300 active:scale-95 py-3 px-2 font-display text-sm sm:text-base font-extrabold text-slate-950 border-2 border-slate-950 shadow-[0_4px_0_#0f172a] transition-transform cursor-pointer whitespace-nowrap"
+              >
+                <Trophy className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                <span>Leaderboard</span>
+              </button>
+            </div>
           )}
 
-          <div className={isPaused ? 'grid grid-cols-2 gap-2.5' : 'flex flex-col'}>
-            {isPaused && (
+          {!isPaused && isOnlineSynced && (
+            <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-emerald-300">
+              <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Score & coins synced online</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {isPaused ? (
               <button
                 type="button"
                 onClick={onRestart}
@@ -143,6 +165,16 @@ export const StatusModal: React.FC<StatusModalProps> = ({
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 <span>Restart</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="gameover-settings"
+                onClick={onOpenSettings}
+                className="touch-manipulation flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-slate-800 hover:bg-slate-700 active:scale-95 py-3 text-sm font-bold text-white border border-white/15 transition-transform whitespace-nowrap"
+              >
+                <Settings className="h-4 w-4" aria-hidden="true" />
+                <span>Settings</span>
               </button>
             )}
 
@@ -155,6 +187,18 @@ export const StatusModal: React.FC<StatusModalProps> = ({
               <span>Title Menu</span>
             </button>
           </div>
+
+          {isPaused && (
+            <button
+              type="button"
+              data-testid="pause-settings"
+              onClick={onOpenSettings}
+              className="touch-manipulation flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-slate-800 hover:bg-slate-700 active:scale-95 py-2.5 text-sm font-bold text-amber-200 border border-amber-400/35 transition-transform whitespace-nowrap"
+            >
+              <Settings className="h-4 w-4" aria-hidden="true" />
+              <span>Settings (Music & Display)</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

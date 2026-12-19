@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Compass, Lock, ShoppingBag, Users, X } from 'lucide-react';
+import { CHARACTER_IMAGES } from '../game/characterImages';
 import { LOCATION_IMAGES } from '../game/locationImages';
 import { SHOP_CHARACTERS, SHOP_LOCATIONS } from '../game/rules';
 import type { BiomeType, CharacterId, PlayerProgress } from '../game/types';
@@ -12,144 +13,45 @@ interface ShopModalProps {
   onSelectLocation: (locationId: BiomeType) => void;
 }
 
-export const AnimalPortrait: React.FC<{ id: CharacterId; className?: string }> = ({
-  id,
-  className = 'h-12 w-12 shrink-0',
-}) => {
-  switch (id) {
-    case 'mouse':
-      return (
-        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-          <circle cx="15" cy="17" r="12" fill="#7b8089" stroke="#0f172a" strokeWidth="2.5" />
-          <circle cx="49" cy="17" r="12" fill="#7b8089" stroke="#0f172a" strokeWidth="2.5" />
-          <circle cx="15" cy="17" r="7.5" fill="#f9a8d4" />
-          <circle cx="49" cy="17" r="7.5" fill="#f9a8d4" />
-          <circle cx="32" cy="36" r="18.5" fill="#7b8089" stroke="#0f172a" strokeWidth="2.5" />
-          <ellipse cx="32" cy="42" rx="11" ry="8" fill="#e8e4df" />
-          <circle cx="24" cy="32" r="3.2" fill="#0f172a" />
-          <circle cx="40" cy="32" r="3.2" fill="#0f172a" />
-          <circle cx="23" cy="30.8" r="1.1" fill="#ffffff" />
-          <circle cx="39" cy="30.8" r="1.1" fill="#ffffff" />
-          <ellipse cx="20" cy="39" rx="3.5" ry="2" fill="#fda4af" opacity="0.75" />
-          <ellipse cx="44" cy="39" rx="3.5" ry="2" fill="#fda4af" opacity="0.75" />
-          <ellipse cx="32" cy="40" rx="3.6" ry="2.6" fill="#f43f7a" />
-          <path d="M27 45 Q32 49 37 45" fill="none" stroke="#0f172a" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      );
-    case 'cat':
-      return (
-        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-          <path d="M12 31 L16 8 L29 21 Z" fill="#f49338" stroke="#0f172a" strokeWidth="2.5" strokeLinejoin="round" />
-          <path d="M52 31 L48 8 L35 21 Z" fill="#f49338" stroke="#0f172a" strokeWidth="2.5" strokeLinejoin="round" />
-          <path d="M15 14 L16 8 L21 13 Z" fill="#9a3412" />
-          <path d="M49 14 L48 8 L43 13 Z" fill="#9a3412" />
-          <path d="M16 26 L18.5 14 L26 22 Z" fill="#fda4af" />
-          <path d="M48 26 L45.5 14 L38 22 Z" fill="#fda4af" />
-          <circle cx="32" cy="37" r="19" fill="#f49338" stroke="#0f172a" strokeWidth="2.5" />
-          <ellipse cx="32" cy="44" rx="10" ry="7" fill="#fff4e0" />
-          <path d="M28 21 L28 26 M32 19 L32 26 M36 21 L36 26" stroke="#7c2d12" strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M14 36 L19 37 M14 40 L19 40 M50 36 L45 37 M50 40 L45 40" stroke="#7c2d12" strokeWidth="2" strokeLinecap="round" />
-          <circle cx="24" cy="35" r="3.8" fill="#34d399" stroke="#0f172a" strokeWidth="1.2" />
-          <circle cx="40" cy="35" r="3.8" fill="#34d399" stroke="#0f172a" strokeWidth="1.2" />
-          <ellipse cx="24" cy="35" rx="1.2" ry="2.8" fill="#0f172a" />
-          <ellipse cx="40" cy="35" rx="1.2" ry="2.8" fill="#0f172a" />
-          <polygon points="32,42 29,39 35,39" fill="#f43f7a" />
-          <path d="M27 45 Q32 49 37 45" fill="none" stroke="#0f172a" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      );
-    case 'penguin':
-      return (
-        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-          <circle cx="32" cy="37" r="19" fill="#162235" stroke="#0f172a" strokeWidth="2.5" />
-          <path d="M19 41 C19 28 27 26 32 32 C37 26 45 28 45 41 C45 50 39 54 32 54 C25 54 19 50 19 41 Z" fill="#fafcff" />
-          <path d="M16 26 C18 11 46 11 48 26 Z" fill="#dc2626" stroke="#0f172a" strokeWidth="2.2" />
-          <rect x="14" y="23" width="36" height="6" rx="3" fill="#f8fafc" stroke="#0f172a" strokeWidth="2" />
-          <circle cx="32" cy="10" r="5" fill="#f8fafc" stroke="#0f172a" strokeWidth="2" />
-          <path d="M16 29 L12 24 M48 29 L52 24" stroke="#facc15" strokeWidth="2.5" strokeLinecap="round" />
-          <circle cx="24.5" cy="37" r="3" fill="#0f172a" />
-          <circle cx="39.5" cy="37" r="3" fill="#0f172a" />
-          <circle cx="23.5" cy="35.8" r="1" fill="#ffffff" />
-          <circle cx="38.5" cy="35.8" r="1" fill="#ffffff" />
-          <polygon points="32,46 26,40 38,40" fill="#f97316" stroke="#0f172a" strokeWidth="1.8" strokeLinejoin="round" />
-        </svg>
-      );
-    case 'dog':
-      return (
-        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-          <ellipse cx="12" cy="35" rx="7" ry="14" transform="rotate(14 12 35)" fill="#5c3012" stroke="#0f172a" strokeWidth="2.5" />
-          <ellipse cx="52" cy="35" rx="7" ry="14" transform="rotate(-14 52 35)" fill="#5c3012" stroke="#0f172a" strokeWidth="2.5" />
-          <circle cx="32" cy="35" r="19" fill="#d4833b" stroke="#0f172a" strokeWidth="2.5" />
-          <circle cx="24" cy="26" r="2.6" fill="#fff3db" />
-          <circle cx="40" cy="26" r="2.6" fill="#fff3db" />
-          <ellipse cx="32" cy="43" rx="11.5" ry="8.5" fill="#fff3db" />
-          <circle cx="24" cy="32" r="3.2" fill="#0f172a" />
-          <circle cx="40" cy="32" r="3.2" fill="#0f172a" />
-          <circle cx="23" cy="30.8" r="1.1" fill="#ffffff" />
-          <circle cx="39" cy="30.8" r="1.1" fill="#ffffff" />
-          <ellipse cx="32" cy="39.5" rx="4.4" ry="3" fill="#1c120c" />
-          <ellipse cx="33" cy="49" rx="3.2" ry="4" fill="#ef6c84" stroke="#0f172a" strokeWidth="1.4" />
-          <path d="M27 44 Q32 48 37 44" fill="none" stroke="#0f172a" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      );
-    case 'cow':
-      return (
-        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-          <path d="M18 19 Q13 9 22 11" fill="#fef3c7" stroke="#0f172a" strokeWidth="2.5" strokeLinecap="round" />
-          <path d="M46 19 Q51 9 42 11" fill="#fef3c7" stroke="#0f172a" strokeWidth="2.5" strokeLinecap="round" />
-          <ellipse cx="11" cy="27" rx="7.5" ry="4.2" transform="rotate(-16 11 27)" fill="#1f2937" stroke="#0f172a" strokeWidth="2.2" />
-          <rect x="8" y="29" width="4" height="5" rx="1" fill="#fbbf24" stroke="#0f172a" strokeWidth="1" />
-          <ellipse cx="53" cy="27" rx="7.5" ry="4.2" transform="rotate(16 53 27)" fill="#1f2937" stroke="#0f172a" strokeWidth="2.2" />
-          <circle cx="32" cy="34" r="19" fill="#fffdf8" stroke="#0f172a" strokeWidth="2.5" />
-          <circle cx="40" cy="30" r="7" fill="#1f2937" />
-          <circle cx="23.5" cy="31" r="3" fill="#0f172a" />
-          <circle cx="40.5" cy="31" r="3" fill="#ffffff" />
-          <circle cx="40.5" cy="31" r="1.8" fill="#0f172a" />
-          <ellipse cx="32" cy="43.5" rx="14" ry="8.5" fill="#fbcfe8" stroke="#0f172a" strokeWidth="2" />
-          <circle cx="26.5" cy="42.5" r="1.8" fill="#3a1019" />
-          <circle cx="37.5" cy="42.5" r="1.8" fill="#3a1019" />
-        </svg>
-      );
-    case 'red_panda':
-      return (
-        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-          <circle cx="16" cy="20" r="9" fill="#fff8ef" stroke="#0f172a" strokeWidth="2.5" />
-          <circle cx="48" cy="20" r="9" fill="#fff8ef" stroke="#0f172a" strokeWidth="2.5" />
-          <circle cx="16" cy="20" r="5" fill="#231611" />
-          <circle cx="48" cy="20" r="5" fill="#231611" />
-          <circle cx="32" cy="36" r="19" fill="#c94212" stroke="#0f172a" strokeWidth="2.5" />
-          <ellipse cx="22" cy="41" rx="7.5" ry="5.5" fill="#fff8ef" />
-          <ellipse cx="42" cy="41" rx="7.5" ry="5.5" fill="#fff8ef" />
-          <ellipse cx="32" cy="43" rx="7" ry="5.5" fill="#fff8ef" />
-          <path d="M23 36 L21 44 M41 36 L43 44" stroke="#231611" strokeWidth="3.5" strokeLinecap="round" />
-          <circle cx="24" cy="26" r="2.5" fill="#fff8ef" />
-          <circle cx="40" cy="26" r="2.5" fill="#fff8ef" />
-          <circle cx="24" cy="34" r="3" fill="#0f172a" />
-          <circle cx="40" cy="34" r="3" fill="#0f172a" />
-          <circle cx="23" cy="32.8" r="1" fill="#ffffff" />
-          <circle cx="39" cy="32.8" r="1" fill="#ffffff" />
-          <ellipse cx="32" cy="41" rx="3.2" ry="2.4" fill="#18110e" />
-        </svg>
-      );
-    case 'rabbit':
-    default:
-      return (
-        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-          <ellipse cx="23" cy="17" rx="5.5" ry="13" transform="rotate(-10 23 17)" fill="#fffdfb" stroke="#0f172a" strokeWidth="2.4" />
-          <ellipse cx="41" cy="17" rx="5.5" ry="13" transform="rotate(10 41 17)" fill="#fffdfb" stroke="#0f172a" strokeWidth="2.4" />
-          <ellipse cx="23" cy="18" rx="2.8" ry="8.5" transform="rotate(-10 23 18)" fill="#f9a8d4" />
-          <ellipse cx="41" cy="18" rx="2.8" ry="8.5" transform="rotate(10 41 18)" fill="#f9a8d4" />
-          <circle cx="32" cy="40" r="18" fill="#fffdfb" stroke="#0f172a" strokeWidth="2.5" />
-          <circle cx="24" cy="37" r="3.2" fill="#0f172a" />
-          <circle cx="40" cy="37" r="3.2" fill="#0f172a" />
-          <circle cx="23" cy="35.8" r="1.1" fill="#ffffff" />
-          <circle cx="39" cy="35.8" r="1.1" fill="#ffffff" />
-          <ellipse cx="20" cy="43" rx="3.4" ry="2" fill="#fda4af" opacity="0.85" />
-          <ellipse cx="44" cy="43" rx="3.4" ry="2" fill="#fda4af" opacity="0.85" />
-          <ellipse cx="32" cy="42" rx="3" ry="2" fill="#f47292" />
-          <path d="M27 46 Q32 50 37 46" fill="none" stroke="#0f172a" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      );
+const AnimalFallbackAvatar: React.FC<{ id: CharacterId; className: string }> = ({ id, className }) => {
+  const charMeta = SHOP_CHARACTERS.find((c) => c.id === id);
+  return (
+    <div
+      className={`flex items-center justify-center font-display font-extrabold text-white ${className}`}
+      style={{
+        background: `radial-gradient(circle at 30% 30%, ${charMeta?.accent ?? '#38bdf8'}aa, #0f172a 90%)`,
+      }}
+      aria-hidden="true"
+    >
+      {(charMeta?.name ?? id).charAt(0).toUpperCase()}
+    </div>
+  );
+};
+
+export const AnimalPortrait: React.FC<{
+  id: CharacterId;
+  name?: string;
+  className?: string;
+}> = ({ id, name, className = 'h-full w-full' }) => {
+  const [failedId, setFailedId] = useState<CharacterId | null>(null);
+  const src = CHARACTER_IMAGES[id];
+  const label = name ?? SHOP_CHARACTERS.find((c) => c.id === id)?.name ?? id;
+
+  if (!src || failedId === id) {
+    return <AnimalFallbackAvatar id={id} className={className} />;
   }
+
+  return (
+    <img
+      src={src}
+      alt={label}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailedId(id)}
+      className={`block object-cover object-top select-none ${className}`}
+    />
+  );
 };
 
 export const LocationEmblem: React.FC<{
@@ -257,8 +159,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         {/* Active Loadout Strip (Unboxed Hairline Summary) */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 bg-slate-900/90 border-b border-white/10 px-4 py-2.5 sm:px-6 text-xs sm:text-sm">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-500/20 border border-sky-400/40">
-              <AnimalPortrait id={activeChar.id} className="h-6 w-6" />
+            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-full border-2 border-sky-400/70 bg-slate-950 shadow-sm">
+              <AnimalPortrait id={activeChar.id} name={activeChar.name} className="h-full w-full" />
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block leading-none">
@@ -348,14 +250,14 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       aria-hidden="true"
                     />
 
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-3.5 min-w-0">
                       <div
-                        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-slate-950 shadow-inner"
+                        className="h-[74px] w-[74px] sm:h-[86px] sm:w-[86px] shrink-0 overflow-hidden rounded-2xl border-2 border-slate-950 bg-slate-950 shadow-[0_4px_12px_rgba(2,6,23,0.45)]"
                         style={{
-                          background: `radial-gradient(circle at 30% 30%, ${char.accent}66, #0f172a 85%)`,
+                          boxShadow: `0 0 0 2px ${char.accent}66, 0 4px 12px rgba(2,6,23,0.45)`,
                         }}
                       >
-                        <AnimalPortrait id={char.id} className="h-11 w-11" />
+                        <AnimalPortrait id={char.id} name={char.name} className="h-full w-full" />
                       </div>
                       <div className="min-w-0">
                         <div className="font-display text-base font-extrabold text-white leading-tight truncate">
