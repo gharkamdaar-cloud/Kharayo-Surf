@@ -1664,6 +1664,69 @@ export class SledAudioEngine {
     });
   }
 
+  public playWingsPickup(): void {
+    if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    [587.33, 739.99, 880, 1174.66, 1479.98].forEach((hz, idx) => {
+      if (!this.ctx || !this.sfxTarget) return;
+      const t = now + idx * 0.05;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(hz, t);
+      osc.frequency.exponentialRampToValueAtTime(hz * 1.15, t + 0.24);
+      gain.gain.setValueAtTime(0.085, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+      osc.connect(gain);
+      gain.connect(this.sfxTarget);
+      if (this.echoSend) gain.connect(this.echoSend);
+      osc.start(t);
+      osc.stop(t + 0.34);
+    });
+  }
+
+  public playOverdrivePickup(): void {
+    if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    [220, 440, 880, 1320].forEach((hz, idx) => {
+      if (!this.ctx || !this.sfxTarget) return;
+      const t = now + idx * 0.032;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(3200, t);
+      osc.frequency.setValueAtTime(hz, t);
+      osc.frequency.exponentialRampToValueAtTime(hz * 1.5, t + 0.22);
+      gain.gain.setValueAtTime(0.075, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.sfxTarget);
+      if (this.echoSend) gain.connect(this.echoSend);
+      osc.start(t);
+      osc.stop(t + 0.28);
+    });
+  }
+
+  public playObstacleSmash(): void {
+    if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.16);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(this.sfxTarget);
+    if (this.echoSend) gain.connect(this.echoSend);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
   public playShieldBreak(): void {
     if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;

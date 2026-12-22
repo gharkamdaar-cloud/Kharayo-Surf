@@ -1,11 +1,11 @@
 import type { CharacterId } from './types';
-import rabbitImg from '../assets/images/char_rabbit_portrait.jpg';
-import mouseImg from '../assets/images/char_mouse_1797700662726.jpg';
-import catImg from '../assets/images/char_cat_1797700662702.jpg';
-import penguinImg from '../assets/images/char_penguin_1797700663499.jpg';
-import dogImg from '../assets/images/char_dog_1797700664263.jpg';
-import cowImg from '../assets/images/char_cow_1797700663129.jpg';
-import redPandaImg from '../assets/images/char_red_panda_1797700663452.jpg';
+import rabbitImg from '../assets/images/char_rabbit.webp';
+import mouseImg from '../assets/images/char_mouse.webp';
+import catImg from '../assets/images/char_cat.webp';
+import penguinImg from '../assets/images/char_penguin.webp';
+import dogImg from '../assets/images/char_dog.webp';
+import cowImg from '../assets/images/char_cow.webp';
+import redPandaImg from '../assets/images/char_red_panda.webp';
 
 export const CHARACTER_IMAGES: Record<CharacterId, string> = {
   rabbit: rabbitImg,
@@ -16,3 +16,15 @@ export const CHARACTER_IMAGES: Record<CharacterId, string> = {
   cow: cowImg,
   red_panda: redPandaImg,
 };
+
+let charactersPreloaded = false;
+
+export function preloadCharacterImages(): void {
+  if (charactersPreloaded || typeof Image === 'undefined') return;
+  charactersPreloaded = true;
+  for (const url of new Set(Object.values(CHARACTER_IMAGES))) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+  }
+}

@@ -2,6 +2,8 @@ import type {
   BiomeType,
   CharacterId,
   CollectibleSpec,
+  DiamondPackItem,
+  EquipmentKind,
   GameSettings,
   GraphicsQuality,
   MusicTrackId,
@@ -18,17 +20,37 @@ import type {
 
 export const TRACK_HALF_WIDTH = 9.5;
 export const PLAYER_RADIUS = 0.65;
-export const BASE_FORWARD_SPEED = 20; // m/s
-export const MAX_FORWARD_SPEED = 42; // m/s
-export const BOOST_SPEED_BONUS = 14;
-export const ROCKET_SPEED_BONUS = 18;
-export const TURBO_BOOST_DURATION_SEC = 4.0;
-export const ROCKET_FLIGHT_DURATION_SEC = 6.5;
+export const BASE_FORWARD_SPEED = 13.5; // m/s (gentle, welcoming opening speed)
+export const MAX_FORWARD_SPEED = 44; // m/s (fast, thrilling late-game speed)
+export const BOOST_SPEED_BONUS = 13;
+export const ROCKET_SPEED_BONUS = 17;
+export const WINGS_SPEED_BONUS = 10;
+export const OVERDRIVE_SPEED_BONUS = 15;
+export const TURBO_BOOST_DURATION_SEC = 3.2;
+export const BOOST_CHARGE_COIN = 0.045; // ~22 coins to fill boost bar
+export const BOOST_CHARGE_CRYSTAL = 0.16; // ~6 crystals to fill boost bar
+export const BOOST_CHARGE_RAMP = 0.1;
+export const BOOST_CHARGE_NEAR_MISS = 0.08;
+export const ROCKET_FLIGHT_DURATION_SEC = 6.0;
 export const ROCKET_FLIGHT_ALTITUDE = 15.2;
 export const MAGNET_DURATION_SEC = 8.5;
 export const MAGNET_PULL_RADIUS = 13.5;
 export const MAGNET_PULL_SPEED = 28;
 export const SHIELD_DURATION_SEC = 10.0;
+export const WINGS_DURATION_SEC = 7.5;
+export const WINGS_GLIDE_GRAVITY_SCALE = 0.32;
+export const WINGS_AIR_HOP_VELOCITY = 11.2;
+export const OVERDRIVE_DURATION_SEC = 6.0;
+export const EQUIPMENT_FIRST_SEGMENT = 5; // first equipment waits until ~230m into the run
+export const EQUIPMENT_MIN_SEGMENT_GAP = 5; // minimum 5 full segments (~240m) between equipments
+export const EQUIPMENT_ORDER: readonly EquipmentKind[] = [
+  'nitro',
+  'magnet',
+  'wings',
+  'shield',
+  'rocket',
+  'lightning',
+];
 export const DOUBLE_TAP_WINDOW_MS = 320;
 export const GRAVITY = 36; // m/s^2
 export const JUMP_VELOCITY = 14.8;
@@ -98,12 +120,303 @@ export const SHOP_CHARACTERS: readonly ShopCharacterItem[] = [
 ];
 
 export const SHOP_LOCATIONS: readonly ShopLocationItem[] = [
-  { id: 'lake', name: 'Pokhara', subtitle: 'Phewa Lake & City Metro', country: 'Nepal', cost: 0, accent: '#0ea5e9' },
-  { id: 'city', name: 'Main City', subtitle: 'Skyscrapers, Trains & Light Boards', country: 'Metro', cost: 0, accent: '#06b6d4' },
-  { id: 'china', name: 'Red Palace', subtitle: 'Neon City, Pagodas & Rail', country: 'China', cost: 45, accent: '#dc2626' },
-  { id: 'india', name: 'Jaipur & Taj', subtitle: 'Marble City, Metro & Boards', country: 'India', cost: 65, accent: '#f97316' },
-  { id: 'america', name: 'Route 66', subtitle: 'Times Sq Towers, Trains & Canyon', country: 'America', cost: 80, accent: '#2563eb' },
+  { id: 'lake', name: 'Pokhara', subtitle: 'Lake Rapids · Floaty Glide Jumps', country: 'Nepal', cost: 0, diamondCost: 0, accent: '#0ea5e9' },
+  { id: 'city', name: 'Main City', subtitle: 'Neon Metro · Fast 3-Lane Rail Rush', country: 'Metro', cost: 0, diamondCost: 0, accent: '#06b6d4' },
+  { id: 'china', name: 'Red Palace', subtitle: 'Lantern Avenue · High Jump & Roofs', country: 'China', cost: 45, diamondCost: 6, accent: '#dc2626' },
+  { id: 'india', name: 'Jaipur & Taj', subtitle: 'Marble Bazaar · Treasure Coin Frenzy', country: 'India', cost: 65, diamondCost: 9, accent: '#f97316' },
+  { id: 'america', name: 'Route 66', subtitle: 'Canyon Highway · High Speed & Wind', country: 'America', cost: 80, diamondCost: 12, accent: '#2563eb' },
 ];
+
+export const DIAMOND_SHOP_PACKS: readonly DiamondPackItem[] = [
+  {
+    id: 'pouch',
+    name: 'Starter Pouch',
+    subtitle: 'Unlock your first bonus route',
+    diamonds: 10,
+    priceNpr: 50,
+    accent: '#38bdf8',
+  },
+  {
+    id: 'bag',
+    name: 'Explorer Bag',
+    subtitle: 'Great value for 2–3 World Routes',
+    diamonds: 25,
+    priceNpr: 110,
+    accent: '#22d3ee',
+    bonusLabel: '+5 Bonus',
+  },
+  {
+    id: 'chest',
+    name: 'Treasure Box',
+    subtitle: 'Best value for World Tour',
+    diamonds: 60,
+    priceNpr: 240,
+    accent: '#818cf8',
+    bonusLabel: '+15 Bonus',
+  },
+  {
+    id: 'vault',
+    name: 'Royal Vault',
+    subtitle: 'Enough for every country & more',
+    diamonds: 140,
+    priceNpr: 499,
+    accent: '#a855f7',
+    bonusLabel: '+40 Bonus',
+  },
+];
+
+export function getDiamondPackById(packId: string): DiamondPackItem | null {
+  return DIAMOND_SHOP_PACKS.find((p) => p.id === packId) ?? null;
+}
+
+export const DIAMOND_MILESTONE_INTERVAL_M = 1000;
+
+export function computeMilestoneDiamonds(distanceMeters: number): number {
+  const clean = Math.max(0, Math.floor(distanceMeters));
+  return Math.floor(clean / DIAMOND_MILESTONE_INTERVAL_M);
+}
+
+export function computeNewMilestoneDiamonds(
+  distanceMeters: number,
+  alreadyAwardedCount: number
+): number {
+  const total = computeMilestoneDiamonds(distanceMeters);
+  const awarded = Math.max(0, Math.floor(alreadyAwardedCount));
+  return Math.max(0, total - awarded);
+}
+
+/**
+ * Returns the distance milestone (e.g. 1000, 2000, 3000) falling inside a track segment
+ * (where player moves toward -Z, so distance increases from -zStart to -zEnd).
+ */
+export function getMilestoneInSegment(
+  zStart: number,
+  zEnd: number,
+  interval = DIAMOND_MILESTONE_INTERVAL_M
+): number | null {
+  if (interval <= 0) return null;
+  const dStart = Math.max(0, -zStart);
+  const dEnd = Math.max(0, -zEnd);
+  if (dEnd <= dStart) return null;
+  const k = Math.floor(dStart / interval) + 1;
+  const milestone = k * interval;
+  return milestone <= dEnd ? milestone : null;
+}
+
+export type DiamondPlacementKind = 'roof_leap' | 'ramp_apex' | 'chasm_jump' | 'edge_high_jump';
+
+export interface DiamondPlacementResult {
+  x: number;
+  y: number;
+  z: number;
+  kind: DiamondPlacementKind;
+}
+
+/**
+ * Places a real milestone 3D Diamond in a deliberately challenging, skill-based spot
+ * (above a rooftop leap, ramp apex, chasm void, or elevated outer track edge).
+ */
+export function resolveTrickyDiamondPlacement(opts: {
+  milestoneDistance: number;
+  trackHalfWidth?: number;
+  roof?: { x: number; y: number; z: number; width: number } | null;
+  ramp?: { x: number; y: number; z: number; length: number; height: number } | null;
+  hasChasm?: boolean;
+  chasmCenterZ?: number;
+  bridgeX?: number;
+}): DiamondPlacementResult {
+  const halfW = opts.trackHalfWidth ?? TRACK_HALF_WIDTH;
+  const stepIndex = Math.max(1, Math.round(opts.milestoneDistance / DIAMOND_MILESTONE_INTERVAL_M));
+  const side = stepIndex % 2 === 1 ? 1 : -1;
+
+  if (opts.roof) {
+    const edgeOffset = side * Math.min(1.8, opts.roof.width * 0.28);
+    return {
+      x: opts.roof.x + edgeOffset,
+      y: opts.roof.y + 2.35,
+      z: opts.roof.z,
+      kind: 'roof_leap',
+    };
+  }
+
+  if (opts.ramp) {
+    return {
+      x: opts.ramp.x,
+      y: opts.ramp.y + opts.ramp.height + 2.85,
+      z: opts.ramp.z - opts.ramp.length * 0.5 - 4.2,
+      kind: 'ramp_apex',
+    };
+  }
+
+  if (opts.hasChasm && opts.chasmCenterZ !== undefined) {
+    const awayFromBridge = (opts.bridgeX ?? 0) >= 0 ? -1 : 1;
+    const x = awayFromBridge * Math.min(5.2, halfW - 3.4);
+    return {
+      x,
+      y: 3.15,
+      z: opts.chasmCenterZ,
+      kind: 'chasm_jump',
+    };
+  }
+
+  // Outer edge high-jump requiring sharp steering to the far lane + timed jump
+  const edgeX = side * Math.min(6.4, halfW - 2.6);
+  return {
+    x: edgeX,
+    y: 3.35,
+    z: -opts.milestoneDistance,
+    kind: 'edge_high_jump',
+  };
+}
+
+export function formatNpr(amount: number): string {
+  const clean = Math.max(0, Math.round(amount));
+  return `Rs. ${clean.toLocaleString('en-NP')}`;
+}
+
+export interface BiomeGameplayProfile {
+  tagline: string;
+  mechanicSummary: string;
+  accentHex: string;
+  speedMultiplier: number;
+  jumpMultiplier: number;
+  gravityMultiplier: number;
+  steerMultiplier: number;
+  pickupRadiusBonus: number;
+  boostChargeMultiplier: number;
+  nearMissChargeMultiplier: number;
+  crystalBonusCoins: number;
+  comboDecayMultiplier: number;
+  crosswindX: number; // subtle lateral canyon breeze in m/s
+  chasmBonusChance: number;
+  skyTopHex: number;
+  skyMidHex: number;
+  skyHorizonHex: number;
+  fogHex: number;
+  sunHex: number;
+  hemiGroundHex: number;
+}
+
+export const BIOME_GAMEPLAY_PROFILES: Readonly<Record<'lake' | 'city' | 'china' | 'india' | 'america', BiomeGameplayProfile>> = {
+  lake: {
+    tagline: 'ALPINE LAKE GLIDE',
+    mechanicSummary: 'Floaty jumps & smooth lake carving',
+    accentHex: '#38bdf8',
+    speedMultiplier: 1.0,
+    jumpMultiplier: 1.05,
+    gravityMultiplier: 0.84,
+    steerMultiplier: 1.0,
+    pickupRadiusBonus: 0.15,
+    boostChargeMultiplier: 1.0,
+    nearMissChargeMultiplier: 1.0,
+    crystalBonusCoins: 0,
+    comboDecayMultiplier: 1.05,
+    crosswindX: 0,
+    chasmBonusChance: 0,
+    skyTopHex: 0x0c4a9e,
+    skyMidHex: 0x389be8,
+    skyHorizonHex: 0xcde8fb,
+    fogHex: 0xb8dff5,
+    sunHex: 0xffe1b0,
+    hemiGroundHex: 0x526f47,
+  },
+  city: {
+    tagline: 'EXPRESS RAIL RUSH',
+    mechanicSummary: '12% faster + snappy dodge & fast nitro',
+    accentHex: '#22d3ee',
+    speedMultiplier: 1.12,
+    jumpMultiplier: 1.0,
+    gravityMultiplier: 1.08,
+    steerMultiplier: 1.22,
+    pickupRadiusBonus: 0.0,
+    boostChargeMultiplier: 1.28,
+    nearMissChargeMultiplier: 1.35,
+    crystalBonusCoins: 0,
+    comboDecayMultiplier: 1.0,
+    crosswindX: 0,
+    chasmBonusChance: 0,
+    skyTopHex: 0x0e2a5c,
+    skyMidHex: 0x1e5c9e,
+    skyHorizonHex: 0x7dd3fc,
+    fogHex: 0x5ca4d8,
+    sunHex: 0xffe8c8,
+    hemiGroundHex: 0x2a3b52,
+  },
+  china: {
+    tagline: 'DRAGON JUMP & ROOFS',
+    mechanicSummary: 'High jumps, pagoda roofs & long combos',
+    accentHex: '#f87171',
+    speedMultiplier: 1.04,
+    jumpMultiplier: 1.2,
+    gravityMultiplier: 0.88,
+    steerMultiplier: 1.06,
+    pickupRadiusBonus: 0.15,
+    boostChargeMultiplier: 1.1,
+    nearMissChargeMultiplier: 1.15,
+    crystalBonusCoins: 1,
+    comboDecayMultiplier: 1.3,
+    crosswindX: 0,
+    chasmBonusChance: 0.05,
+    skyTopHex: 0x5b1f3a,
+    skyMidHex: 0xc25447,
+    skyHorizonHex: 0xfcd59c,
+    fogHex: 0xefc097,
+    sunHex: 0xffd28a,
+    hemiGroundHex: 0x6b3528,
+  },
+  india: {
+    tagline: 'TREASURE COIN FRENZY',
+    mechanicSummary: 'Wider coin pull & +2 crystal bonus',
+    accentHex: '#fb923c',
+    speedMultiplier: 1.02,
+    jumpMultiplier: 1.08,
+    gravityMultiplier: 0.94,
+    steerMultiplier: 1.1,
+    pickupRadiusBonus: 0.55,
+    boostChargeMultiplier: 1.18,
+    nearMissChargeMultiplier: 1.35,
+    crystalBonusCoins: 2,
+    comboDecayMultiplier: 1.2,
+    crosswindX: 0,
+    chasmBonusChance: 0,
+    skyTopHex: 0x1d4e89,
+    skyMidHex: 0xe08e5a,
+    skyHorizonHex: 0xffe0b2,
+    fogHex: 0xf4cfa5,
+    sunHex: 0xffd89b,
+    hemiGroundHex: 0x9c5a3c,
+  },
+  america: {
+    tagline: 'CANYON SPEEDWAY & WIND',
+    mechanicSummary: 'Blazing highway, chasms & crosswind',
+    accentHex: '#60a5fa',
+    speedMultiplier: 1.16,
+    jumpMultiplier: 1.12,
+    gravityMultiplier: 0.96,
+    steerMultiplier: 1.14,
+    pickupRadiusBonus: 0.1,
+    boostChargeMultiplier: 1.2,
+    nearMissChargeMultiplier: 1.25,
+    crystalBonusCoins: 1,
+    comboDecayMultiplier: 1.1,
+    crosswindX: 1.85,
+    chasmBonusChance: 0.25,
+    skyTopHex: 0x173f8f,
+    skyMidHex: 0x4b89dc,
+    skyHorizonHex: 0xfcd9a6,
+    fogHex: 0xeccca2,
+    sunHex: 0xffdfa0,
+    hemiGroundHex: 0x8f5634,
+  },
+};
+
+export function getBiomeGameplayProfile(biome: BiomeType): BiomeGameplayProfile {
+  if (biome === 'city') return BIOME_GAMEPLAY_PROFILES.city;
+  if (biome === 'china') return BIOME_GAMEPLAY_PROFILES.china;
+  if (biome === 'india') return BIOME_GAMEPLAY_PROFILES.india;
+  if (biome === 'america') return BIOME_GAMEPLAY_PROFILES.america;
+  return BIOME_GAMEPLAY_PROFILES.lake;
+}
 
 export interface DifficultyProfile {
   forwardSpeed: number;
@@ -114,19 +427,63 @@ export interface DifficultyProfile {
 
 /**
  * Computes progressive difficulty across distance traveled.
- * Opening 10-15s (~200-300m) remains welcoming and forgiving.
+ * Opens gently (slow speed, sparse static obstacles, no chasms) then ramps smoothly into fast & hard tiers.
  */
 export function getDifficultyAtDistance(distanceMeters: number): DifficultyProfile {
   const d = Math.max(0, distanceMeters);
-  const progress = Math.min(1, d / 1800);
+  const progress = Math.min(1, d / 2200);
   const rampEase = progress * progress * (3 - 2 * progress); // smoothstep
 
   return {
     forwardSpeed: BASE_FORWARD_SPEED + (MAX_FORWARD_SPEED - BASE_FORWARD_SPEED) * rampEase,
-    obstacleDensity: d < 120 ? 0.32 : 0.38 + 0.48 * rampEase,
-    movingHazardChance: d < 220 ? 0.12 : 0.2 + 0.4 * rampEase,
-    chasmChance: d < 260 ? 0 : 0.18 + 0.28 * rampEase,
+    obstacleDensity: d < 160 ? 0.18 + (d / 160) * 0.1 : Math.min(0.92, 0.28 + 0.64 * rampEase),
+    movingHazardChance: d < 180 ? 0 : Math.min(0.68, 0.08 + 0.6 * rampEase),
+    chasmChance: d < 360 ? 0 : Math.min(0.46, 0.12 + 0.34 * rampEase),
   };
+}
+
+/**
+ * Selects at most one boost/utility equipment for a track segment, enforcing a calm opening delay,
+ * spaced-out cooldown gap between spawns, and variety so equipments never dump all at once.
+ */
+export function pickNextEquipmentSpawn(
+  segmentIndex: number,
+  lastEquipSegment: number,
+  lastEquipKind: EquipmentKind | null,
+  rng: () => number = Math.random
+): EquipmentKind | null {
+  if (segmentIndex < EQUIPMENT_FIRST_SEGMENT) return null;
+
+  const gap = segmentIndex - lastEquipSegment;
+  if (lastEquipSegment >= 0 && gap < EQUIPMENT_MIN_SEGMENT_GAP) {
+    return null;
+  }
+
+  // On the exact minimum gap, wait 1 extra segment half the time so boosts feel scarce & earned
+  if (lastEquipSegment >= 0 && gap === EQUIPMENT_MIN_SEGMENT_GAP && rng() < 0.5) {
+    return null;
+  }
+
+  // Weighted pool keeping all 6 equipments rare and exciting (no nitro spam)
+  const weighted: ReadonlyArray<{ kind: EquipmentKind; weight: number }> = [
+    { kind: 'nitro', weight: 0.78 },
+    { kind: 'magnet', weight: 1.0 },
+    { kind: 'wings', weight: 0.95 },
+    { kind: 'shield', weight: 0.95 },
+    { kind: 'rocket', weight: 0.65 },
+    { kind: 'lightning', weight: 0.62 },
+  ];
+
+  const candidates = weighted.filter((item) => item.kind !== lastEquipKind);
+  let total = 0;
+  for (let i = 0; i < candidates.length; i++) total += candidates[i].weight;
+
+  let roll = Math.min(0.999999, Math.max(0, rng())) * total;
+  for (let i = 0; i < candidates.length; i++) {
+    roll -= candidates[i].weight;
+    if (roll <= 0) return candidates[i].kind;
+  }
+  return candidates[candidates.length - 1].kind;
 }
 
 /**
@@ -454,6 +811,7 @@ export function createDefaultProgress(best?: SavedBestStats): PlayerProgress {
     bestDistance: best?.bestDistance ?? 0,
     bestScore: best?.bestScore ?? 0,
     coinsBank: 20, // starter coins so players can try the Shop right away
+    diamondsBank: 0, // diamonds can only be purchased with real money (eSewa / Bank)
     unlockedCharacters: ['rabbit'],
     selectedCharacter: 'rabbit',
     unlockedLocations: ['lake', 'city'],
@@ -527,6 +885,7 @@ export function loadPlayerProgress(): PlayerProgress {
       bestDistance: Math.max(best.bestDistance, Math.max(0, Math.round(Number(parsed.bestDistance) || 0))),
       bestScore: Math.max(best.bestScore, Math.max(0, Math.round(Number(parsed.bestScore) || 0))),
       coinsBank: Math.max(0, Math.round(Number(parsed.coinsBank ?? defaults.coinsBank) || 0)),
+      diamondsBank: Math.max(0, Math.round(Number(parsed.diamondsBank ?? defaults.diamondsBank) || 0)),
       unlockedCharacters,
       selectedCharacter,
       unlockedLocations,
@@ -561,6 +920,15 @@ export function addCoinsToBank(progress: PlayerProgress, earnedCoins: number): P
   };
 }
 
+export function addDiamondsToBank(progress: PlayerProgress, earnedDiamonds: number): PlayerProgress {
+  const delta = Math.max(0, Math.round(earnedDiamonds));
+  if (delta === 0) return progress;
+  return {
+    ...progress,
+    diamondsBank: progress.diamondsBank + delta,
+  };
+}
+
 export function purchaseOrSelectCharacter(
   progress: PlayerProgress,
   characterId: CharacterId
@@ -588,7 +956,8 @@ export function purchaseOrSelectCharacter(
 
 export function purchaseOrSelectLocation(
   progress: PlayerProgress,
-  locationId: BiomeType
+  locationId: BiomeType,
+  currency: 'coins' | 'diamonds' = 'coins'
 ): { progress: PlayerProgress; ok: boolean } {
   if (progress.unlockedLocations.includes(locationId)) {
     return {
@@ -597,7 +966,24 @@ export function purchaseOrSelectLocation(
     };
   }
   const item = SHOP_LOCATIONS.find((l) => l.id === locationId);
-  if (!item || progress.coinsBank < item.cost) {
+  if (!item) {
+    return { ok: false, progress };
+  }
+  if (currency === 'diamonds') {
+    if (progress.diamondsBank < item.diamondCost) {
+      return { ok: false, progress };
+    }
+    return {
+      ok: true,
+      progress: {
+        ...progress,
+        diamondsBank: progress.diamondsBank - item.diamondCost,
+        unlockedLocations: [...progress.unlockedLocations, locationId],
+        selectedLocation: locationId,
+      },
+    };
+  }
+  if (progress.coinsBank < item.cost) {
     return { ok: false, progress };
   }
   return {

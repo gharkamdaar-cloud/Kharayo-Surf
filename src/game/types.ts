@@ -40,13 +40,59 @@ export interface ShopLocationItem {
   subtitle: string;
   country: 'Nepal' | 'Metro' | 'China' | 'America' | 'India';
   cost: number;
+  diamondCost: number;
   accent: string;
+}
+
+export interface DiamondPackItem {
+  id: 'pouch' | 'bag' | 'chest' | 'vault';
+  name: string;
+  subtitle: string;
+  diamonds: number;
+  priceNpr: number;
+  accent: string;
+  bonusLabel?: string;
+}
+
+export type PaymentMethod = 'esewa' | 'bank_transfer';
+
+export type PaymentOrderStatus = 'pending_verification' | 'approved' | 'rejected';
+
+export interface PaymentOrderRecord {
+  orderId: string;
+  userId: string;
+  userName: string;
+  packId: DiamondPackItem['id'];
+  packName: string;
+  diamonds: number;
+  amountNpr: number;
+  paymentMethod: PaymentMethod;
+  referenceId: string;
+  senderInfo: string;
+  status: PaymentOrderStatus;
+  adminNote: string;
+  reviewedBy: string;
+  createdAtMs: number;
+  reviewedAtMs: number;
+}
+
+export interface PaymentGatewayConfig {
+  esewaGatewayEnabled: boolean;
+  esewaEnv: 'uat' | 'prod';
+  esewaDisplayId: string;
+  esewaAccountName: string;
+  bankConfigured: boolean;
+  bankName: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  bankBranch: string;
 }
 
 export interface PlayerProgress {
   bestDistance: number;
   bestScore: number;
   coinsBank: number;
+  diamondsBank: number;
   unlockedCharacters: CharacterId[];
   selectedCharacter: CharacterId;
   unlockedLocations: BiomeType[];
@@ -57,6 +103,7 @@ export interface HudSnapshot {
   distance: number;
   bestDistance: number;
   coins: number;
+  diamonds: number;
   combo: number;
   hearts: number;
   maxHearts: number;
@@ -73,6 +120,12 @@ export interface HudSnapshot {
   hasShield: boolean;
   shieldRemainingSec: number;
   shieldDurationSec: number;
+  isWingsActive: boolean;
+  wingsRemainingSec: number;
+  wingsDurationSec: number;
+  isOverdriveActive: boolean;
+  overdriveRemainingSec: number;
+  overdriveDurationSec: number;
   biome: BiomeType;
   weather: WeatherType;
   score: number;
@@ -85,6 +138,7 @@ export interface RunSummary {
   distance: number;
   bestDistance: number;
   coins: number;
+  diamonds?: number;
   score: number;
   bestScore: number;
   maxCombo: number;
@@ -155,14 +209,17 @@ export interface ObstacleSpec {
   telegraphTriggered: boolean;
 }
 
+export type EquipmentKind = 'rocket' | 'nitro' | 'magnet' | 'shield' | 'wings' | 'lightning';
+
 export interface CollectibleSpec {
   id: number;
-  kind: 'coin' | 'heart' | 'crystal' | 'rocket' | 'nitro' | 'magnet' | 'shield';
+  kind: 'coin' | 'heart' | 'crystal' | 'diamond' | EquipmentKind;
   x: number;
   y: number;
   z: number;
   radius: number;
   collected: boolean;
+  milestoneDistance?: number;
 }
 
 export type MusicTrackId = 'coastal' | 'synth' | 'off';

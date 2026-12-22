@@ -1,7 +1,7 @@
-import React from 'react';
-import { CloudRain, Magnet, Pause, Rocket, RotateCcw, Settings, Shield, Sun, Volume2, VolumeX, Wind, Zap } from 'lucide-react';
-import { BIOME_LABELS, WEATHER_LABELS } from '../game/rules';
-import type { HudSnapshot } from '../game/types';
+import React, { useEffect, useState } from 'react';
+import { CloudRain, Feather, Magnet, Pause, Rocket, RotateCcw, Settings, Shield, Sun, Volume2, VolumeX, Wind, Zap } from 'lucide-react';
+import { BIOME_LABELS, getBiomeGameplayProfile, WEATHER_LABELS } from '../game/rules';
+import type { BiomeType, HudSnapshot } from '../game/types';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -11,6 +11,7 @@ interface GameHudProps {
   onToggleMute: () => void;
   onOpenSettings: () => void;
   onCycleWeather: () => void;
+  milestoneNotice?: string | null;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -21,12 +22,36 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleMute,
   onOpenSettings,
   onCycleWeather,
+  milestoneNotice,
 }) => {
-  const boostReady = hud.boostCharge >= 1 && !hud.isBoosting && !hud.isRocketFlying;
+  const biomeProfile = getBiomeGameplayProfile(hud.biome);
+  const [bannerBiome, setBannerBiome] = useState<BiomeType | null>(hud.biome);
+
+  useEffect(() => {
+    setBannerBiome(hud.biome);
+    const timer = window.setTimeout(() => {
+      setBannerBiome((current) => (current === hud.biome ? null : current));
+    }, 3600);
+    return () => window.clearTimeout(timer);
+  }, [hud.biome]);
+
+  const bannerProfile = bannerBiome ? getBiomeGameplayProfile(bannerBiome) : null;
+  const boostReady =
+    hud.boostCharge >= 1 && !hud.isBoosting && !hud.isRocketFlying && !hud.isOverdriveActive;
   const weatherLabel = WEATHER_LABELS[hud.weather].title;
   const rocketRatio = Math.max(0, Math.min(1, hud.rocketRemainingSec / Math.max(0.1, hud.rocketDurationSec)));
+  const overdriveRatio = Math.max(0, Math.min(1, hud.overdriveRemainingSec / Math.max(0.1, hud.overdriveDurationSec)));
+  const wingsRatio = Math.max(0, Math.min(1, hud.wingsRemainingSec / Math.max(0.1, hud.wingsDurationSec)));
   const boostRatio = Math.max(0, Math.min(1, hud.boostRemainingSec / Math.max(0.1, hud.boostDurationSec)));
-  const gaugeScale = hud.isRocketFlying ? rocketRatio : hud.isBoosting ? boostRatio : hud.boostCharge;
+  const gaugeScale = hud.isRocketFlying
+    ? rocketRatio
+    : hud.isOverdriveActive
+    ? overdriveRatio
+    : hud.isBoosting
+    ? boostRatio
+    : hud.isWingsActive
+    ? wingsRatio
+    : hud.boostCharge;
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:p-5">
@@ -58,6 +83,24 @@ export const GameHud: React.FC<GameHudProps> = ({
               <span data-testid="hud-coins">{hud.coins}</span>
             </span>
 
+            {hud.diamonds > 0 && (
+              <>
+                <span aria-hidden="true" className="text-white/70">·</span>
+                <span className="inline-flex items-center gap-1 font-mono-num whitespace-nowrap text-cyan-200">
+                  <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true">
+                    <path
+                      d="M6 4h12l4 5.5L12 21 2 9.5 6 4z"
+                      fill="#22d3ee"
+                      stroke="#0f172a"
+                      strokeWidth="2.3"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <span data-testid="hud-diamonds">{hud.diamonds}</span>
+                </span>
+              </>
+            )}
+
             <span aria-hidden="true" className="text-white/70">·</span>
 
             <span className="text-amber-100 truncate max-w-[92px] sm:max-w-none">{BIOME_LABELS[hud.biome]}</span>
@@ -74,6 +117,14 @@ export const GameHud: React.FC<GameHudProps> = ({
               )}
               <span>{weatherLabel}</span>
             </span>
+          </div>
+
+          <div
+            data-testid="hud-biome-tagline"
+            className="hidden sm:inline-flex w-fit items-center rounded-md bg-slate-950/75 px-2 py-0.5 text-[10px] font-display font-extrabold tracking-[0.14em] uppercase border border-white/15 leading-none"
+            style={{ color: biomeProfile.accentHex }}
+          >
+            {biomeProfile.tagline}
           </div>
 
           {/* 3 Heart Vitality Sockets */}
@@ -115,8 +166,12 @@ export const GameHud: React.FC<GameHudProps> = ({
                 className={`h-full transition-transform duration-75 origin-left ${
                   hud.isRocketFlying
                     ? 'bg-orange-400'
+                    : hud.isOverdriveActive
+                    ? 'bg-fuchsia-400'
                     : hud.isBoosting
                     ? 'bg-sky-400'
+                    : hud.isWingsActive
+                    ? 'bg-yellow-300'
                     : boostReady
                     ? 'bg-amber-400'
                     : 'bg-sky-500'
@@ -133,6 +188,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <Rocket className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>ROCKET · {hud.rocketRemainingSec.toFixed(1)}s</span>
               </span>
+            ) : hud.isOverdriveActive ? (
+              <span
+                data-testid="hud-overdrive-timer"
+                className="inline-flex items-center gap-1 whitespace-nowrap font-display text-xs font-extrabold tracking-wide text-fuchsia-300 font-mono-num hud-stroke-sm"
+              >
+                <Zap className="h-3.5 w-3.5 shrink-0 fill-yellow-300 text-yellow-300" aria-hidden="true" />
+                <span>OVERDRIVE 2× · {hud.overdriveRemainingSec.toFixed(1)}s</span>
+              </span>
             ) : hud.isBoosting ? (
               <span
                 data-testid="hud-boost-timer"
@@ -140,6 +203,14 @@ export const GameHud: React.FC<GameHudProps> = ({
               >
                 <Zap className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden="true" />
                 <span>BOOST · {hud.boostRemainingSec.toFixed(1)}s</span>
+              </span>
+            ) : hud.isWingsActive ? (
+              <span
+                data-testid="hud-wings-status"
+                className="inline-flex items-center gap-1 whitespace-nowrap font-display text-xs font-extrabold tracking-wide text-yellow-200 font-mono-num hud-stroke-sm"
+              >
+                <Feather className="h-3.5 w-3.5 shrink-0 text-yellow-300" aria-hidden="true" />
+                <span>GLIDE · {hud.wingsRemainingSec.toFixed(1)}s</span>
               </span>
             ) : (
               <span
@@ -153,8 +224,29 @@ export const GameHud: React.FC<GameHudProps> = ({
               </span>
             )}
 
-            {(hud.isMagnetActive || hud.hasShield) && (
+            {(hud.isMagnetActive ||
+              hud.hasShield ||
+              (hud.isWingsActive && (hud.isRocketFlying || hud.isOverdriveActive || hud.isBoosting)) ||
+              (hud.isOverdriveActive && hud.isRocketFlying)) && (
               <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                {hud.isWingsActive && (hud.isRocketFlying || hud.isOverdriveActive || hud.isBoosting) && (
+                  <span
+                    data-testid="hud-wings-timer"
+                    className="inline-flex items-center gap-1 whitespace-nowrap font-display text-xs font-extrabold tracking-wide text-yellow-300 font-mono-num hud-stroke-sm"
+                  >
+                    <Feather className="h-3.5 w-3.5 text-yellow-300 shrink-0" aria-hidden="true" />
+                    <span>WINGS · {hud.wingsRemainingSec.toFixed(1)}s</span>
+                  </span>
+                )}
+                {hud.isOverdriveActive && hud.isRocketFlying && (
+                  <span
+                    data-testid="hud-overdrive-badge"
+                    className="inline-flex items-center gap-1 whitespace-nowrap font-display text-xs font-extrabold tracking-wide text-fuchsia-200 font-mono-num hud-stroke-sm"
+                  >
+                    <Zap className="h-3.5 w-3.5 text-yellow-300 fill-yellow-300 shrink-0" aria-hidden="true" />
+                    <span>2× COINS · {hud.overdriveRemainingSec.toFixed(1)}s</span>
+                  </span>
+                )}
                 {hud.isMagnetActive && (
                   <span
                     data-testid="hud-magnet-timer"
@@ -250,6 +342,44 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Sleek Country Entry / Transition Banner */}
+      {bannerBiome && bannerProfile && (
+        <div
+          data-testid="hud-biome-banner"
+          className="pointer-events-none fixed left-1/2 top-[76px] sm:top-5 -translate-x-1/2 z-20 flex flex-col items-center rounded-2xl bg-slate-950/85 px-4 py-1.5 sm:px-5 sm:py-2 border-2 shadow-[0_8px_24px_rgba(2,6,23,0.55)] text-center transition-opacity duration-300"
+          style={{ borderColor: bannerProfile.accentHex }}
+        >
+          <span className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-[0.16em] text-white leading-tight whitespace-nowrap">
+            {BIOME_LABELS[bannerBiome]}
+          </span>
+          <span
+            className="mt-0.5 font-display text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.14em] leading-none whitespace-nowrap"
+            style={{ color: bannerProfile.accentHex }}
+          >
+            {bannerProfile.tagline}
+          </span>
+        </div>
+      )}
+      {/* Rare Distance Milestone Diamond Banner */}
+      {milestoneNotice && (
+        <div
+          data-testid="hud-diamond-milestone"
+          role="status"
+          className="pointer-events-none fixed left-1/2 bottom-[max(1.5rem,env(safe-area-inset-bottom))] -translate-x-1/2 z-30 inline-flex items-center gap-2 rounded-2xl bg-slate-950/92 border-2 border-cyan-400 px-4 py-2 text-xs sm:text-sm font-display font-extrabold tracking-wide text-cyan-200 shadow-[0_10px_28px_rgba(34,211,238,0.35)] whitespace-nowrap"
+        >
+          <svg viewBox="0 0 24 24" className="w-4.5 h-4.5 shrink-0" aria-hidden="true">
+            <path
+              d="M6 4h12l4 5.5L12 21 2 9.5 6 4z"
+              fill="#22d3ee"
+              stroke="#0f172a"
+              strokeWidth="2.1"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span>{milestoneNotice}</span>
+        </div>
+      )}
     </div>
   );
 };

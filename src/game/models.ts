@@ -59,6 +59,10 @@ export interface RabbitSledRig {
   rocketGlows: THREE.Mesh[];
   shieldBubble: THREE.Group;
   magnetAura: THREE.Group;
+  gliderWings: THREE.Group;
+  gliderLeftWing: THREE.Group;
+  gliderRightWing: THREE.Group;
+  overdriveAura: THREE.Group;
   bodyMaterials: THREE.MeshStandardMaterial[];
 }
 
@@ -1553,44 +1557,138 @@ export function createCuteHeroRig(
     opacity: 0.9,
   });
 
-  const backPlate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.12), packPlateMat);
+  const backPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.12), packPlateMat);
   rocketPack.add(backPlate);
 
-  // Harness straps hugging hero shoulders
+  // Central pressurized manifold core + glowing plasma gauge window + brass fuel bridges
+  const coreHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.44, 14), nozzleMat);
+  coreHousing.position.set(0, 0.02, 0.1);
+  rocketPack.add(coreHousing);
+
+  const coreCollarTop = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.016, 8, 16), coneGoldMat);
+  coreCollarTop.rotation.x = Math.PI / 2;
+  coreCollarTop.position.set(0, 0.17, 0.1);
+  rocketPack.add(coreCollarTop);
+
+  const coreCollarBot = coreCollarTop.clone();
+  coreCollarBot.position.y = -0.13;
+  rocketPack.add(coreCollarBot);
+
+  const corePlasmaMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const coreGauge = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.24, 12), corePlasmaMat);
+  coreGauge.position.set(0, 0.02, 0.11);
+  rocketPack.add(coreGauge);
+
+  // Horizontal copper cross-manifold pipes connecting twin tanks
+  [-0.14, 0.14].forEach((py) => {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.34, 8), copperThroatMat);
+    pipe.rotation.z = Math.PI / 2;
+    pipe.position.set(0, py, 0.09);
+    rocketPack.add(pipe);
+  });
+
+  // Central aerodynamic dorsal tail fin
+  const dorsalShape = new THREE.Shape();
+  dorsalShape.moveTo(0, -0.2);
+  dorsalShape.lineTo(0.18, -0.28);
+  dorsalShape.lineTo(0.09, 0.24);
+  dorsalShape.lineTo(0, 0.28);
+  dorsalShape.closePath();
+  const dorsalFin = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(dorsalShape, { depth: 0.032, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2 }),
+    coneGoldMat
+  );
+  dorsalFin.rotation.y = -Math.PI / 2;
+  dorsalFin.position.set(0.016, 0.04, 0.15);
+  rocketPack.add(dorsalFin);
+
+  // Harness straps hugging hero shoulders + gold clasp buckles
   [-0.18, 0.18].forEach((sx) => {
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 6, 14, Math.PI * 0.9), packPlateMat);
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.028, 6, 14, Math.PI * 0.9), packPlateMat);
     strap.rotation.y = Math.PI / 2;
     strap.position.set(sx, 0.04, -0.18);
     rocketPack.add(strap);
+
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.03), coneGoldMat);
+    buckle.position.set(sx, 0.18, -0.02);
+    rocketPack.add(buckle);
+  });
+
+  // Shared swept delta side-winglet shape for rich flying silhouette
+  const wingletShape = new THREE.Shape();
+  wingletShape.moveTo(0, 0.16);
+  wingletShape.lineTo(0.46, -0.16);
+  wingletShape.lineTo(0.42, -0.28);
+  wingletShape.lineTo(0, -0.2);
+  wingletShape.closePath();
+  const wingletGeo = new THREE.ExtrudeGeometry(wingletShape, {
+    depth: 0.032,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.008,
+    bevelSegments: 2,
   });
 
   const rocketFlames: THREE.Mesh[] = [];
   const rocketRings: THREE.Mesh[] = [];
   const rocketGlows: THREE.Mesh[] = [];
 
-  [-0.16, 0.16].forEach((rx) => {
+  [-0.18, 0.18].forEach((rx) => {
+    const side = Math.sign(rx);
     const thr = new THREE.Group();
-    thr.position.set(rx, 0.02, 0.09);
+    thr.position.set(rx, 0.02, 0.1);
 
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.62, 16), tubeCrimsonMat);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.118, 0.64, 18), tubeCrimsonMat);
     body.castShadow = true;
     thr.add(body);
 
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.121, 0.121, 0.08, 16), steelRingMat);
-    band.position.y = 0.06;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.126, 0.126, 0.08, 18), steelRingMat);
+    band.position.y = 0.08;
     thr.add(band);
 
-    const heatCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.112, 0.07, 16), copperThroatMat);
+    const upperTrim = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.012, 8, 18), coneGoldMat);
+    upperTrim.rotation.x = Math.PI / 2;
+    upperTrim.position.y = 0.28;
+    thr.add(upperTrim);
+
+    // Side cooling vent louvers along barrel
+    for (let v = 0; v < 3; v++) {
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.028, 0.1), copperThroatMat);
+      vent.position.set(side * 0.118, -0.02 - v * 0.065, 0.02);
+      thr.add(vent);
+    }
+
+    const heatCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.114, 0.075, 16), copperThroatMat);
     heatCollar.position.y = -0.28;
     thr.add(heatCollar);
 
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.24, 16), coneGoldMat);
-    nose.position.y = 0.43;
+    // Sculpted nose cone + glowing plasma intake ring
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.122, 0.26, 18), coneGoldMat);
+    nose.position.y = 0.44;
     thr.add(nose);
 
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.2), coneGoldMat);
-    fin.position.set(Math.sign(rx) * 0.11, -0.18, 0.02);
-    fin.rotation.z = -Math.sign(rx) * 0.25;
+    const intakeRing = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.015, 8, 16), corePlasmaMat);
+    intakeRing.rotation.x = Math.PI / 2;
+    intakeRing.position.y = 0.34;
+    thr.add(intakeRing);
+
+    // Swept aerodynamic delta winglet + glowing navigation tip light
+    const winglet = new THREE.Mesh(wingletGeo, tubeCrimsonMat);
+    winglet.scale.x = side;
+    winglet.position.set(side * 0.08, -0.02, -0.016);
+    winglet.rotation.y = side * 0.12;
+    thr.add(winglet);
+
+    const navTip = new THREE.Mesh(
+      new THREE.SphereGeometry(0.036, 10, 8),
+      new THREE.MeshBasicMaterial({ color: side < 0 ? 0x38bdf8 : 0xfde047 })
+    );
+    navTip.position.set(side * 0.52, -0.23, 0);
+    thr.add(navTip);
+
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.22), coneGoldMat);
+    fin.position.set(side * 0.11, -0.18, 0.04);
+    fin.rotation.z = -side * 0.25;
     thr.add(fin);
 
     // Sculpted converging-diverging rocket bell + glowing combustion chamber throat
@@ -1737,6 +1835,175 @@ export function createCuteHeroRig(
   magnetAura.add(magOuterRing);
   root.add(magnetAura);
 
+  // Detailed Sculpted Golden Sky-Glider Wings attached to hero's back (animated flapping while gliding)
+  const gliderWings = new THREE.Group();
+  gliderWings.position.set(0, 0.74, 0.25);
+  gliderWings.visible = false;
+
+  const wingGoldMat = new THREE.MeshPhysicalMaterial({
+    color: 0xfbbf24,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.44,
+    roughness: 0.2,
+    metalness: 0.74,
+    clearcoat: 0.92,
+  });
+  const wingFeatherMat = new THREE.MeshStandardMaterial({
+    color: 0xfffbeb,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.3,
+    roughness: 0.28,
+    metalness: 0.24,
+  });
+  const wingTipGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  const wingGemMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const wingTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.32, metalness: 0.65 });
+
+  // Central sculpted royal-gold & cobalt flight harness crest with glowing sky crystal
+  const crestBack = new THREE.Mesh(new THREE.OctahedronGeometry(0.19, 1), wingGoldMat);
+  crestBack.scale.set(0.95, 1.35, 0.48);
+  gliderWings.add(crestBack);
+
+  const crestTrim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.024, 8, 20), wingTrimMat);
+  crestTrim.scale.set(0.9, 1.25, 0.8);
+  crestTrim.position.z = 0.06;
+  gliderWings.add(crestTrim);
+
+  const crestGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), wingGemMat);
+  crestGem.scale.set(0.85, 1.25, 0.55);
+  crestGem.position.z = 0.095;
+  gliderWings.add(crestGem);
+
+  const crestHalo = new THREE.Mesh(
+    new THREE.TorusGeometry(0.28, 0.015, 6, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.72 })
+  );
+  crestHalo.position.z = 0.02;
+  gliderWings.add(crestHalo);
+
+  // Smooth tapered curved feather blade shape (shared across all feathers)
+  const makeFeatherGeo = (len: number, width: number) => {
+    const sh = new THREE.Shape();
+    sh.moveTo(0, width * 0.42);
+    sh.quadraticCurveTo(len * 0.55, width * 0.65, len, 0);
+    sh.quadraticCurveTo(len * 0.58, -width * 0.52, 0, -width * 0.42);
+    sh.closePath();
+    return new THREE.ExtrudeGeometry(sh, {
+      depth: 0.036,
+      bevelEnabled: true,
+      bevelThickness: 0.008,
+      bevelSize: 0.008,
+      bevelSegments: 2,
+    });
+  };
+
+  const buildHeroWing = (side: -1 | 1): THREE.Group => {
+    const wing = new THREE.Group();
+    wing.position.set(side * 0.16, 0.02, 0);
+
+    // Ornate circular shoulder hinge medallion
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.07, 14), wingTrimMat);
+    hinge.rotation.x = Math.PI / 2;
+    wing.add(hinge);
+    const hingeCap = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), wingTipGlowMat);
+    hingeCap.position.z = 0.04;
+    wing.add(hingeCap);
+
+    // Curved sculpted leading-edge golden wing armor spar
+    const sparShape = new THREE.Shape();
+    sparShape.moveTo(0, 0.08);
+    sparShape.quadraticCurveTo(0.62, 0.42, 1.38, 0.24);
+    sparShape.quadraticCurveTo(0.75, 0.16, 0, -0.08);
+    sparShape.closePath();
+    const spar = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(sparShape, { depth: 0.055, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 2 }),
+      wingGoldMat
+    );
+    spar.scale.x = side;
+    spar.position.z = -0.022;
+    wing.add(spar);
+
+    // Tier 1: 6 long sweeping sculpted primary flight feathers with glowing golden tips
+    for (let f = 0; f < 6; f++) {
+      const len = 1.24 - f * 0.135;
+      const feather = new THREE.Mesh(makeFeatherGeo(len, 0.22 - f * 0.012), f % 2 === 0 ? wingFeatherMat : wingGoldMat);
+      feather.scale.x = side;
+      feather.position.set(side * (0.14 + f * 0.055), 0.12 - f * 0.088, -0.01 + f * 0.008);
+      feather.rotation.z = side * (0.28 - f * 0.165);
+      wing.add(feather);
+
+      if (f < 3) {
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), wingTipGlowMat);
+        const angle = side * (0.28 - f * 0.165);
+        tip.position.set(
+          feather.position.x + Math.cos(angle) * side * (len * 0.96),
+          feather.position.y + Math.sin(angle) * len * 0.96,
+          feather.position.z + 0.018
+        );
+        wing.add(tip);
+      }
+    }
+
+    // Tier 2: 4 shorter overlapping cream-gold secondary covert feathers for rich depth
+    for (let c = 0; c < 4; c++) {
+      const clen = 0.68 - c * 0.07;
+      const covert = new THREE.Mesh(makeFeatherGeo(clen, 0.18), c % 2 === 0 ? wingGoldMat : wingFeatherMat);
+      covert.scale.x = side;
+      covert.position.set(side * (0.1 + c * 0.08), 0.08 - c * 0.06, 0.036 + c * 0.004);
+      covert.rotation.z = side * (0.24 - c * 0.15);
+      wing.add(covert);
+    }
+
+    // Sparkling cyan wind-crystal accent along wingtip
+    const tipCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.072, 0), wingGemMat);
+    tipCrystal.scale.set(1.5, 0.55, 0.55);
+    tipCrystal.position.set(side * 1.32, 0.25, 0.02);
+    tipCrystal.rotation.z = side * 0.22;
+    wing.add(tipCrystal);
+
+    return wing;
+  };
+
+  const gliderLeftWing = buildHeroWing(-1);
+  const gliderRightWing = buildHeroWing(1);
+  gliderWings.add(gliderLeftWing);
+  gliderWings.add(gliderRightWing);
+  rabbitGroup.add(gliderWings);
+
+  // Electric Thunder Overdrive Aura (cracking violet & gold speed rings around rider)
+  const overdriveAura = new THREE.Group();
+  overdriveAura.position.set(0, 0.66, 0);
+  overdriveAura.visible = false;
+
+  const odVioletMat = new THREE.MeshBasicMaterial({
+    color: 0xc084fc,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  const odYellowMat = new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+  });
+  const odRing1 = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.036, 8, 28), odVioletMat);
+  odRing1.rotation.x = Math.PI * 0.35;
+  overdriveAura.add(odRing1);
+
+  const odRing2 = new THREE.Mesh(new THREE.TorusGeometry(1.24, 0.03, 8, 28), odYellowMat);
+  odRing2.rotation.x = -Math.PI * 0.28;
+  odRing2.rotation.y = Math.PI * 0.4;
+  overdriveAura.add(odRing2);
+
+  for (let b = 0; b < 4; b++) {
+    const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), odYellowMat);
+    const ang = (b / 4) * Math.PI * 2;
+    spark.position.set(Math.cos(ang) * 1.18, Math.sin(ang * 2) * 0.22, Math.sin(ang) * 1.18);
+    overdriveAura.add(spark);
+  }
+  root.add(overdriveAura);
+
   return {
     root,
     sledGroup,
@@ -1755,6 +2022,10 @@ export function createCuteHeroRig(
     rocketGlows,
     shieldBubble,
     magnetAura,
+    gliderWings,
+    gliderLeftWing,
+    gliderRightWing,
+    overdriveAura,
     bodyMaterials,
   };
 }
@@ -3772,6 +4043,202 @@ export function createCrystalPickup(): THREE.Group {
   return group;
 }
 
+/**
+ * Crafted brilliant-cut 3D Diamond milestone pickup (used at 1000m, 2000m, etc.).
+ * Multi-layered facets: flat-shaded crown & pavilion, octagonal white-gold girdle rim,
+ * inner incandescent refraction core, twin tilted shimmer rings, 4 floating star-facets,
+ * and a soft translucent sky beacon so players can spot it ahead and line up a skillful jump.
+ */
+let cachedDiamondParts: {
+  crownGeo: THREE.BufferGeometry;
+  tableGeo: THREE.BufferGeometry;
+  pavilionGeo: THREE.BufferGeometry;
+  crownEdgeGeo: THREE.EdgesGeometry;
+  pavilionEdgeGeo: THREE.EdgesGeometry;
+  girdleGeo: THREE.BufferGeometry;
+  innerGeo: THREE.BufferGeometry;
+  ringGeo: THREE.BufferGeometry;
+  sparkGeo: THREE.BufferGeometry;
+  beaconGeo: THREE.BufferGeometry;
+  bodyMat: THREE.MeshPhysicalMaterial;
+  tableMat: THREE.MeshPhysicalMaterial;
+  edgeMat: THREE.LineBasicMaterial;
+  innerMat: THREE.MeshStandardMaterial;
+  rimMat: THREE.MeshStandardMaterial;
+  sparkMat: THREE.MeshBasicMaterial;
+  beaconMat: THREE.MeshBasicMaterial;
+} | null = null;
+_sharedCacheResetters.push(() => {
+  cachedDiamondParts = null;
+});
+
+export function createDiamondPickup(): THREE.Group {
+  if (!cachedDiamondParts) {
+    // 8-facet brilliant crown
+    const crownGeo = new THREE.CylinderGeometry(0.46, 0.78, 0.36, 8, 1);
+    crownGeo.translate(0, 0.18, 0);
+
+    // Sparkling flat table cap slightly raised for crisp top glint
+    const tableGeo = new THREE.CylinderGeometry(0.29, 0.46, 0.06, 8, 1);
+    tableGeo.translate(0, 0.39, 0);
+
+    // Deep 8-facet pavilion cone tapering cleanly to the culet tip
+    const pavilionGeo = new THREE.ConeGeometry(0.78, 0.98, 8, 1);
+    pavilionGeo.rotateX(Math.PI);
+    pavilionGeo.translate(0, -0.49, 0);
+
+    // Crisp jewel facet edge lines so every diamond cut pops sharply in daylight
+    const crownEdgeGeo = new THREE.EdgesGeometry(crownGeo, 12);
+    const pavilionEdgeGeo = new THREE.EdgesGeometry(pavilionGeo, 12);
+
+    // Razor-crisp platinum girdle bezel around the waist
+    const girdleGeo = new THREE.TorusGeometry(0.79, 0.046, 8, 8);
+    girdleGeo.rotateX(Math.PI * 0.5);
+
+    // Inner incandescent heart-core visible through diamond facets
+    const innerGeo = new THREE.OctahedronGeometry(0.32, 0);
+    innerGeo.scale(1.0, 1.35, 1.0);
+    innerGeo.translate(0, -0.08, 0);
+
+    // Tilted shimmer halo ring
+    const ringGeo = new THREE.TorusGeometry(1.06, 0.028, 6, 32);
+
+    // Tiny octahedral sparkle stars orbiting the girdle
+    const sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
+    sparkGeo.scale(0.65, 1.5, 0.65);
+
+    // Slim subtle sky-light beacon so players spot the milestone diamond from afar without washing out the gem
+    const beaconGeo = new THREE.CylinderGeometry(0.06, 0.36, 11, 10, 1, true);
+    beaconGeo.translate(0, 5.8, 0);
+
+    const bodyMat = markShared(new THREE.MeshPhysicalMaterial({
+      color: 0x06b6d4,
+      roughness: 0.05,
+      metalness: 0.28,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      reflectivity: 1.0,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.96,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.42,
+    }));
+
+    const tableMat = markShared(new THREE.MeshPhysicalMaterial({
+      color: 0x7dd3fc,
+      roughness: 0.03,
+      metalness: 0.2,
+      clearcoat: 1.0,
+      flatShading: true,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.55,
+    }));
+
+    const edgeMat = markShared(new THREE.LineBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.92,
+    }));
+
+    const innerMat = markShared(new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.35,
+      roughness: 0.1,
+      metalness: 0.25,
+    }));
+
+    const rimMat = markShared(new THREE.MeshStandardMaterial({
+      color: 0x0e7490,
+      metalness: 0.9,
+      roughness: 0.16,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.38,
+    }));
+
+    const sparkMat = markShared(new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.98,
+    }));
+
+    const beaconMat = markShared(new THREE.MeshBasicMaterial({
+      color: 0x06b6d4,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+
+    cachedDiamondParts = {
+      crownGeo: markShared(crownGeo),
+      tableGeo: markShared(tableGeo),
+      pavilionGeo: markShared(pavilionGeo),
+      crownEdgeGeo: markShared(crownEdgeGeo),
+      pavilionEdgeGeo: markShared(pavilionEdgeGeo),
+      girdleGeo: markShared(girdleGeo),
+      innerGeo: markShared(innerGeo),
+      ringGeo: markShared(ringGeo),
+      sparkGeo: markShared(sparkGeo),
+      beaconGeo: markShared(beaconGeo),
+      bodyMat,
+      tableMat,
+      edgeMat,
+      innerMat,
+      rimMat,
+      sparkMat,
+      beaconMat,
+    };
+  }
+
+  const p = cachedDiamondParts;
+  const group = new THREE.Group();
+
+  // Tilted gem body spins majestically with crisp facet cuts & edge highlights
+  const gemBody = new THREE.Group();
+  gemBody.add(
+    new THREE.Mesh(p.crownGeo, p.bodyMat),
+    new THREE.Mesh(p.tableGeo, p.tableMat),
+    new THREE.Mesh(p.pavilionGeo, p.bodyMat),
+    new THREE.LineSegments(p.crownEdgeGeo, p.edgeMat),
+    new THREE.LineSegments(p.pavilionEdgeGeo, p.edgeMat),
+    new THREE.Mesh(p.girdleGeo, p.rimMat),
+    new THREE.Mesh(p.innerGeo, p.innerMat)
+  );
+  gemBody.rotation.z = 0.08;
+  group.add(gemBody);
+
+  // Twin tilted shimmering sapphire-platinum halos
+  const haloA = new THREE.Mesh(p.ringGeo, p.rimMat);
+  haloA.rotation.set(Math.PI * 0.34, 0.3, 0);
+  group.add(haloA);
+
+  const haloB = new THREE.Mesh(p.ringGeo, p.rimMat);
+  haloB.scale.setScalar(1.14);
+  haloB.rotation.set(-Math.PI * 0.28, -0.45, Math.PI * 0.15);
+  group.add(haloB);
+
+  // 4 floating golden sparkle stars around the equatorial perimeter
+  for (let i = 0; i < 4; i++) {
+    const angle = (i / 4) * Math.PI * 2;
+    const spark = new THREE.Mesh(p.sparkGeo, p.sparkMat);
+    spark.position.set(
+      Math.cos(angle) * 1.14,
+      i % 2 === 0 ? 0.44 : -0.3,
+      Math.sin(angle) * 1.14
+    );
+    group.add(spark);
+  }
+
+  // Slim translucent cyan pillar above the gem so it reads from far ahead without washing out facets
+  const beacon = new THREE.Mesh(p.beaconGeo, p.beaconMat);
+  beacon.position.y = 0.42;
+  group.add(beacon);
+
+  return group;
+}
+
 let cachedHeart: { mat: THREE.MeshPhysicalMaterial; geo: THREE.BufferGeometry } | null = null;
 _sharedCacheResetters.push(() => {
   cachedHeart = null;
@@ -4031,6 +4498,131 @@ export function createShieldPickup(): THREE.Group {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.036, 8, 24), rimMat);
   ring.rotation.x = Math.PI * 0.36;
   group.add(ring);
+
+  return group;
+}
+
+export function createWingsPickup(): THREE.Group {
+  const group = new THREE.Group();
+  const goldMat = new THREE.MeshPhysicalMaterial({
+    color: 0xfbbf24,
+    roughness: 0.2,
+    metalness: 0.72,
+    clearcoat: 0.9,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.42,
+  });
+  const featherMat = new THREE.MeshStandardMaterial({
+    color: 0xfef9c3,
+    roughness: 0.32,
+    metalness: 0.22,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.3,
+  });
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.85,
+  });
+
+  // Glowing royal-gold & cyan sky-crystal crest
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), goldMat);
+  gem.scale.set(0.85, 1.28, 0.65);
+  group.add(gem);
+  const core = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.12, 0),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+  );
+  core.scale.set(0.85, 1.25, 0.72);
+  core.position.z = 0.12;
+  group.add(core);
+
+  // Twin sculpted tapered feathered wings
+  const fShape = new THREE.Shape();
+  fShape.moveTo(0, 0.055);
+  fShape.quadraticCurveTo(0.32, 0.09, 0.62, 0);
+  fShape.quadraticCurveTo(0.34, -0.075, 0, -0.055);
+  fShape.closePath();
+  const fGeo = new THREE.ExtrudeGeometry(fShape, {
+    depth: 0.04,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.008,
+    bevelSegments: 2,
+  });
+
+  [-1, 1].forEach((side) => {
+    const wing = new THREE.Group();
+    wing.position.set(side * 0.12, 0.04, 0);
+
+    for (let f = 0; f < 5; f++) {
+      const blade = new THREE.Mesh(fGeo, f % 2 === 0 ? featherMat : goldMat);
+      const sLen = 1.0 - f * 0.14;
+      blade.scale.set(side * sLen, 1.0 - f * 0.05, 1);
+      blade.position.set(side * 0.04, 0.18 - f * 0.1, 0.012 * f);
+      blade.rotation.z = side * (0.34 - f * 0.19);
+      wing.add(blade);
+    }
+    group.add(wing);
+  });
+
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.036, 8, 28), haloMat);
+  halo.rotation.x = Math.PI * 0.44;
+  group.add(halo);
+
+  return group;
+}
+
+export function createLightningPickup(): THREE.Group {
+  const group = new THREE.Group();
+  const boltMat = new THREE.MeshPhysicalMaterial({
+    color: 0xfde047,
+    roughness: 0.12,
+    metalness: 0.45,
+    clearcoat: 1.0,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.68,
+  });
+  const coilMat = new THREE.MeshBasicMaterial({
+    color: 0xc084fc,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const coreHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xa855f7,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+  });
+
+  // Iconic bold faceted 3D lightning bolt (upper slanted prism + lower tapered spike)
+  const upper = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.56, 0.14), boltMat);
+  upper.position.set(-0.08, 0.22, 0);
+  upper.rotation.z = -0.32;
+  group.add(upper);
+
+  const cross = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.15), boltMat);
+  cross.position.set(0.0, 0.0, 0);
+  group.add(cross);
+
+  const lower = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.64, 4), boltMat);
+  lower.position.set(0.08, -0.26, 0);
+  lower.rotation.z = Math.PI - 0.34;
+  group.add(lower);
+
+  // Electric aura sphere & crossed violet coil rings
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.54, 14, 12), coreHaloMat);
+  group.add(orb);
+
+  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.036, 8, 24), coilMat);
+  ring1.rotation.x = Math.PI * 0.32;
+  ring1.rotation.y = 0.24;
+  group.add(ring1);
+
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.026, 8, 24), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+  ring2.rotation.x = -Math.PI * 0.34;
+  ring2.rotation.y = -0.45;
+  group.add(ring2);
 
   return group;
 }

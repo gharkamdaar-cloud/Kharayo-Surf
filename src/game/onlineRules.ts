@@ -8,9 +8,12 @@ export const SAFE_ID_PATTERN = /^[a-zA-Z0-9_\-]+$/;
 export const MAX_DISTANCE_BOUND = 1_000_000;
 export const MAX_SCORE_BOUND = 100_000_000;
 export const MAX_COINS_BANK_BOUND = 10_000_000;
+export const MAX_DIAMONDS_BANK_BOUND = 1_000_000;
 export const MAX_RUN_COINS_BOUND = 100_000;
 export const MAX_NEAR_MISS_BOUND = 10_000;
 export const MAX_COMBO_BOUND = 100;
+export const ADMIN_EMAIL = 'gharkamdaar@gmail.com';
+export const PAYMENT_REFERENCE_PATTERN = /^[a-zA-Z0-9_\-./]{4,64}$/;
 
 export interface LeaderboardEntryData {
   userId: string;
@@ -44,6 +47,7 @@ export interface CloudUserProfile {
   bestDistance: number;
   bestScore: number;
   coinsBank: number;
+  diamondsBank: number;
   totalRuns: number;
   totalCoinsEarned: number;
   unlockedCharacters: CharacterId[];
@@ -155,6 +159,11 @@ export function mergeLocalAndCloudProgress(
     bestDistance: clampInt(Math.max(local.bestDistance, Number(cloud.bestDistance) || 0), 0, 0, MAX_DISTANCE_BOUND),
     bestScore: clampInt(Math.max(local.bestScore, Number(cloud.bestScore) || 0), 0, 0, MAX_SCORE_BOUND),
     coinsBank: clampInt(Math.max(local.coinsBank, Number(cloud.coinsBank) || 0), 0, 0, MAX_COINS_BANK_BOUND),
+    // Paid diamonds are authoritative from the cloud account (never inflated by local storage)
+    diamondsBank:
+      cloud.diamondsBank !== undefined && cloud.diamondsBank !== null
+        ? clampInt(cloud.diamondsBank, 0, 0, MAX_DIAMONDS_BANK_BOUND)
+        : 0,
     unlockedCharacters,
     selectedCharacter,
     unlockedLocations,
@@ -209,3 +218,52 @@ export function formatRelativeTime(ms: number, nowMs = Date.now()): string {
   if (diffDay < 30) return `${diffDay}d ago`;
   return new Date(ms).toLocaleDateString();
 }
+
+export type PlayAccessMode = 'unselected' | 'google' | 'guest';
+
+export const GUEST_MODE_STORAGE_KEY = 'kharayo_surf_guest_mode';
+
+export function resolvePlayAccessMode(isSignedIn: boolean, guestSelected: boolean): PlayAccessMode {
+  if (isSignedIn) return 'google';
+  if (guestSelected) return 'guest';
+  return 'unselected';
+}
+
+export function canStartGame(isSignedIn: boolean, guestSelected: boolean): boolean {
+  return resolvePlayAccessMode(isSignedIn, guestSelected) !== 'unselected';
+}
+
+export function shouldShowEntryGate(
+  authReady: boolean,
+  isSignedIn: boolean,
+  guestSelected: boolean,
+  autoStart: boolean
+): boolean {
+  if (autoStart || !authReady) return false;
+  return !canStartGame(isSignedIn, guestSelected);
+}
+
+export function sanitizePaymentReference(raw: string | null | undefined): string {
+  return String(raw ?? '')
+    .trim()
+    .replace(/\s+/g, '')
+    .slice(0, 64);
+}
+
+export function isValidPaymentReference(raw: string): boolean {
+  return PAYMENT_REFERENCE_PATTERN.test(raw);
+}
+
+export function sanitizeSenderInfo(raw: string | null | undefined): string {
+  return String(raw ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+}
+
+export function isAdminEmail(email: string | null | undefined, emailVerified?: boolean | null): boolean {
+  if (!email || !emailVerified) return false;
+  return email.trim().toLowerCase() === ADMIN_EMAIL;
+}
+

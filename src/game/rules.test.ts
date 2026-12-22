@@ -2,29 +2,45 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addCoinsToBank,
+  addDiamondsToBank,
+  BOOST_CHARGE_COIN,
   checkCollectiblePickup,
   clampGameSettings,
+  computeMilestoneDiamonds,
+  computeNewMilestoneDiamonds,
   computeScore,
   consumeShieldOnHit,
   createDefaultProgress,
+  BIOME_ORDER,
   DEFAULT_GAME_SETTINGS,
+  DIAMOND_MILESTONE_INTERVAL_M,
+  DIAMOND_SHOP_PACKS,
+  EQUIPMENT_FIRST_SEGMENT,
+  EQUIPMENT_MIN_SEGMENT_GAP,
+  EQUIPMENT_ORDER,
   evaluateJump,
   evaluateObstacleCollisions,
+  formatNpr,
   getBiomeForSegmentIndex,
+  getBiomeGameplayProfile,
   getDailyWeatherForDate,
+  getDiamondPackById,
   getDifficultyAtDistance,
+  getMilestoneInSegment,
   getNextWeather,
   isDoubleTapGesture,
   JUMP_VELOCITY,
+  pickNextEquipmentSpawn,
   purchaseOrSelectCharacter,
   purchaseOrSelectLocation,
   resolveSupportHeight,
+  resolveTrickyDiamondPlacement,
   ROCKET_FLIGHT_ALTITUDE,
   stepMagnetPull,
   tryActivateTimedBoost,
   TURBO_BOOST_DURATION_SEC,
 } from './rules';
-import type { CollectibleSpec, ObstacleSpec, RampSpec, RoofPlatformSpec, TrackSegmentSpec } from './types';
+import type { CollectibleSpec, EquipmentKind, ObstacleSpec, RampSpec, RoofPlatformSpec, TrackSegmentSpec } from './types';
 
 test('biome progression starts on selected location and cycles through Nepal (Pokhara), Main City, China, India, and America', () => {
   assert.equal(getBiomeForSegmentIndex(0), 'lake');
@@ -38,6 +54,27 @@ test('biome progression starts on selected location and cycles through Nepal (Po
   assert.equal(getBiomeForSegmentIndex(2, 'city'), 'china');
   assert.equal(getBiomeForSegmentIndex(0, 'america'), 'america');
   assert.equal(getBiomeForSegmentIndex(2, 'america'), 'lake');
+});
+
+test('every World Tour country has distinct gameplay mechanics, taglines, and sky palettes', () => {
+  const profiles = BIOME_ORDER.map((b) => ({ biome: b, p: getBiomeGameplayProfile(b) }));
+  const taglines = new Set(profiles.map((x) => x.p.tagline));
+  const skies = new Set(profiles.map((x) => x.p.skyTopHex));
+  assert.equal(taglines.size, BIOME_ORDER.length);
+  assert.equal(skies.size, BIOME_ORDER.length);
+
+  // Verify each country's signature mechanic stands out
+  const lake = getBiomeGameplayProfile('lake');
+  const city = getBiomeGameplayProfile('city');
+  const china = getBiomeGameplayProfile('china');
+  const india = getBiomeGameplayProfile('india');
+  const america = getBiomeGameplayProfile('america');
+
+  assert.ok(lake.gravityMultiplier < city.gravityMultiplier); // floaty lake glide vs crisp urban
+  assert.ok(city.steerMultiplier > lake.steerMultiplier); // snappy 3-lane metro dodging
+  assert.ok(china.jumpMultiplier > lake.jumpMultiplier && china.jumpMultiplier >= 1.15); // dragon high jump
+  assert.ok(india.pickupRadiusBonus > 0.4 && india.crystalBonusCoins >= 2); // treasure frenzy
+  assert.ok(america.speedMultiplier > china.speedMultiplier && america.crosswindX > 0 && america.chasmBonusChance > 0); // canyon speedway
 });
 
 test('shop unlocks and equips new animals and locations cleanly', () => {
@@ -71,15 +108,158 @@ test('shop unlocks and equips new animals and locations cleanly', () => {
   assert.equal(equipRabbit.progress.selectedCharacter, 'rabbit');
 });
 
-test('difficulty scales smoothly with distance and keeps opening gentle', () => {
-  const start = getDifficultyAtDistance(0);
-  const mid = getDifficultyAtDistance(900);
-  const late = getDifficultyAtDistance(2000);
+test('diamond packs use real NPR pricing with zero free starter diamonds and unlock routes cleanly', () => {
+  const prog = createDefaultProgress();
+  assert.equal(prog.diamondsBank, 0);
+  assert.ok(DIAMOND_SHOP_PACKS.length >= 4);
 
+  const pouch = getDiamondPackById('pouch');
+  assert.ok(pouch && pouch.priceNpr > 0 && pouch.diamonds > 0);
+  assert.equal(getDiamondPackById('nonexistent'), null);
+  assert.equal(formatNpr(499), 'Rs. 499');
+
+  // Cannot unlock Red Palace (6 diamonds) with 0 diamonds
+  assert.equal(purchaseOrSelectLocation(prog, 'china', 'diamonds').ok, false);
+
+  // After verified real-money diamond credit (e.g., Starter Pouch = +10 diamonds)
+  const credited = addDiamondsToBank(prog, pouch.diamonds);
+  const unlockChina = purchaseOrSelectLocation(credited, 'china', 'diamonds');
+  assert.equal(unlockChina.ok, true);
+  assert.equal(unlockChina.progress.diamondsBank, 4);
+  assert.equal(unlockChina.progress.selectedLocation, 'china');
+  assert.equal(unlockChina.progress.coinsBank, prog.coinsBank);
+
+  // Cannot unlock Jaipur & Taj (9 diamonds) with 4 diamonds remaining
+  assert.equal(purchaseOrSelectLocation(unlockChina.progress, 'india', 'diamonds').ok, false);
+
+  // After another verified credit, Jaipur & Taj unlocks cleanly
+  const moreCredits = addDiamondsToBank(unlockChina.progress, 10);
+  const unlockIndia = purchaseOrSelectLocation(moreCredits, 'india', 'diamonds');
+  assert.equal(unlockIndia.ok, true);
+  assert.equal(unlockIndia.progress.diamondsBank, 5);
+  assert.equal(unlockIndia.progress.selectedLocation, 'india');
+});
+
+test('distance milestones award exactly 1 diamond at 1000m and another at 2000m without duplicates', () => {
+  assert.equal(DIAMOND_MILESTONE_INTERVAL_M, 1000);
+  assert.equal(computeMilestoneDiamonds(0), 0);
+  assert.equal(computeMilestoneDiamonds(999), 0);
+  assert.equal(computeMilestoneDiamonds(1000), 1);
+  assert.equal(computeMilestoneDiamonds(1999), 1);
+  assert.equal(computeMilestoneDiamonds(2000), 2);
+  assert.equal(computeMilestoneDiamonds(3500), 3);
+
+  assert.equal(computeNewMilestoneDiamonds(999, 0), 0);
+  assert.equal(computeNewMilestoneDiamonds(1000, 0), 1);
+  assert.equal(computeNewMilestoneDiamonds(1450, 1), 0);
+  assert.equal(computeNewMilestoneDiamonds(2000, 1), 1);
+  assert.equal(computeNewMilestoneDiamonds(2000, 2), 0);
+
+  // Segment detection (player moves along -Z)
+  assert.equal(getMilestoneInSegment(10, -38), null);
+  assert.equal(getMilestoneInSegment(-980, -1028), 1000);
+  assert.equal(getMilestoneInSegment(-1990, -2038), 2000);
+  assert.equal(getMilestoneInSegment(-1000, -1048), null);
+
+  // Tricky placement adapts cleanly across roof, ramp, chasm, and outer edge high-jump
+  const edge1000 = resolveTrickyDiamondPlacement({ milestoneDistance: 1000 });
+  const edge2000 = resolveTrickyDiamondPlacement({ milestoneDistance: 2000 });
+  assert.equal(edge1000.kind, 'edge_high_jump');
+  assert.ok(Math.abs(edge1000.x) >= 5.5 && edge1000.y >= 3.0);
+  assert.equal(edge1000.x, -edge2000.x); // alternates sides
+
+  const chasmSpot = resolveTrickyDiamondPlacement({
+    milestoneDistance: 1000,
+    hasChasm: true,
+    chasmCenterZ: -1005,
+    bridgeX: 3.0,
+  });
+  assert.equal(chasmSpot.kind, 'chasm_jump');
+  assert.ok(chasmSpot.x < 0); // placed away from the bridge for a real jump challenge
+
+  // Magnet must NOT auto-pull real milestone diamonds
+  const diamondCol: CollectibleSpec = {
+    id: 999,
+    kind: 'diamond',
+    x: 5,
+    y: 3.2,
+    z: -1000,
+    radius: 0.96,
+    collected: false,
+    milestoneDistance: 1000,
+  };
+  assert.equal(stepMagnetPull(0, 0, -998, diamondCol, 0.016, true).pulled, false);
+});
+
+test('difficulty starts slow and easy then ramps smoothly into fast and hard tiers', () => {
+  const start = getDifficultyAtDistance(0);
+  const early = getDifficultyAtDistance(120);
+  const mid = getDifficultyAtDistance(900);
+  const late = getDifficultyAtDistance(2200);
+
+  assert.ok(start.forwardSpeed < 16);
+  assert.equal(start.movingHazardChance, 0);
   assert.equal(start.chasmChance, 0);
-  assert.ok(start.forwardSpeed < mid.forwardSpeed);
+  assert.equal(early.movingHazardChance, 0);
+  assert.equal(early.chasmChance, 0);
+  assert.ok(start.forwardSpeed < early.forwardSpeed);
+  assert.ok(early.forwardSpeed < mid.forwardSpeed);
   assert.ok(mid.forwardSpeed < late.forwardSpeed);
-  assert.ok(start.obstacleDensity < late.obstacleDensity);
+  assert.ok(late.forwardSpeed >= 40);
+  assert.ok(start.obstacleDensity < mid.obstacleDensity);
+  assert.ok(mid.obstacleDensity < late.obstacleDensity);
+  assert.ok(late.movingHazardChance > 0.5);
+  assert.ok(late.chasmChance > 0.3);
+});
+
+test('pickNextEquipmentSpawn delays opening, enforces cooldown spacing, avoids duplicates, and covers all 6 equipments', () => {
+  // No equipment before opening delay
+  for (let seg = 0; seg < EQUIPMENT_FIRST_SEGMENT; seg++) {
+    assert.equal(pickNextEquipmentSpawn(seg, -1, null, () => 0.99), null);
+  }
+
+  // Enforces minimum cooldown gap after a spawn
+  assert.equal(pickNextEquipmentSpawn(EQUIPMENT_FIRST_SEGMENT + 1, EQUIPMENT_FIRST_SEGMENT, 'nitro', () => 0.99), null);
+  if (EQUIPMENT_MIN_SEGMENT_GAP > 1) {
+    assert.equal(
+      pickNextEquipmentSpawn(EQUIPMENT_FIRST_SEGMENT + EQUIPMENT_MIN_SEGMENT_GAP - 1, EQUIPMENT_FIRST_SEGMENT, 'nitro', () => 0.99),
+      null
+    );
+  }
+
+  // Sometimes skips exact min gap for organic pacing
+  assert.equal(
+    pickNextEquipmentSpawn(EQUIPMENT_FIRST_SEGMENT + EQUIPMENT_MIN_SEGMENT_GAP, EQUIPMENT_FIRST_SEGMENT, 'nitro', () => 0.1),
+    null
+  );
+
+  // Never repeats same kind back-to-back and covers all 6 types across a run
+  let lastSeg = -1;
+  let lastKind: EquipmentKind | null = null;
+  const seen = new Set<EquipmentKind>();
+  let seed = 0.05;
+  const deterministicRng = () => {
+    seed = (seed + 0.37) % 1;
+    return seed;
+  };
+  for (let seg = 0; seg < 360; seg++) {
+    const picked = pickNextEquipmentSpawn(seg, lastSeg, lastKind, deterministicRng);
+    if (picked) {
+      if (lastSeg >= 0) {
+        assert.ok(seg - lastSeg >= EQUIPMENT_MIN_SEGMENT_GAP);
+      }
+      assert.notEqual(picked, lastKind);
+      lastSeg = seg;
+      lastKind = picked;
+      seen.add(picked);
+    }
+  }
+  assert.ok(EQUIPMENT_FIRST_SEGMENT >= 5);
+  assert.ok(EQUIPMENT_MIN_SEGMENT_GAP >= 5);
+  assert.ok(BOOST_CHARGE_COIN <= 0.06);
+  for (const kind of EQUIPMENT_ORDER) {
+    assert.ok(seen.has(kind), `Expected equipment kind "${kind}" to spawn at least once`);
+  }
 });
 
 test('resolveSupportHeight handles lake, ramp slope, elevated roof, bridge, and chasm void', () => {

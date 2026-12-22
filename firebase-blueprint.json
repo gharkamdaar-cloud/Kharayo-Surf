@@ -36,6 +36,10 @@
           "type": "integer",
           "description": "Saved coin balance available in the Shop (0..10000000)."
         },
+        "diamondsBank": {
+          "type": "integer",
+          "description": "Saved diamond balance available for World Routes and Diamond Shop (0..1000000)."
+        },
         "totalRuns": {
           "type": "integer",
           "description": "Total completed runs synced online (0..1000000)."
@@ -71,6 +75,11 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp of the last profile sync."
+        },
+        "lastMilestoneClaimAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last earned 1000m milestone diamond claim."
         }
       },
       "required": [
@@ -250,6 +259,103 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "Real-money diamond purchase order submitted via eSewa or Bank Transfer for admin verification.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "packId": {
+          "type": "string",
+          "enum": ["pouch", "bag", "chest", "vault"]
+        },
+        "packName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "diamonds": {
+          "type": "integer"
+        },
+        "amountNpr": {
+          "type": "integer"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["esewa", "bank_transfer"]
+        },
+        "referenceId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-./]+$"
+        },
+        "senderInfo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_verification", "approved", "rejected"]
+        },
+        "adminNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderId",
+        "userId",
+        "userName",
+        "packId",
+        "packName",
+        "diamonds",
+        "amountNpr",
+        "paymentMethod",
+        "referenceId",
+        "senderInfo",
+        "status",
+        "adminNote",
+        "reviewedBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -268,6 +374,10 @@
     "/leaderboard/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardEntry" },
       "description": "Global public leaderboard (zero PII) ranked by bestScore."
+    },
+    "/paymentOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/PaymentOrder" },
+      "description": "Real-money eSewa and Bank Transfer diamond orders verified by admin before crediting diamonds."
     }
   }
 }

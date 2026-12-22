@@ -1,23 +1,36 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AuthGateModal } from './components/AuthGateModal';
+import { DiamondCheckoutModal } from './components/DiamondCheckoutModal';
 import { GameHud } from './components/GameHud';
 import { LeaderboardModal, type OnlineModalTab } from './components/LeaderboardModal';
+import { LoadingScreen } from './components/LoadingScreen';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
+import heroDesktopWebp from './assets/images/title_hero_desktop.webp';
+import heroMobileWebp from './assets/images/title_hero_mobile.webp';
 import type { MusicPlaybackStatus } from './game/audio';
+import { preloadCharacterImages } from './game/characterImages';
 import { KharayoGameEngine } from './game/engine';
+import { preloadLocationImages } from './game/locationImages';
 import {
+  canStartGame,
   computePlayerRank,
+  GUEST_MODE_STORAGE_KEY,
+  isAdminEmail,
+  shouldShowEntryGate,
   type CloudRunRecord,
   type CloudUserProfile,
   type LeaderboardEntryData,
 } from './game/onlineRules';
 import {
   addCoinsToBank,
+  addDiamondsToBank,
   AUTO_WEATHER_INTERVAL_MS,
+  getDiamondPackById,
   getNextWeather,
   loadGameSettings,
   loadPlayerProgress,
@@ -30,21 +43,33 @@ import {
 import type {
   BiomeType,
   CharacterId,
+  DiamondPackItem,
   GameSettings,
   GameState,
   HudSnapshot,
+  PaymentGatewayConfig,
+  PaymentMethod,
+  PaymentOrderRecord,
   PlayerProgress,
   RunSummary,
   WeatherType,
 } from './game/types';
 import { auth } from './lib/firebase';
 import {
+  claimMilestoneDiamond,
+  fetchAdminPaymentOrders,
+  fetchPaymentGatewayConfig,
   fetchRecentRuns,
+  fetchUserPaymentOrders,
+  initiateEsewaCheckout,
   recordCompletedRun,
+  reviewPaymentOrder,
   saveCloudSettings,
   signInWithGoogle,
   signOutPlayer,
+  submitPaymentOrder,
   subscribeLeaderboard,
+  subscribeUserDiamonds,
   syncOnSignIn,
   syncProfileAndShop,
 } from './lib/onlineService';
@@ -53,28 +78,35 @@ const INITIAL_HUD: HudSnapshot = {
   distance: 0,
   bestDistance: 0,
   coins: 0,
+  diamonds: 0,
   combo: 1,
   hearts: MAX_HEARTS,
   maxHearts: MAX_HEARTS,
-  boostCharge: 1,
+  boostCharge: 0,
   isBoosting: false,
   boostRemainingSec: 0,
-  boostDurationSec: 4,
+  boostDurationSec: 3.2,
   isRocketFlying: false,
   rocketRemainingSec: 0,
-  rocketDurationSec: 6.5,
+  rocketDurationSec: 6.0,
   isMagnetActive: false,
   magnetRemainingSec: 0,
   magnetDurationSec: 8.5,
   hasShield: false,
   shieldRemainingSec: 0,
   shieldDurationSec: 10,
+  isWingsActive: false,
+  wingsRemainingSec: 0,
+  wingsDurationSec: 7.5,
+  isOverdriveActive: false,
+  overdriveRemainingSec: 0,
+  overdriveDurationSec: 6.0,
   biome: 'lake',
   weather: 'sunny',
   score: 0,
   bestScore: 0,
   nearMissCount: 0,
-  speedKmh: 48,
+  speedKmh: 32,
 };
 
 function resolveInitialWeather(): WeatherType {
@@ -132,8 +164,24 @@ export default function App() {
   const [summary, setSummary] = useState<RunSummary | null>(null);
 
   // Online / Firebase state
+  const isAutostart =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('autostart') === '1';
+  const isLoadingPreview =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('loading') === '1';
+  const [loadingVisible, setLoadingVisible] = useState(!isAutostart);
+  const [loadingFading, setLoadingFading] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(isAutostart ? 100 : 18);
+  const [loadStage, setLoadStage] = useState(isAutostart ? 'Ready to surf!' : 'Preparing World Tour…');
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [isGuest, setIsGuest] = useState<boolean>(() => {
+    if (isAutostart) return true;
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem(GUEST_MODE_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [profile, setProfile] = useState<CloudUserProfile | null>(null);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -145,17 +193,36 @@ export default function App() {
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
   const [recentRuns, setRecentRuns] = useState<CloudRunRecord[]>([]);
   const [runsLoading, setRunsLoading] = useState(false);
+  const [checkoutPack, setCheckoutPack] = useState<DiamondPackItem | null>(null);
+  const [paymentConfig, setPaymentConfig] = useState<PaymentGatewayConfig>({
+    esewaGatewayEnabled: false,
+    esewaEnv: 'uat',
+    esewaDisplayId: '',
+    esewaAccountName: '',
+    bankConfigured: false,
+    bankName: '',
+    bankAccountName: '',
+    bankAccountNumber: '',
+    bankBranch: '',
+  });
+  const [paymentOrders, setPaymentOrders] = useState<PaymentOrderRecord[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+  const [milestoneNotice, setMilestoneNotice] = useState<string | null>(null);
 
   const userRef = useRef<User | null>(null);
+  const isGuestRef = useRef<boolean>(isGuest);
   const profileRef = useRef<CloudUserProfile | null>(null);
   const progressRef = useRef<PlayerProgress>(progress);
   const settingsRef = useRef<GameSettings>(settings);
   const settingsSyncTimerRef = useRef<number | null>(null);
+  const milestoneTimerRef = useRef<number | null>(null);
   const lastRunBiomeRef = useRef<BiomeType>(progress.selectedLocation);
   const lastRunCharRef = useRef<CharacterId>(progress.selectedCharacter);
   const lastRunCoinsRef = useRef<number>(0);
 
   userRef.current = user;
+  isGuestRef.current = isGuest;
   profileRef.current = profile;
   progressRef.current = progress;
   settingsRef.current = settings;
@@ -190,6 +257,12 @@ export default function App() {
         return;
       }
 
+      setIsGuest(false);
+      try {
+        window.localStorage.removeItem(GUEST_MODE_STORAGE_KEY);
+      } catch {
+        // ignore storage errors
+      }
       setCloudSyncing(true);
       void syncOnSignIn(nextUser, progressRef.current, settingsRef.current)
         .then((synced) => {
@@ -211,10 +284,52 @@ export default function App() {
     return () => unsub();
   }, []);
 
+  // Load public payment display configuration (eSewa / Bank Transfer)
   useEffect(() => {
+    void fetchPaymentGatewayConfig().then((cfg) => setPaymentConfig(cfg));
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const payStatus = params.get('payment');
+      if (payStatus === 'esewa_verified') {
+        const ref = params.get('ref') || '';
+        const packId = params.get('pack') || '';
+        const pack = getDiamondPackById(packId);
+        setPaymentNotice(
+          `eSewa payment verified${ref ? ` (Ref: ${ref})` : ''}${pack ? ` for ${pack.name}` : ''}! Your order is ready for confirmation.`
+        );
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (payStatus === 'esewa_failed') {
+        setPaymentNotice('eSewa payment was cancelled or could not be verified. Please try again.');
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
+  }, []);
+
+  // Keep verified real-money diamond balance synced in real time when signed in
+  useEffect(() => {
+    if (!user?.uid) return;
+    return subscribeUserDiamonds(user.uid, (nextDiamonds) => {
+      setProgress((prev) => {
+        if (prev.diamondsBank === nextDiamonds) return prev;
+        const updated = { ...prev, diamondsBank: nextDiamonds };
+        savePlayerProgress(updated);
+        return updated;
+      });
+    });
+  }, [user?.uid]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      preloadCharacterImages();
+      preloadLocationImages();
+    }, 350);
     return () => {
+      window.clearTimeout(timer);
       if (settingsSyncTimerRef.current !== null) {
         window.clearTimeout(settingsSyncTimerRef.current);
+      }
+      if (milestoneTimerRef.current !== null) {
+        window.clearTimeout(milestoneTimerRef.current);
       }
     };
   }, []);
@@ -247,99 +362,225 @@ export default function App() {
     const container = mountRef.current;
     if (!container) return;
 
-    const initial = loadPlayerProgress();
-    const initialLoc = resolveInitialLocation(initial.selectedLocation);
-    const engine = new KharayoGameEngine(
-      container,
-      {
-        onHudUpdate: (snapshot) => {
-          setHud(snapshot);
-        },
-        onStateChange: (nextState, runSummary) => {
-          setGameState(nextState);
-          if (runSummary) {
-            setSummary(runSummary);
-            const updatedProgress: PlayerProgress = {
-              ...progressRef.current,
-              bestDistance: Math.max(progressRef.current.bestDistance, runSummary.bestDistance),
-              bestScore: Math.max(progressRef.current.bestScore, runSummary.bestScore),
-            };
-            savePlayerProgress(updatedProgress);
-            setProgress(updatedProgress);
+    let cancelled = false;
+    let engineInstance: KharayoGameEngine | null = null;
+    let fadeTimer: number | null = null;
+    let hideTimer: number | null = null;
+    let bootTimer: number | null = null;
+
+    const preloadImageUrl = (url: string) =>
+      new Promise<void>((resolve) => {
+        if (typeof Image === 'undefined') {
+          resolve();
+          return;
+        }
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => resolve();
+        img.onerror = () => resolve();
+        img.src = url;
+      });
+
+    const mountEngine = () => {
+      if (cancelled) return;
+      const initial = loadPlayerProgress();
+      const initialLoc = resolveInitialLocation(initial.selectedLocation);
+      const engine = new KharayoGameEngine(
+        container,
+        {
+          onHudUpdate: (snapshot) => {
+            setHud(snapshot);
+          },
+          onStateChange: (nextState, runSummary) => {
+            setGameState(nextState);
+            if (runSummary) {
+              setSummary(runSummary);
+              const updatedProgress: PlayerProgress = {
+                ...progressRef.current,
+                bestDistance: Math.max(progressRef.current.bestDistance, runSummary.bestDistance),
+                bestScore: Math.max(progressRef.current.bestScore, runSummary.bestScore),
+              };
+              savePlayerProgress(updatedProgress);
+              setProgress(updatedProgress);
+
+              const activeUser = userRef.current;
+              const activeProfile = profileRef.current;
+              if (activeUser && activeProfile) {
+                const earnedDelta = lastRunCoinsRef.current;
+                lastRunCoinsRef.current = 0;
+                setCloudSyncing(true);
+                const baseProfile: CloudUserProfile = {
+                  ...activeProfile,
+                  totalCoinsEarned: activeProfile.totalCoinsEarned + Math.max(0, earnedDelta),
+                };
+                void recordCompletedRun(
+                  activeUser,
+                  baseProfile,
+                  runSummary,
+                  lastRunBiomeRef.current,
+                  lastRunCharRef.current,
+                  updatedProgress
+                )
+                  .then((nextProf) => setProfile(nextProf))
+                  .catch((err) => console.error('Failed to sync completed run:', err))
+                  .finally(() => setCloudSyncing(false));
+              }
+            }
+          },
+          onCoinsEarned: (earned) => {
+            lastRunCoinsRef.current += Math.max(0, Math.round(earned));
+            setProgress((prev) => savePlayerProgress(addCoinsToBank(prev, earned)));
+          },
+          onMilestoneDiamond: (earned, milestoneDistance) => {
+            if (milestoneTimerRef.current !== null) {
+              window.clearTimeout(milestoneTimerRef.current);
+            }
+            setMilestoneNotice(`+${earned} Diamond · ${milestoneDistance}m!`);
+            milestoneTimerRef.current = window.setTimeout(() => {
+              setMilestoneNotice(null);
+            }, 3400);
 
             const activeUser = userRef.current;
-            const activeProfile = profileRef.current;
-            if (activeUser && activeProfile) {
-              const earnedDelta = lastRunCoinsRef.current;
-              lastRunCoinsRef.current = 0;
-              setCloudSyncing(true);
-              const baseProfile: CloudUserProfile = {
-                ...activeProfile,
-                totalCoinsEarned: activeProfile.totalCoinsEarned + Math.max(0, earnedDelta),
-              };
-              void recordCompletedRun(
-                activeUser,
-                baseProfile,
-                runSummary,
-                lastRunBiomeRef.current,
-                lastRunCharRef.current,
-                updatedProgress
-              )
-                .then((nextProf) => setProfile(nextProf))
-                .catch((err) => console.error('Failed to sync completed run:', err))
-                .finally(() => setCloudSyncing(false));
+            if (activeUser && profileRef.current) {
+              // Credit optimistically in local view and persist via cooldown-guarded server rule
+              setProgress((prev) => savePlayerProgress(addDiamondsToBank(prev, earned)));
+              void claimMilestoneDiamond(activeUser);
+            } else {
+              setProgress((prev) => savePlayerProgress(addDiamondsToBank(prev, earned)));
             }
-          }
+          },
+          onMuteChange: (nextMuted) => {
+            setSettings((prev) => saveGameSettings({ ...prev, muted: nextMuted }));
+          },
+          onMusicStatusChange: (status) => {
+            setMusicStatus(status);
+          },
+          canStart: () => canStartGame(Boolean(userRef.current), isGuestRef.current),
         },
-        onCoinsEarned: (earned) => {
-          lastRunCoinsRef.current += Math.max(0, Math.round(earned));
-          setProgress((prev) => savePlayerProgress(addCoinsToBank(prev, earned)));
-        },
-        onMuteChange: (nextMuted) => {
-          setSettings((prev) => saveGameSettings({ ...prev, muted: nextMuted }));
-        },
-        onMusicStatusChange: (status) => {
-          setMusicStatus(status);
-        },
-      },
-      {
-        initialCharacter: initial.selectedCharacter,
-        initialLocation: initialLoc,
-        initialWeather: weather,
-        initialSettings: settings,
-      }
-    );
-    engineRef.current = engine;
+        {
+          initialCharacter: initial.selectedCharacter,
+          initialLocation: initialLoc,
+          initialWeather: weather,
+          initialSettings: settings,
+        }
+      );
+      engineInstance = engine;
+      engineRef.current = engine;
 
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
-      engine.startRun();
-      if (params.get('rocket') === '1') {
-        engine.activateRocketFlight();
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') {
+        engine.startRun();
+        if (params.get('rocket') === '1') {
+          engine.activateRocketFlight();
+        }
+        if (params.get('magnet') === '1') {
+          engine.activateMagnet();
+        }
+        if (params.get('shield') === '1') {
+          engine.activateShield();
+        }
+        if (params.get('wings') === '1') {
+          engine.activateWings();
+        }
+        if (params.get('overdrive') === '1') {
+          engine.activateOverdrive();
+        }
+        if (params.get('diamond') === '1') {
+          engine.spawnPreviewDiamond();
+        }
+        setLoadingVisible(false);
+        return;
       }
-      if (params.get('magnet') === '1') {
-        engine.activateMagnet();
-      }
-      if (params.get('shield') === '1') {
-        engine.activateShield();
-      }
-    } else {
+
       document.body.dataset.state = 'title';
+      if (params.get('loading') === '1') {
+        setLoadProgress(68);
+        setLoadStage('Building 3D world…');
+        return;
+      }
+
+      setLoadProgress(88);
+      setLoadStage('Warming graphics…');
+      bootTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        engine.warmUp();
+        setLoadProgress(100);
+        setLoadStage('Ready to surf!');
+        fadeTimer = window.setTimeout(() => {
+          if (cancelled) return;
+          setLoadingFading(true);
+          hideTimer = window.setTimeout(() => {
+            if (!cancelled) setLoadingVisible(false);
+          }, 520);
+        }, 320);
+      }, 60);
+    };
+
+    if (isAutostart) {
+      mountEngine();
+    } else if (isLoadingPreview) {
+      const pctParam = Number(new URLSearchParams(window.location.search).get('pct'));
+      const previewPct = Number.isFinite(pctParam) ? Math.max(0, Math.min(100, pctParam)) : 68;
+      setLoadProgress(previewPct);
+      setLoadStage(
+        previewPct >= 95
+          ? 'Ready to surf!'
+          : previewPct >= 60
+          ? 'Building 3D world…'
+          : 'Loading racers & routes…'
+      );
+    } else {
+      const startTime = performance.now();
+      const heroUrl =
+        typeof window !== 'undefined' && window.innerWidth >= 640 ? heroDesktopWebp : heroMobileWebp;
+      setLoadProgress(36);
+      setLoadStage('Loading racers & routes…');
+      preloadCharacterImages();
+      preloadLocationImages();
+      void preloadImageUrl(heroUrl).then(() => {
+        if (cancelled) return;
+        setLoadProgress(68);
+        setLoadStage('Building 3D world…');
+        const elapsed = performance.now() - startTime;
+        const waitMs = Math.max(40, 260 - elapsed);
+        bootTimer = window.setTimeout(() => {
+          window.requestAnimationFrame(mountEngine);
+        }, waitMs);
+      });
     }
 
     return () => {
-      engine.dispose();
+      cancelled = true;
+      if (bootTimer !== null) window.clearTimeout(bootTimer);
+      if (fadeTimer !== null) window.clearTimeout(fadeTimer);
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
+      engineInstance?.dispose();
       engineRef.current = null;
     };
   }, []);
 
   const handleStart = () => {
+    if (!canStartGame(Boolean(userRef.current), isGuestRef.current)) {
+      engineRef.current?.playUiClick();
+      return;
+    }
     setShopOpen(false);
     setOnlineModalOpen(false);
     lastRunBiomeRef.current = progressRef.current.selectedLocation;
     lastRunCharRef.current = progressRef.current.selectedCharacter;
     lastRunCoinsRef.current = 0;
     engineRef.current?.startRun();
+  };
+
+  const handlePlayAsGuest = () => {
+    engineRef.current?.playUiClick();
+    setAuthError(null);
+    setIsGuest(true);
+    try {
+      window.localStorage.setItem(GUEST_MODE_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
   };
 
   const handlePause = () => {
@@ -432,9 +673,9 @@ export default function App() {
     }
   };
 
-  const handleSelectLocation = (locationId: BiomeType) => {
+  const handleSelectLocation = (locationId: BiomeType, currency: 'coins' | 'diamonds' = 'coins') => {
     const wasUnlocked = progress.unlockedLocations.includes(locationId);
-    const res = purchaseOrSelectLocation(progress, locationId);
+    const res = purchaseOrSelectLocation(progress, locationId, currency);
     if (!res.ok) return;
     savePlayerProgress(res.progress);
     setProgress(res.progress);
@@ -442,11 +683,81 @@ export default function App() {
     engineRef.current?.playShopFeedback(wasUnlocked ? 'equip' : 'unlock');
     if (userRef.current && profileRef.current) {
       setCloudSyncing(true);
-      void syncProfileAndShop(userRef.current, profileRef.current, res.progress)
+      void syncProfileAndShop(userRef.current, profileRef.current, res.progress, {
+        spentDiamonds: !wasUnlocked && currency === 'diamonds',
+      })
         .then((nextProf) => setProfile(nextProf))
         .catch((err) => console.error('Shop location sync failed:', err))
         .finally(() => setCloudSyncing(false));
     }
+  };
+
+  const isAdmin = isAdminEmail(user?.email, user?.emailVerified);
+
+  const refreshPaymentOrders = useCallback(() => {
+    const currentUser = userRef.current;
+    if (!currentUser) return;
+    setOrdersLoading(true);
+    const req = isAdminEmail(currentUser.email, currentUser.emailVerified)
+      ? fetchAdminPaymentOrders(30)
+      : fetchUserPaymentOrders(currentUser.uid, 20);
+    void req
+      .then((rows) => setPaymentOrders(rows))
+      .catch((err) => console.error('Failed to load payment orders:', err))
+      .finally(() => setOrdersLoading(false));
+  }, []);
+
+  const handleOpenDiamondCheckout = (pack: DiamondPackItem) => {
+    engineRef.current?.playUiClick();
+    setCheckoutPack(pack);
+  };
+
+  const handleSubmitEsewaGateway = async (packId: string) => {
+    const currentUser = userRef.current;
+    if (!currentUser) throw new Error('Please sign in with Google first.');
+    const init = await initiateEsewaCheckout(currentUser, packId);
+    // Submit official signed eSewa ePay v2 POST form cleanly
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = init.formUrl;
+    form.style.display = 'none';
+    for (const [k, v] of Object.entries(init.fields)) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = k;
+      input.value = String(v);
+      form.appendChild(input);
+    }
+    document.body.appendChild(form);
+    form.submit();
+  };
+
+  const handleSubmitManualOrder = async (
+    packId: string,
+    method: PaymentMethod,
+    referenceId: string,
+    senderInfo: string
+  ) => {
+    const currentUser = userRef.current;
+    if (!currentUser) throw new Error('Please sign in with Google first.');
+    const order = await submitPaymentOrder(
+      currentUser,
+      profileRef.current?.displayName || currentUser.displayName || 'Racer',
+      packId,
+      method,
+      referenceId,
+      senderInfo
+    );
+    setPaymentOrders((prev) => [order, ...prev]);
+    engineRef.current?.playShopFeedback('unlock');
+    return order;
+  };
+
+  const handleReviewPaymentOrder = async (order: PaymentOrderRecord, decision: 'approved' | 'rejected') => {
+    const currentUser = userRef.current;
+    if (!currentUser) return;
+    await reviewPaymentOrder(currentUser, order, decision);
+    refreshPaymentOrders();
   };
 
   const handleOpenOnline = (tab: OnlineModalTab) => {
@@ -464,10 +775,33 @@ export default function App() {
     setAuthBusy(true);
     setAuthError(null);
     void signInWithGoogle()
-      .catch((err) => {
-        const msg = err instanceof Error ? err.message : 'Sign-in cancelled.';
-        if (!msg.includes('popup-closed-by-user')) {
-          setAuthError('Google sign-in failed. Please allow popups and try again.');
+      .catch((err: unknown) => {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code ?? '')
+            : '';
+        const msg = err instanceof Error ? err.message : '';
+        if (
+          code === 'auth/popup-closed-by-user' ||
+          code === 'auth/cancelled-popup-request' ||
+          msg.includes('popup-closed-by-user') ||
+          msg.includes('cancelled-popup-request')
+        ) {
+          return;
+        }
+        if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+          setAuthError('Popup was blocked by your browser. Please allow popups for this site and try again.');
+        } else if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+          setAuthError('Sign-in is not authorized for this domain yet. Please open the app from the official link.');
+        } else if (
+          code === 'auth/operation-not-supported-in-this-environment' ||
+          code === 'auth/web-storage-unsupported'
+        ) {
+          setAuthError('Sign-in popups are not supported in this in-app browser. Please open the game in Chrome or Safari.');
+        } else if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
+          setAuthError('Network connection error. Please check your internet and try again.');
+        } else {
+          setAuthError('Google sign-in could not finish. Please try opening the game in Chrome or Safari, allow popups, and try again.');
         }
       })
       .finally(() => {
@@ -478,6 +812,15 @@ export default function App() {
   const handleGoogleSignOut = () => {
     setAuthBusy(true);
     void signOutPlayer()
+      .then(() => {
+        setIsGuest(false);
+        try {
+          window.localStorage.removeItem(GUEST_MODE_STORAGE_KEY);
+        } catch {
+          // ignore storage errors
+        }
+        setOnlineModalOpen(false);
+      })
       .catch((err) => console.error('Sign-out failed:', err))
       .finally(() => setAuthBusy(false));
   };
@@ -552,6 +895,7 @@ export default function App() {
           bestDistance={progress.bestDistance}
           bestScore={progress.bestScore}
           coinsBank={progress.coinsBank}
+          diamondsBank={progress.diamondsBank}
           selectedCharacter={progress.selectedCharacter}
           selectedLocation={progress.selectedLocation}
           weather={weather}
@@ -561,6 +905,7 @@ export default function App() {
           playerName={profile?.displayName ?? user?.displayName ?? null}
           playerPhotoUrl={profile?.photoURL ?? user?.photoURL ?? null}
           playerRank={computePlayerRank(leaderboard, profile?.userId)}
+          isGuest={isGuest}
           onStart={handleStart}
           onOpenShop={handleOpenShop}
           onOpenSettings={handleOpenSettings}
@@ -571,10 +916,35 @@ export default function App() {
         />
       )}
 
+      <LoadingScreen
+        visible={loadingVisible}
+        fadingOut={loadingFading}
+        progress={loadProgress}
+        stageLabel={loadStage}
+        selectedCharacter={progress.selectedCharacter}
+        selectedLocation={progress.selectedLocation}
+      />
+
+      <AuthGateModal
+        open={
+          !loadingVisible &&
+          gameState === 'title' &&
+          !shopOpen &&
+          !settingsOpen &&
+          !onlineModalOpen &&
+          shouldShowEntryGate(authReady, Boolean(user), isGuest, isAutostart)
+        }
+        authBusy={authBusy}
+        authError={authError}
+        onGoogleSignIn={handleGoogleSignIn}
+        onPlayAsGuest={handlePlayAsGuest}
+      />
+
       {gameState === 'playing' && (
         <GameHud
           hud={hud}
           muted={settings.muted}
+          milestoneNotice={milestoneNotice}
           onPause={handlePause}
           onRestart={handleStart}
           onToggleMute={handleToggleMute}
@@ -601,10 +971,45 @@ export default function App() {
       <ShopModal
         open={shopOpen}
         progress={progress}
+        isSignedIn={Boolean(user)}
+        isAdmin={isAdmin}
+        orders={paymentOrders}
+        ordersLoading={ordersLoading}
         onClose={handleCloseShop}
         onSelectCharacter={handleSelectCharacter}
         onSelectLocation={handleSelectLocation}
+        onOpenDiamondCheckout={handleOpenDiamondCheckout}
+        onRefreshOrders={refreshPaymentOrders}
+        onReviewOrder={handleReviewPaymentOrder}
       />
+
+      <DiamondCheckoutModal
+        open={Boolean(checkoutPack)}
+        pack={checkoutPack}
+        isSignedIn={Boolean(user)}
+        paymentConfig={paymentConfig}
+        authBusy={authBusy}
+        onClose={() => setCheckoutPack(null)}
+        onSignIn={handleGoogleSignIn}
+        onSubmitEsewaGateway={handleSubmitEsewaGateway}
+        onSubmitManualOrder={handleSubmitManualOrder}
+      />
+
+      {paymentNotice && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-md w-[calc(100%-2rem)] flex items-center justify-between gap-3 rounded-2xl bg-slate-950/95 border-2 border-cyan-400 px-4 py-3 text-xs sm:text-sm font-bold text-white shadow-2xl"
+        >
+          <span>{paymentNotice}</span>
+          <button
+            type="button"
+            onClick={() => setPaymentNotice(null)}
+            className="text-cyan-300 hover:text-white font-extrabold shrink-0"
+          >
+            OK
+          </button>
+        </div>
+      )}
 
       <SettingsModal
         open={settingsOpen}

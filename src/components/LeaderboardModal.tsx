@@ -149,7 +149,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 ) : (
                   <>
                     <CloudOff className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-                    <span>Global rankings · Sign in to save online</span>
+                    <span className="truncate">Global rankings · Sign in to sync</span>
                   </>
                 )}
               </p>

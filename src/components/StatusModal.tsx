@@ -93,6 +93,11 @@ export const StatusModal: React.FC<StatusModalProps> = ({
               <div className="mt-1 font-mono-num text-xl sm:text-2xl font-extrabold text-amber-300">
                 +{summary.coins}
               </div>
+              {(summary.diamonds ?? 0) > 0 && (
+                <div className="mt-0.5 font-mono-num text-[11px] font-extrabold text-cyan-300">
+                  +{summary.diamonds} ♦
+                </div>
+              )}
             </div>
             <div className="px-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Best</div>

@@ -215,3 +215,242 @@
   animation: ksStickerBob 2.5s ease-in-out infinite;
 }
 
+@keyframes ksBunnyHop {
+  0%, 100% {
+    transform: translateY(1px) rotate(3deg) scaleX(1.02) scaleY(0.97);
+  }
+  42% {
+    transform: translateY(-10px) rotate(-3.5deg) scaleX(0.98) scaleY(1.035);
+  }
+  70% {
+    transform: translateY(-3px) rotate(1.5deg) scaleX(1) scaleY(1);
+  }
+}
+
+@keyframes ksBunnyShadow {
+  0%, 100% {
+    transform: scaleX(1.04) scaleY(1);
+    opacity: 0.44;
+  }
+  42% {
+    transform: scaleX(0.76) scaleY(0.8);
+    opacity: 0.24;
+  }
+  70% {
+    transform: scaleX(0.94) scaleY(0.95);
+    opacity: 0.36;
+  }
+}
+
+@keyframes ksEarBounce {
+  0%, 100% {
+    transform: rotate(-10deg);
+  }
+  46% {
+    transform: rotate(9deg);
+  }
+}
+
+@keyframes ksScarfWave {
+  0%, 100% {
+    transform: rotate(-4deg) scaleX(0.98);
+  }
+  50% {
+    transform: rotate(7deg) scaleX(1.06);
+  }
+}
+
+@keyframes ksScarfWaveBack {
+  0%, 100% {
+    transform: rotate(5deg) scaleX(1.03);
+  }
+  50% {
+    transform: rotate(-7deg) scaleX(0.96);
+  }
+}
+
+@keyframes ksTailWiggle {
+  0%, 100% {
+    transform: rotate(-6deg) scale(1);
+  }
+  50% {
+    transform: rotate(9deg) scale(1.05);
+  }
+}
+
+@keyframes ksPawFront {
+  0%, 100% {
+    transform: rotate(-22deg);
+  }
+  50% {
+    transform: rotate(28deg);
+  }
+}
+
+@keyframes ksPawBack {
+  0%, 100% {
+    transform: rotate(26deg);
+  }
+  50% {
+    transform: rotate(-22deg);
+  }
+}
+
+@keyframes ksArmSwingFront {
+  0%, 100% {
+    transform: rotate(18deg);
+  }
+  50% {
+    transform: rotate(-24deg);
+  }
+}
+
+@keyframes ksArmSwingBack {
+  0%, 100% {
+    transform: rotate(-24deg);
+  }
+  50% {
+    transform: rotate(20deg);
+  }
+}
+
+@keyframes ksSpeedStreak {
+  0% {
+    transform: translateX(8px);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(-18px);
+    opacity: 0;
+  }
+}
+
+@keyframes ksDustPuff {
+  0% {
+    transform: translate(0, 0) scale(0.5);
+    opacity: 0.82;
+  }
+  100% {
+    transform: translate(-30px, -9px) scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes ksCloudDrift {
+  0% {
+    transform: translateX(-18px);
+  }
+  50% {
+    transform: translateX(18px);
+  }
+  100% {
+    transform: translateX(-18px);
+  }
+}
+
+@keyframes ksCoinBob {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.06);
+  }
+}
+
+.anim-bunny-hop {
+  transform-box: view-box;
+  transform-origin: 102px 116px;
+  animation: ksBunnyHop 0.44s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.anim-bunny-shadow {
+  transform-box: view-box;
+  transform-origin: 96px 128px;
+  animation: ksBunnyShadow 0.44s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.anim-bunny-ear {
+  transform-box: view-box;
+  animation: ksEarBounce 0.44s ease-in-out infinite;
+}
+
+.anim-bunny-ear-delay {
+  transform-box: view-box;
+  animation: ksEarBounce 0.44s ease-in-out 0.09s infinite;
+}
+
+.anim-bunny-scarf {
+  transform-box: view-box;
+  animation: ksScarfWave 0.36s ease-in-out infinite;
+}
+
+.anim-bunny-scarf-back {
+  transform-box: view-box;
+  animation: ksScarfWaveBack 0.42s ease-in-out 0.06s infinite;
+}
+
+.anim-bunny-tail {
+  transform-box: view-box;
+  animation: ksTailWiggle 0.44s ease-in-out infinite;
+}
+
+.anim-paw-front {
+  transform-box: view-box;
+  animation: ksPawFront 0.44s ease-in-out infinite;
+}
+
+.anim-paw-back {
+  transform-box: view-box;
+  animation: ksPawBack 0.44s ease-in-out infinite;
+}
+
+.anim-arm-front {
+  transform-box: view-box;
+  animation: ksArmSwingFront 0.44s ease-in-out infinite;
+}
+
+.anim-arm-back {
+  transform-box: view-box;
+  animation: ksArmSwingBack 0.44s ease-in-out infinite;
+}
+
+.anim-speed-streak {
+  animation: ksSpeedStreak 0.58s linear infinite;
+}
+
+.anim-dust-puff {
+  animation: ksDustPuff 0.65s ease-out infinite;
+}
+
+.anim-cloud-drift {
+  animation: ksCloudDrift 9s ease-in-out infinite;
+}
+
+.anim-coin-bob {
+  animation: ksCoinBob 1.3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-bunny-hop,
+  .anim-bunny-shadow,
+  .anim-bunny-ear,
+  .anim-bunny-ear-delay,
+  .anim-bunny-scarf,
+  .anim-bunny-scarf-back,
+  .anim-bunny-tail,
+  .anim-paw-front,
+  .anim-paw-back,
+  .anim-arm-front,
+  .anim-arm-back,
+  .anim-speed-streak,
+  .anim-dust-puff,
+  .anim-cloud-drift,
+  .anim-coin-bob,
+  .anim-ks-twinkle {
+    animation: none !important;
+  }
+}
+

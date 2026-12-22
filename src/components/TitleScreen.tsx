@@ -5,11 +5,14 @@ import type { BiomeType, CharacterId, WeatherType } from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
 import heroDesktopImg from '../assets/images/title_hero_desktop_1797696936402.jpg';
 import heroMobileImg from '../assets/images/title_hero_mobile_1797696937440.jpg';
+import heroDesktopWebp from '../assets/images/title_hero_desktop.webp';
+import heroMobileWebp from '../assets/images/title_hero_mobile.webp';
 
 interface TitleScreenProps {
   bestDistance: number;
   bestScore: number;
   coinsBank: number;
+  diamondsBank: number;
   selectedCharacter: CharacterId;
   selectedLocation: BiomeType;
   weather: WeatherType;
@@ -19,6 +22,7 @@ interface TitleScreenProps {
   playerName: string | null;
   playerPhotoUrl: string | null;
   playerRank: number | null;
+  isGuest?: boolean;
   onStart: () => void;
   onOpenShop: () => void;
   onOpenSettings: () => void;
@@ -39,6 +43,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   bestDistance,
   bestScore,
   coinsBank,
+  diamondsBank,
   selectedCharacter,
   selectedLocation,
   weather,
@@ -48,6 +53,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   playerName,
   playerPhotoUrl,
   playerRank,
+  isGuest = false,
   onStart,
   onOpenShop,
   onOpenSettings,
@@ -69,11 +75,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     >
       {/* Responsive Cover Key-Art Background (replaces live 3D scene while on Title Screen) */}
       <picture aria-hidden="true" className="pointer-events-none absolute inset-0 block h-full w-full">
-        <source media="(min-width: 640px)" srcSet={heroDesktopImg} />
+        <source media="(min-width: 640px)" srcSet={heroDesktopWebp} type="image/webp" />
+        <source media="(min-width: 640px)" srcSet={heroDesktopImg} type="image/jpeg" />
+        <source srcSet={heroMobileWebp} type="image/webp" />
         <img
           src={heroMobileImg}
           alt=""
-          decoding="async"
+          decoding="sync"
           fetchPriority="high"
           className="h-full w-full object-cover object-[50%_40%] sm:object-[50%_38%] select-none"
         />
@@ -140,6 +148,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <span data-testid="title-coins">{coinsBank}</span>
               </div>
 
+              <div
+                className="flex items-center gap-1 pr-2 border-r border-white/15 font-mono-num text-xs sm:text-base font-extrabold text-cyan-300"
+                aria-label={`Saved diamonds: ${diamondsBank}`}
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4 sm:h-4.5 sm:w-4.5 shrink-0" aria-hidden="true">
+                  <path
+                    d="M6 4h12l4 5.5L12 21 2 9.5 6 4z"
+                    fill="#22d3ee"
+                    stroke="#0f172a"
+                    strokeWidth="2.2"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M2 9.5h20" fill="none" stroke="#0e7490" strokeWidth="1.2" />
+                </svg>
+                <span data-testid="title-diamonds">{diamondsBank}</span>
+              </div>
+
               <button
                 type="button"
                 tabIndex={-1}
@@ -168,12 +193,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 type="button"
                 tabIndex={-1}
                 data-testid="title-account-btn"
-                aria-label={playerName ? `Online profile: ${playerName}` : 'Sign in online'}
+                aria-label={
+                  playerName
+                    ? `Online profile: ${playerName}`
+                    : isGuest
+                    ? 'Playing as Guest. Sign in with Google'
+                    : 'Sign in online'
+                }
                 onClick={(e) => {
                   e.currentTarget.blur();
                   onOpenAccount();
                 }}
-                className="pointer-events-auto touch-manipulation inline-flex items-center gap-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 border-2 border-emerald-400/50 px-2.5 py-1 text-[11px] sm:text-xs font-bold text-white shadow-[0_3px_0_#0f172a] active:scale-95 transition-transform cursor-pointer max-w-[155px]"
+                className="pointer-events-auto touch-manipulation inline-flex items-center gap-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 border-2 border-emerald-400/50 px-2.5 py-1 text-[11px] sm:text-xs font-bold text-white shadow-[0_3px_0_#0f172a] active:scale-95 transition-transform cursor-pointer max-w-[175px]"
               >
                 {playerName ? (
                   <>
@@ -193,6 +224,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         #{playerRank}
                       </span>
                     ) : null}
+                  </>
+                ) : isGuest ? (
+                  <>
+                    <LogIn className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                    <span className="whitespace-nowrap">Guest · Sign In</span>
                   </>
                 ) : (
                   <>

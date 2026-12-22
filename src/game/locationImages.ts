@@ -1,9 +1,9 @@
 import type { BiomeType } from './types';
-import lakeImg from '../assets/images/loc_phewa_lake_1797583108942.jpg';
-import cityImg from '../assets/images/main_city_skyline_1797591434455.jpg';
-import chinaImg from '../assets/images/loc_china_palace_1797583110206.jpg';
-import indiaImg from '../assets/images/loc_india_jaipur_taj_1797583130878.jpg';
-import americaImg from '../assets/images/loc_america_route66_1797583131518.jpg';
+import lakeImg from '../assets/images/loc_phewa_lake.webp';
+import cityImg from '../assets/images/loc_main_city.webp';
+import chinaImg from '../assets/images/loc_china_palace.webp';
+import indiaImg from '../assets/images/loc_india_jaipur.webp';
+import americaImg from '../assets/images/loc_america_route66.webp';
 
 export const LOCATION_IMAGES: Record<BiomeType, string> = {
   lake: lakeImg,
@@ -18,3 +18,15 @@ export const LOCATION_IMAGES: Record<BiomeType, string> = {
   india: indiaImg,
   america: americaImg,
 };
+
+let locationsPreloaded = false;
+
+export function preloadLocationImages(): void {
+  if (locationsPreloaded || typeof Image === 'undefined') return;
+  locationsPreloaded = true;
+  for (const url of new Set(Object.values(LOCATION_IMAGES))) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+  }
+}

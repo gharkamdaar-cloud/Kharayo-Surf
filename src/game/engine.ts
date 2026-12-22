@@ -20,6 +20,7 @@ import {
   createCrystalPickup,
   createCuteHeroRig,
   createDetailedTree,
+  createDiamondPickup,
   createElevatedTrainViaduct,
   createFenceBarrier,
   createGrassClumpGeometry,
@@ -29,6 +30,7 @@ import {
   createHimalayanMountainRange,
   createIndiaToranaGate,
   createLeafyBush,
+  createLightningPickup,
   createLotusCluster,
   createMagnetPickup,
   createMarigoldBush,
@@ -51,24 +53,33 @@ import {
   createStupa,
   createTajPavilion,
   createTownhouseBuilding,
+  createWingsPickup,
   createYak,
   invalidateModelTextureCaches,
   type CityTheme,
   type RabbitSledRig,
 } from './models';
 import {
+  BASE_FORWARD_SPEED,
   BIOME_LABELS,
+  BOOST_CHARGE_COIN,
+  BOOST_CHARGE_CRYSTAL,
+  BOOST_CHARGE_NEAR_MISS,
+  BOOST_CHARGE_RAMP,
   BOOST_SPEED_BONUS,
   checkCollectiblePickup,
   computeScore,
   consumeShieldOnHit,
   COYOTE_TIME_SEC,
   DEFAULT_GAME_SETTINGS,
+  DIAMOND_MILESTONE_INTERVAL_M,
   DOUBLE_TAP_WINDOW_MS,
   evaluateJump,
   evaluateObstacleCollisions,
   getBiomeForSegmentIndex,
+  getBiomeGameplayProfile,
   getDifficultyAtDistance,
+  getMilestoneInSegment,
   GRAVITY,
   INVULNERABILITY_SEC,
   isDoubleTapGesture,
@@ -76,9 +87,13 @@ import {
   loadBestStats,
   MAGNET_DURATION_SEC,
   MAX_HEARTS,
+  OVERDRIVE_DURATION_SEC,
+  OVERDRIVE_SPEED_BONUS,
+  pickNextEquipmentSpawn,
   PLAYER_RADIUS,
   RAMP_LAUNCH_MIN_VY,
   resolveSupportHeight,
+  resolveTrickyDiamondPlacement,
   ROCKET_FLIGHT_ALTITUDE,
   ROCKET_FLIGHT_DURATION_SEC,
   ROCKET_SPEED_BONUS,
@@ -88,12 +103,17 @@ import {
   TRACK_HALF_WIDTH,
   tryActivateTimedBoost,
   TURBO_BOOST_DURATION_SEC,
+  WINGS_AIR_HOP_VELOCITY,
+  WINGS_DURATION_SEC,
+  WINGS_GLIDE_GRAVITY_SCALE,
+  WINGS_SPEED_BONUS,
 } from './rules';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures';
 import type {
   BiomeType,
   CharacterId,
   CollectibleSpec,
+  EquipmentKind,
   GameSettings,
   GameState,
   HudSnapshot,
@@ -188,8 +208,10 @@ export interface EngineCallbacks {
   onHudUpdate: (hud: HudSnapshot) => void;
   onStateChange: (state: GameState, summary?: RunSummary) => void;
   onCoinsEarned?: (coins: number) => void;
+  onMilestoneDiamond?: (earned: number, milestoneDistance: number) => void;
   onMuteChange?: (muted: boolean) => void;
   onMusicStatusChange?: (status: MusicPlaybackStatus) => void;
+  canStart?: () => boolean;
 }
 
 export interface EngineOptions {
@@ -217,6 +239,9 @@ export class KharayoGameEngine {
   private mountainRange: THREE.Group;
   private skyDome: THREE.Mesh;
   private skyMat: THREE.ShaderMaterial;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private contextLost = false;
+  private shadersCompiled = false;
 
   // Dynamic carved trail ribbon
   private trailGeo: THREE.BufferGeometry;
@@ -301,7 +326,7 @@ export class KharayoGameEngine {
   private pz = 0;
   private vx = 0;
   private vy = 0;
-  private forwardSpeed = 20;
+  private forwardSpeed = BASE_FORWARD_SPEED;
   private isGrounded = true;
   private lastSurface: SurfaceType = 'water';
   private currentBiome: BiomeType = 'lake';
@@ -309,10 +334,14 @@ export class KharayoGameEngine {
   private jumpBufferTimer = 0;
   private invulnTimer = 0;
   private boostTimer = 0;
-  private boostCharge = 1;
+  private boostCharge = 0;
   private rocketTimer = 0;
   private magnetTimer = 0;
   private shieldTimer = 0;
+  private wingsTimer = 0;
+  private overdriveTimer = 0;
+  private lastEquipSegment = -1;
+  private lastEquipKind: EquipmentKind | null = null;
   private squashX = 1;
   private squashY = 1;
   private rollAngle = 0;
@@ -322,6 +351,8 @@ export class KharayoGameEngine {
   private hearts = MAX_HEARTS;
   private coins = 0;
   private bankedCoinsThisRun = 0;
+  private diamonds = 0;
+  private bankedDiamondsThisRun = 0;
   private selectedCharacter: CharacterId = 'rabbit';
   private startLocation: BiomeType = 'lake';
   private combo = 1;
@@ -395,10 +426,11 @@ export class KharayoGameEngine {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
 
-    // 2. Renderer Setup
+    // 2. Renderer Setup (powerPreference: 'default' avoids mobile/laptop GPU context drops)
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
+      failIfMajorPerformanceCaveat: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -406,7 +438,7 @@ export class KharayoGameEngine {
     this.renderer.setPixelRatio(this.computeTargetPixelRatio());
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.graphicsQuality !== 'performance';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -478,7 +510,7 @@ export class KharayoGameEngine {
           float sunDot = max(dot(dir, normalize(sunDir)), 0.0);
           float horizonBand = exp(-h * 7.5);
           col = mix(col, vec3(1.0, 0.88, 0.72), horizonBand * 0.28 * uSunIntensity);
-          col += vec3(1.0, 0.84, 0.56) * pow(sunDot, 8.5) * (0.34 * uSunIntensity);
+          col += vec3(1.0, 0.84, 0.56) * pow(max(sunDot, 0.0001), 8.5) * (0.34 * uSunIntensity);
           col += vec3(1.0, 0.96, 0.86) * smoothstep(0.996, 0.9992, sunDot) * (0.95 * uSunIntensity);
 
           // Dynamic weather clouds (sunny cirrus wisps -> windy streaks -> thick monsoon clouds)
@@ -501,9 +533,14 @@ export class KharayoGameEngine {
     this.scene.background = new THREE.Color(0x52a8e4);
     this.scene.fog = new THREE.Fog(0xb8dff5, 110, 360);
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    if (!this.isGlLost()) {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new RoomEnvironment();
+      this.envRenderTarget = pmrem.fromScene(envScene, 0.04);
+      this.scene.environment = this.envRenderTarget.texture;
+      envScene.dispose();
+      pmrem.dispose();
+    }
 
     // 4. Camera (adjust FOV nicely for portrait mobile vs desktop widescreen)
     const aspect = width / height;
@@ -548,6 +585,7 @@ export class KharayoGameEngine {
       clearcoatRoughness: 0.14,
       envMapIntensity: 0.32,
     });
+    this.waterGroundMat.customProgramCacheKey = () => 'kharayo-water-v1';
     this.waterGroundMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = { value: 0 };
       shader.uniforms.uHalfWidth = { value: TRACK_HALF_WIDTH + 0.9 };
@@ -577,7 +615,7 @@ export class KharayoGameEngine {
           '#include <color_fragment>',
           `#include <color_fragment>
            vec3 viewDirW = normalize(cameraPosition - vWaterWorldPos);
-           float fresnelW = pow(clamp(1.0 - abs(viewDirW.y), 0.0, 1.0), 3.4);
+           float fresnelW = pow(clamp(1.0 - abs(viewDirW.y), 0.0001, 1.0), 3.4);
            float shoreDist = max(0.0, uHalfWidth - abs(vWaterWorldPos.x));
            float shallowFactor = 1.0 - smoothstep(0.0, 2.4, shoreDist);
            float ripple = sin(vWaterWorldPos.x * 1.6 + vWaterWorldPos.z * 0.9 - uTime * 2.4) * 0.5
@@ -587,7 +625,7 @@ export class KharayoGameEngine {
            vec3 skyReflect = vec3(0.28, 0.62, 0.88);
            vec3 baseWater = mix(deepGlacial, shallowJade, shallowFactor * 0.78);
            diffuseColor.rgb = mix(diffuseColor.rgb * 0.32 + baseWater * 0.88, skyReflect, fresnelW * 0.28);
-           float glint = pow(max(0.0, ripple), 4.5) * (0.16 + fresnelW * 0.22);
+           float glint = pow(max(0.0001, ripple), 4.5) * (0.16 + fresnelW * 0.22);
            diffuseColor.rgb += vec3(1.0, 0.92, 0.72) * glint;
            float foamLine = smoothstep(0.58, 0.04, shoreDist + ripple * 0.14);
            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.95, 1.0), foamLine * 0.44);`
@@ -1047,28 +1085,78 @@ export class KharayoGameEngine {
     if (this.weatherMesh.instanceColor) this.weatherMesh.instanceColor.needsUpdate = true;
     this.scene.add(this.weatherMesh);
 
-    // 11. Build initial world ahead of spawn
+    // 11. Build initial world ahead of spawn (defer shader compilation & first WebGL draw until gameplay starts)
     this.resetWorld();
-
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
-    }
 
     // 12. ResizeObserver & Event Listeners
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.container);
     this.bindInputEvents();
 
-    // Render initial frame immediately so Title Screen never shows blank background
     this.snapTitleCamera();
     this.updateWeatherSystem(1.0);
     this.updateTitleShowcase(0.016);
-    this.renderer.render(this.scene, this.camera);
 
     // Start frame loop
     this.lastTimeMs = performance.now();
     this.scheduleNextFrame();
   }
+
+  private isGlLost(): boolean {
+    if (this.contextLost) return true;
+    try {
+      const gl = this.renderer.getContext();
+      return !gl || gl.isContextLost();
+    } catch {
+      return true;
+    }
+  }
+
+  public warmUp(): void {
+    this.ensureShadersCompiled();
+  }
+
+  private ensureShadersCompiled(): void {
+    if (this.disposed || this.shadersCompiled || this.isSoftwareGl || this.isGlLost()) return;
+    try {
+      this.renderer.compile(this.scene, this.camera);
+      this.shadersCompiled = true;
+    } catch {
+      // Safe guard if driver drops context during compile
+    }
+  }
+
+  private safeRender(): void {
+    if (this.disposed || this.isGlLost()) return;
+    if (!this.shadersCompiled && !this.isSoftwareGl) {
+      this.ensureShadersCompiled();
+      if (this.isGlLost()) return;
+    }
+    try {
+      this.renderer.render(this.scene, this.camera);
+    } catch {
+      // Safe guard if driver drops context mid-frame
+    }
+  }
+
+  private onWebGLContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.shadersCompiled = false;
+  };
+
+  private onWebGLContextRestored = (): void => {
+    this.contextLost = false;
+    this.shadersCompiled = false;
+    if (this.disposed) return;
+    this.waterShaderRef = null;
+    this.waterGroundMat.needsUpdate = true;
+    this.skyMat.needsUpdate = true;
+    this.renderer.shadowMap.needsUpdate = true;
+    if (this.gameState !== 'title') {
+      this.safeRender();
+    }
+  };
 
   private computeTargetPixelRatio(): number {
     if (this.isSoftwareGl) return 1;
@@ -1094,8 +1182,9 @@ export class KharayoGameEngine {
     this.renderer.setSize(width, height);
     if (this.gameState === 'title') {
       this.snapTitleCamera();
+    } else {
+      this.safeRender();
     }
-    this.renderer.render(this.scene, this.camera);
   }
 
   private onGlobalUnlock = (): void => {
@@ -1110,6 +1199,8 @@ export class KharayoGameEngine {
     document.addEventListener('visibilitychange', this.onVisibilityChange);
 
     const dom = this.renderer.domElement;
+    dom.addEventListener('webglcontextlost', this.onWebGLContextLost, false);
+    dom.addEventListener('webglcontextrestored', this.onWebGLContextRestored, false);
     dom.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
@@ -1124,6 +1215,8 @@ export class KharayoGameEngine {
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
 
     const dom = this.renderer.domElement;
+    dom.removeEventListener('webglcontextlost', this.onWebGLContextLost, false);
+    dom.removeEventListener('webglcontextrestored', this.onWebGLContextRestored, false);
     dom.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
@@ -1152,6 +1245,9 @@ export class KharayoGameEngine {
 
     if (this.gameState === 'title') {
       if (code === 'Enter' || code === 'Space') {
+        if (this.callbacks.canStart && !this.callbacks.canStart()) {
+          return;
+        }
         e.preventDefault();
         this.startRun();
       }
@@ -1319,12 +1415,15 @@ export class KharayoGameEngine {
     this.rabbitRig.rocketPack.visible = this.rocketTimer > 0;
     this.rabbitRig.magnetAura.visible = this.magnetTimer > 0;
     this.rabbitRig.shieldBubble.visible = this.shieldTimer > 0;
+    this.rabbitRig.gliderWings.visible = this.wingsTimer > 0;
+    this.rabbitRig.overdriveAura.visible = this.overdriveTimer > 0;
     this.scene.add(this.rabbitRig.root);
 
     if (this.gameState === 'title') {
       this.updateTitleShowcase(0.016);
+    } else {
+      this.safeRender();
     }
-    this.renderer.render(this.scene, this.camera);
   }
 
   public setStartLocation(biome: BiomeType): void {
@@ -1335,7 +1434,6 @@ export class KharayoGameEngine {
       this.snapTitleCamera();
       this.updateTitleShowcase(0.016);
       this.emitHud();
-      this.renderer.render(this.scene, this.camera);
     }
   }
 
@@ -1345,8 +1443,8 @@ export class KharayoGameEngine {
     this.audio.setWeather(weather);
     this.updateWeatherSystem(0.6);
     this.emitHud();
-    if (this.gameState === 'title' || this.gameState === 'paused') {
-      this.renderer.render(this.scene, this.camera);
+    if (this.gameState === 'paused') {
+      this.safeRender();
     }
   }
 
@@ -1373,6 +1471,7 @@ export class KharayoGameEngine {
     this.renderer.domElement.focus();
     this.emitHud();
     this.callbacks.onStateChange('playing');
+    this.safeRender();
   }
 
   public pauseGame(): void {
@@ -1424,6 +1523,29 @@ export class KharayoGameEngine {
     this.emitHud();
   }
 
+  public activateWings(): void {
+    if (this.gameState !== 'playing') return;
+    this.wingsTimer = WINGS_DURATION_SEC;
+    this.rabbitRig.gliderWings.visible = true;
+    this.vy = Math.max(this.vy, WINGS_AIR_HOP_VELOCITY * 0.7);
+    this.isGrounded = false;
+    this.emitHud();
+  }
+
+  public activateOverdrive(): void {
+    if (this.gameState !== 'playing') return;
+    this.overdriveTimer = OVERDRIVE_DURATION_SEC;
+    this.rabbitRig.overdriveAura.visible = true;
+    this.invulnTimer = Math.max(this.invulnTimer, 0.4);
+    this.emitHud();
+  }
+
+  public spawnPreviewDiamond(): void {
+    if (this.gameState !== 'playing' || this.builtSegments.length === 0) return;
+    const seg = this.builtSegments[0];
+    this.addCollectible(seg.group, seg.collectibles, 'diamond', 0, 2.25, this.pz - 11.5, 1000);
+  }
+
   public returnToTitle(): void {
     this.commitRunCoins();
     this.keysHeld.clear();
@@ -1470,7 +1592,9 @@ export class KharayoGameEngine {
       this.camera.fov = this.getEffectiveBaseFov(aspect < 0.85);
       this.camera.updateProjectionMatrix();
       this.updateWeatherSystem(0.25);
-      this.renderer.render(this.scene, this.camera);
+      if (this.gameState === 'paused') {
+        this.safeRender();
+      }
     }
   }
 
@@ -1527,7 +1651,8 @@ export class KharayoGameEngine {
     this.pz = 0;
     this.vx = 0;
     this.vy = 0;
-    this.forwardSpeed = 20;
+    const startProfile = getBiomeGameplayProfile(this.startLocation);
+    this.forwardSpeed = BASE_FORWARD_SPEED * startProfile.speedMultiplier;
     this.isGrounded = true;
     this.currentBiome = this.startLocation;
     this.lastSurface =
@@ -1545,10 +1670,14 @@ export class KharayoGameEngine {
     this.jumpBufferTimer = 0;
     this.invulnTimer = 0;
     this.boostTimer = 0;
-    this.boostCharge = 1;
+    this.boostCharge = 0;
     this.rocketTimer = 0;
     this.magnetTimer = 0;
     this.shieldTimer = 0;
+    this.wingsTimer = 0;
+    this.overdriveTimer = 0;
+    this.lastEquipSegment = -1;
+    this.lastEquipKind = null;
     this.lastTapTime = 0;
     this.hitstopTimer = 0;
     this.cameraTrauma = 0;
@@ -1560,6 +1689,8 @@ export class KharayoGameEngine {
     this.hearts = MAX_HEARTS;
     this.coins = 0;
     this.bankedCoinsThisRun = 0;
+    this.diamonds = 0;
+    this.bankedDiamondsThisRun = 0;
     this.combo = 1;
     this.comboDecayTimer = 0;
     this.maxCombo = 1;
@@ -1576,6 +1707,8 @@ export class KharayoGameEngine {
     this.rabbitRig.rocketPack.visible = false;
     this.rabbitRig.magnetAura.visible = false;
     this.rabbitRig.shieldBubble.visible = false;
+    this.rabbitRig.gliderWings.visible = false;
+    this.rabbitRig.overdriveAura.visible = false;
     this.rabbitRig.root.visible = true;
 
     for (let i = 0; i < TRAIL_POINTS; i++) {
@@ -1592,6 +1725,8 @@ export class KharayoGameEngine {
 
     this.camPos.set(0, 4.8, 9.2);
     this.camLook.set(0, 1.4, -10);
+    // Snap sky, fog & lighting immediately to the starting country's signature atmosphere
+    this.updateWeatherSystem(10);
   }
 
   private spawnNextSegment(): void {
@@ -1600,16 +1735,20 @@ export class KharayoGameEngine {
     const zEnd = zStart - SEGMENT_LENGTH;
     const zCenter = (zStart + zEnd) * 0.5;
     const biome = getBiomeForSegmentIndex(idx, this.startLocation);
+    const biomeProfile = getBiomeGameplayProfile(biome);
     const diff = getDifficultyAtDistance(Math.max(0, -zStart));
 
-    // Decide if this segment has a chasm (never in opening 2 water/starter segments)
-    const hasChasm = idx >= 4 && biome !== 'lake' && biome !== 'lumbini' && Math.random() < diff.chasmChance;
-    const chasmLen = hasChasm ? 13 : 0;
+    // Decide if this segment has a chasm (America canyon spawns chasms earlier & more often; Pokhara Lake stays open water!)
+    const chasmEligible =
+      biome === 'america' ? idx >= 2 : idx >= 4 && biome !== 'lake' && biome !== 'lumbini' && biome !== 'india';
+    const hasChasm =
+      chasmEligible && Math.random() < Math.min(0.62, diff.chasmChance + biomeProfile.chasmBonusChance);
+    const chasmLen = hasChasm ? (biome === 'america' ? 15 : 13) : 0;
     const chasmCenter = zCenter - 4;
     const chasmZStart = hasChasm ? chasmCenter + chasmLen * 0.5 : undefined;
     const chasmZEnd = hasChasm ? chasmCenter - chasmLen * 0.5 : undefined;
     const bridgeX = hasChasm ? ((idx % 2 === 0 ? 1 : -1) * (1.8 + Math.random() * 2.5)) : undefined;
-    const bridgeWidth = 3.5;
+    const bridgeWidth = biome === 'america' ? 3.2 : 3.5;
 
     const spec: TrackSegmentSpec = {
       id: idx,
@@ -1634,11 +1773,12 @@ export class KharayoGameEngine {
         : biome === 'america'
         ? 'america'
         : 'lake';
-    const isCityCorridor = biome === 'city' || idx % 2 === 1;
+    // Keep every country visually authentic — ONLY Main City uses the glass-skyscraper asphalt corridor!
+    const isCityCorridor = biome === 'city';
 
     const group = new THREE.Group();
     const groundMat =
-      biome === 'city' || (isCityCorridor && idx >= 1)
+      biome === 'city'
         ? this.cityGroundMat
         : biome === 'lake'
         ? this.waterGroundMat
@@ -2030,36 +2170,54 @@ export class KharayoGameEngine {
         }
       }
 
-      // Real City Skyline Buildings, Detailed Nepali Houses, Townhouses, Sidewalk Furniture & Streetlamps in Every Country!
+      // Distinct Authentic Architecture per Country (no generic skyscrapers copied into every country!)
       const isNepalBiome =
         biome === 'lake' || biome === 'pokhara' || biome === 'kathmandu' || biome === 'lumbini' || biome === 'chitwan';
-      for (let b = 0; b < 3; b++) {
-        const bz = zStart - 8 - b * 15;
+      const propLoopCount = biome === 'america' ? 2 : 3;
+      for (let b = 0; b < propLoopCount; b++) {
+        const bz = zStart - 8 - b * (biome === 'america' ? 22 : 15);
         [-1, 1].forEach((side, sIdx) => {
           const variantId = idx * 2 + b + sIdx;
           const isNepali = isNepalBiome && (b + sIdx) % 2 === 0;
           let building: THREE.Group;
-          if (isNepali) {
-            building = createNepaliHouse(this.textures, 5.2, 8.2, 3.35, true);
+          if (biome === 'china') {
+            building =
+              (b + sIdx) % 2 === 0
+                ? createChinesePagoda(this.textures)
+                : createTownhouseBuilding(this.textures, 'china', variantId);
+          } else if (biome === 'india') {
+            building =
+              (b + sIdx) % 2 === 0
+                ? createTajPavilion(this.textures)
+                : createTownhouseBuilding(this.textures, 'india', variantId);
+          } else if (biome === 'america') {
+            building =
+              (b + sIdx) % 2 === 0
+                ? createAmericaLandmark(this.textures, variantId)
+                : createSaguaroCactus(variantId);
+          } else if (isNepalBiome) {
+            building = isNepali
+              ? createNepaliHouse(this.textures, 5.2, 8.2, 3.35, true)
+              : createStupa(this.textures);
           } else if ((b + sIdx + idx) % 2 === 1) {
             building = createTownhouseBuilding(this.textures, cityTheme, variantId);
           } else {
             building = createSkyscraperBuilding(this.textures, cityTheme, variantId);
           }
-          const outerOffset = (isCityCorridor ? 6.0 : isNepali ? 8.0 : 10.4) + (b % 2) * 1.2;
+          const outerOffset = (isCityCorridor ? 6.0 : biome === 'america' ? 9.5 : isNepali ? 8.2 : 9.8) + (b % 2) * 1.2;
           const bankY = isCityCorridor
             ? 0.15
             : Math.pow(Math.max(0.05, (outerOffset - 0.2) / 26), 1.15) * 5.8 + 0.18;
           const houseX = side * (TRACK_HALF_WIDTH + outerOffset);
-          building.position.set(houseX, bankY, bz);
+          building.position.set(houseX, biome === 'america' ? bankY - 0.18 : bankY, bz);
           building.rotation.y = side > 0 ? 0 : Math.PI;
           group.add(building);
 
-          // Stone retaining terrace foundation under elevated countryside houses so plinths & steps stay crisp above grass
-          if (!isCityCorridor) {
+          // Stone retaining terrace foundation under elevated countryside buildings so plinths stay grounded
+          if (!isCityCorridor && biome !== 'america') {
             const terraceH = bankY + 0.45;
             const terrace = new THREE.Mesh(
-              new THREE.BoxGeometry(isNepali ? 6.1 : 6.6, terraceH, isNepali ? 8.9 : 7.4),
+              new THREE.BoxGeometry(isNepali ? 6.1 : 6.4, terraceH, isNepali ? 8.9 : 7.0),
               this.stoneEdgeMat
             );
             terrace.position.set(houseX, bankY - terraceH * 0.5, bz);
@@ -2102,8 +2260,8 @@ export class KharayoGameEngine {
 
       const bbSide = idx % 2 === 0 ? 1 : -1;
       const countryBoard = createCityBillboard(this.textures, cityTheme, idx);
-      countryBoard.position.set(bbSide * (TRACK_HALF_WIDTH + 3.4), 0.25, zStart - (isCityCorridor ? 15.5 : 30.5));
-      countryBoard.rotation.y = bbSide * -0.4;
+      countryBoard.position.set(bbSide * (TRACK_HALF_WIDTH + 4.4), 0.25, zStart - (isCityCorridor ? 15.5 : 32.5));
+      countryBoard.rotation.y = bbSide * -0.36;
       group.add(countryBoard);
     }
 
@@ -2120,12 +2278,12 @@ export class KharayoGameEngine {
       for (let b = 0; b < bladeCount; b++) {
         const side = b % 2 === 0 ? -1 : 1;
         const offsetX =
-          biome === 'lake' || biome === 'chitwan' || biome === 'lumbini'
-            ? TRACK_HALF_WIDTH + 0.92 + (b % 5) * 0.55
+          biome === 'lake' || biome === 'chitwan' || biome === 'lumbini' || biome === 'india'
+            ? TRACK_HALF_WIDTH + 1.15 + (b % 5) * 0.65
             : TRACK_HALF_WIDTH - 0.35 - (b % 5) * 0.65;
         const bx = side * offsetX + (Math.random() - 0.5) * 0.9;
         const bz = zStart - (b / bladeCount) * SEGMENT_LENGTH;
-        _v3A.set(bx, biome === 'lake' || biome === 'chitwan' || biome === 'lumbini' ? 0.04 : 0.0, bz);
+        _v3A.set(bx, biome === 'lake' || biome === 'chitwan' || biome === 'lumbini' ? 0.04 : 0.22, bz);
         _euler.set((Math.random() - 0.5) * 0.18, Math.random() * Math.PI, (Math.random() - 0.5) * 0.18);
         _quat.setFromEuler(_euler);
         _scaleV.setScalar(0.75 + Math.random() * 0.5);
@@ -2143,8 +2301,10 @@ export class KharayoGameEngine {
       group.add(blades);
     }
 
-    // Elevated Overhead Metro Train Viaduct + Animated Multi-Car Express Train!
-    if (biome === 'city' ? idx % 2 === 0 : idx % 2 === 1 || (idx === 0 && biome !== 'lake')) {
+    // Overhead Metro Train Viaduct — signature Main City spectacle (rarely in China/America for skyline depth)
+    const showViaduct =
+      biome === 'city' ? idx % 2 === 0 : (biome === 'china' || biome === 'america') && idx > 0 && idx % 4 === 2;
+    if (showViaduct) {
       const bridgeSpan = (TRACK_HALF_WIDTH + 9) * 2;
       const viaductZ = idx === 0 ? zStart - 37 : zStart - 28;
       const viaduct = createElevatedTrainViaduct(this.textures, bridgeSpan, cityTheme);
@@ -2234,15 +2394,21 @@ export class KharayoGameEngine {
         for (let c = 0; c < 3; c++) {
           this.addCollectible(group, collectibles, c === 1 ? 'crystal' : 'coin', rampX, 3.2 + (c === 1 ? 0.9 : 0), chasmCenter + 3 - c * 3);
         }
-      } else if (biome === 'pokhara' && idx % 3 === 0) {
-        // Rideable Nepali farmhouse roof with boost ramp entry (just like the barn roof in the video!)
-        const rx = (idx % 2 === 0 ? 1 : -1) * 2.8;
-        const houseW = 5.4;
-        const houseL = 12;
-        const roofY = 3.1;
+      } else if ((biome === 'china' && idx % 2 === 1) || (biome === 'pokhara' && idx % 3 === 0)) {
+        // Rideable Pagoda / Nepali rooftop run with boost ramp entry & high-value crystals!
+        const rx = (idx % 2 === 0 ? 1 : -1) * (biome === 'china' ? 2.4 : 2.8);
+        const houseW = biome === 'china' ? 6.0 : 5.4;
+        const houseL = biome === 'china' ? 14.0 : 12.0;
+        const roofY = biome === 'china' ? 3.25 : 3.1;
         const houseZ = zCenter - 5;
 
-        const houseMesh = createNepaliHouse(this.textures, houseW, houseL, roofY);
+        const houseMesh =
+          biome === 'china'
+            ? createTownhouseBuilding(this.textures, 'china', idx)
+            : createNepaliHouse(this.textures, houseW, houseL, roofY);
+        if (biome === 'china') {
+          houseMesh.scale.set(0.95, 0.34, 1.85);
+        }
         houseMesh.position.set(rx, 0, houseZ);
         group.add(houseMesh);
 
@@ -2284,7 +2450,7 @@ export class KharayoGameEngine {
           width: 3.6,
           length: 7,
           height: 1.9,
-          isBoostPad: Math.random() < 0.75,
+          isBoostPad: Math.random() < 0.32,
         };
         ramps.push(rSpec);
         const rMesh = createBoostRamp(this.textures, rSpec.width, rSpec.length, rSpec.height, rSpec.isBoostPad);
@@ -2296,18 +2462,17 @@ export class KharayoGameEngine {
         }
       }
 
-      // Obstacles (always leaving clear lanes!)
-      const slotCount = Math.round(2 + diff.obstacleDensity * 2.5);
+      // Obstacles (gentle opening density, scaling smoothly into dense traffic!)
+      const slotCount = Math.max(1, Math.round(1 + diff.obstacleDensity * 3.8));
       for (let s = 0; s < slotCount; s++) {
         const oz = zStart - 10 - (s / slotCount) * (SEGMENT_LENGTH - 15);
         if (hasChasm && chasmZStart !== undefined && chasmZEnd !== undefined && oz < chasmZStart + 4 && oz > chasmZEnd - 4) {
           continue;
         }
 
-        // Avoid blocking ramp entries or Segment 1 center-lane Sky Rocket pickup
+        // Avoid blocking ramp entries
         const blockedByRamp = ramps.some((r) => Math.abs(oz - r.z) < r.length * 0.7 + 2.5);
-        const blockedByIntroRocket = idx === 1 && Math.abs(oz - (zStart - 22)) < 5.5;
-        if (blockedByRamp || blockedByIntroRocket) continue;
+        if (blockedByRamp) continue;
 
         let kind: ObstacleKind;
         let ox = (Math.random() - 0.5) * (TRACK_HALF_WIDTH * 1.55);
@@ -2327,17 +2492,19 @@ export class KharayoGameEngine {
           biome === 'america' ||
           biome === 'india'
         ) {
-          // Lively city & highway traffic mix tuned per country (street trains, buses, cars, motorbikes, plus India bazaar goats/chickens)
+          // Lively city & highway traffic mix tuned per country — calm early, faster & busier deeper in the run
           const hasTrainInSeg = obstacles.some((o) => o.spec.kind === 'train');
-          if (Math.random() < Math.min(0.86, diff.movingHazardChance + 0.46)) {
+          const earlyTrafficFloor = idx < 2 ? 0.08 : 0.24;
+          if (Math.random() < Math.min(0.86, diff.movingHazardChance + earlyTrafficFloor)) {
             const vRoll = Math.random();
-            if ((idx >= 2 || (biome === 'city' && idx >= 1)) && !hasTrainInSeg && vRoll < 0.22) {
+            const allowGroundTrain = biome === 'city' || isCityCorridor || biome === 'china';
+            if (allowGroundTrain && idx >= 3 && !hasTrainInSeg && vRoll < (biome === 'city' ? 0.28 : 0.18)) {
               kind = 'train';
               vx = (Math.random() < 0.5 ? 1 : -1) * (5.2 + Math.random() * 1.4);
               ox = vx > 0 ? -TRACK_HALF_WIDTH + 1.5 : TRACK_HALF_WIDTH - 1.5;
               radius = 1.55;
               height = 2.35;
-            } else if (biome === 'india' && vRoll < 0.32) {
+            } else if (biome === 'india' && vRoll < 0.36) {
               kind = Math.random() < 0.55 ? 'goat' : 'chicken';
               vx = (Math.random() < 0.5 ? 1 : -1) * 2.55;
               radius = kind === 'goat' ? 0.75 : 0.55;
@@ -2372,7 +2539,7 @@ export class KharayoGameEngine {
             height = kind === 'car' ? 1.48 : 1.3;
           }
         } else if (biome === 'pokhara' || biome === 'chitwan' || biome === 'lumbini') {
-          if (Math.random() < Math.min(0.75, diff.movingHazardChance + 0.34)) {
+          if (Math.random() < Math.min(0.75, diff.movingHazardChance + (idx < 2 ? 0.06 : 0.2))) {
             const pRoll = Math.random();
             if (pRoll < 0.3) {
               kind = 'chicken';
@@ -2414,7 +2581,7 @@ export class KharayoGameEngine {
             }
           }
         } else if (biome === 'mustang' || biome === 'everest') {
-          if (Math.random() < Math.min(0.72, diff.movingHazardChance + 0.3)) {
+          if (Math.random() < Math.min(0.72, diff.movingHazardChance + (idx < 2 ? 0.06 : 0.18))) {
             const mRoll = Math.random();
             if (mRoll < 0.52) {
               kind = 'yak';
@@ -2521,48 +2688,56 @@ export class KharayoGameEngine {
         obstacles.push({ spec: obsSpec, mesh: obsMesh, warningMesh });
       }
 
-      // Coin trails along safe weaving lanes
+      // Coin trails tuned per country: India spawns rich Bazaar Treasure arcs + extra crystals!
       const coinLaneX = (Math.random() - 0.5) * (TRACK_HALF_WIDTH * 1.2);
-      const coinCount = 4;
+      const coinCount = biome === 'india' ? 7 : biome === 'lake' ? 5 : 4;
       for (let c = 0; c < coinCount; c++) {
-        const cz = zStart - 12 - c * 4.2;
+        const cz = zStart - 10 - c * (biome === 'india' ? 3.5 : 4.2);
         if (hasChasm && chasmZStart !== undefined && chasmZEnd !== undefined && cz < chasmZStart && cz > chasmZEnd) {
           continue;
         }
-        const kind = c === coinCount - 1 && idx % 4 === 0 ? 'heart' : 'coin';
-        this.addCollectible(group, collectibles, kind, coinLaneX, 0.78, cz);
+        const kind =
+          c === coinCount - 1 && idx % 4 === 0
+            ? 'heart'
+            : biome === 'india' && (c === 3 || c === 6)
+            ? 'crystal'
+            : 'coin';
+        const coinY = biome === 'china' ? 0.92 + Math.sin((c / coinCount) * Math.PI) * 1.15 : 0.78;
+        this.addCollectible(group, collectibles, kind, coinLaneX, coinY, cz);
+      }
+      // Route 66 / America canyon occasional highway boost pad (kept limited so boosts feel special)
+      if (biome === 'america' && !hasChasm && idx % 4 === 0) {
+        const speedRamp: RampSpec = {
+          id: this.nextEntityId++,
+          x: (idx % 8 === 0 ? -1 : 1) * 2.4,
+          y: 0,
+          z: zStart - 28,
+          width: 4.0,
+          length: 7.4,
+          height: 2.2,
+          isBoostPad: true,
+        };
+        ramps.push(speedRamp);
+        const srMesh = createBoostRamp(this.textures, speedRamp.width, speedRamp.length, speedRamp.height, true);
+        srMesh.position.set(speedRamp.x, speedRamp.y, speedRamp.z);
+        group.add(srMesh);
       }
 
-      // Collectible Boost Equipment while playing: Rocket Jetpack & Nitro Canister
-      if (idx === 1 || idx % 3 === 1) {
-        const rocketX = idx === 1 ? 0 : (idx % 2 === 0 ? 1 : -1) * 2.6;
-        const rocketZ = idx === 1 ? zStart - 22 : zStart - 12;
-        if (!hasChasm || chasmZStart === undefined || chasmZEnd === undefined || rocketZ > chasmZStart + 2 || rocketZ < chasmZEnd - 2) {
-          this.addCollectible(group, collectibles, 'rocket', rocketX, 1.05, rocketZ);
-        }
-      } else if (idx >= 2 && idx % 2 === 0) {
-        const nitroX = ((idx % 4 === 0 ? 1 : -1) * (TRACK_HALF_WIDTH * 0.42));
-        const nitroZ = zStart - 22;
-        if (!hasChasm || chasmZStart === undefined || chasmZEnd === undefined || nitroZ > chasmZStart + 2 || nitroZ < chasmZEnd - 2) {
-          this.addCollectible(group, collectibles, 'nitro', nitroX, 0.95, nitroZ);
-        }
-      }
-
-      // Dynamic Utility Power-Ups: Magnetic Coin Collector & Protective Shield Bubble
-      if (idx === 1 || (idx >= 2 && (idx % 3 === 2 || (idx % 5 === 0 && Math.random() < 0.72)))) {
-        const magnetX =
-          idx === 1 ? 0 : (idx % 2 === 0 ? -1 : 1) * (1.8 + Math.random() * (TRACK_HALF_WIDTH * 0.44));
-        const magnetZ = idx === 1 ? zStart - 30 : zStart - 34;
-        if (!hasChasm || chasmZStart === undefined || chasmZEnd === undefined || magnetZ > chasmZStart + 2 || magnetZ < chasmZEnd - 2) {
-          this.addCollectible(group, collectibles, 'magnet', magnetX, 1.0, magnetZ);
-        }
-      }
-      if (idx === 2 || (idx >= 3 && (idx % 3 === 0 || (idx % 4 === 1 && Math.random() < 0.68)))) {
-        const shieldX =
-          idx === 2 ? 0 : (idx % 2 === 1 ? 1 : -1) * (1.6 + Math.random() * (TRACK_HALF_WIDTH * 0.46));
-        const shieldZ = zStart - 16;
-        if (!hasChasm || chasmZStart === undefined || chasmZEnd === undefined || shieldZ > chasmZStart + 2 || shieldZ < chasmZEnd - 2) {
-          this.addCollectible(group, collectibles, 'shield', shieldX, 1.05, shieldZ);
+      // Limited Boost & Utility Equipment: waits until segment 5+, max 1 per segment, >= 5 segments cooldown
+      const equipKind = pickNextEquipmentSpawn(idx, this.lastEquipSegment, this.lastEquipKind);
+      if (equipKind) {
+        this.lastEquipSegment = idx;
+        this.lastEquipKind = equipKind;
+        const equipX = (idx % 2 === 0 ? -1 : 1) * (1.2 + Math.random() * (TRACK_HALF_WIDTH * 0.42));
+        const equipZ = zStart - 22;
+        if (
+          !hasChasm ||
+          chasmZStart === undefined ||
+          chasmZEnd === undefined ||
+          equipZ > chasmZStart + 2 ||
+          equipZ < chasmZEnd - 2
+        ) {
+          this.addCollectible(group, collectibles, equipKind, equipX, equipKind === 'nitro' ? 0.95 : 1.05, equipZ);
         }
       }
 
@@ -2573,6 +2748,19 @@ export class KharayoGameEngine {
           const sz = zStart - 18 - sc * 5.2;
           this.addCollectible(group, collectibles, sc === 4 ? 'crystal' : 'coin', skyX, ROCKET_FLIGHT_ALTITUDE, sz);
         }
+      }
+      // Rare real detailed 3D Diamond at 1000m, 2000m, 3000m... placed in a tricky spot to earn!
+      const milestoneDist = getMilestoneInSegment(zStart, zEnd);
+      if (milestoneDist !== null) {
+        const spot = resolveTrickyDiamondPlacement({
+          milestoneDistance: milestoneDist,
+          roof: roofs[0] ?? null,
+          ramp: ramps[0] ?? null,
+          hasChasm,
+          chasmCenterZ: hasChasm ? chasmCenter : undefined,
+          bridgeX,
+        });
+        this.addCollectible(group, collectibles, 'diamond', spot.x, spot.y, spot.z, milestoneDist);
       }
     }
 
@@ -2586,7 +2774,8 @@ export class KharayoGameEngine {
     kind: CollectibleSpec['kind'],
     x: number,
     y: number,
-    z: number
+    z: number,
+    milestoneDistance?: number
   ): void {
     const spec: CollectibleSpec = {
       id: this.nextEntityId++,
@@ -2595,12 +2784,24 @@ export class KharayoGameEngine {
       y,
       z,
       radius:
-        kind === 'rocket' || kind === 'nitro' || kind === 'magnet' || kind === 'shield' ? 0.85 : 0.55,
+        kind === 'diamond'
+          ? 0.96
+          : kind === 'rocket' ||
+            kind === 'nitro' ||
+            kind === 'magnet' ||
+            kind === 'shield' ||
+            kind === 'wings' ||
+            kind === 'lightning'
+          ? 0.85
+          : 0.55,
       collected: false,
+      milestoneDistance,
     };
     const mesh =
       kind === 'coin'
         ? createCoin(this.textures)
+        : kind === 'diamond'
+        ? createDiamondPickup()
         : kind === 'heart'
         ? createHeartPickup()
         : kind === 'rocket'
@@ -2611,6 +2812,10 @@ export class KharayoGameEngine {
         ? createMagnetPickup()
         : kind === 'shield'
         ? createShieldPickup()
+        : kind === 'wings'
+        ? createWingsPickup()
+        : kind === 'lightning'
+        ? createLightningPickup()
         : createCrystalPickup();
     mesh.position.set(x, y, z);
     group.add(mesh);
@@ -2714,33 +2919,34 @@ export class KharayoGameEngine {
     const w = this.weather;
     const blend = Math.min(1, 1 - Math.exp(-3.4 * dt));
 
-    // 1. Atmosphere, Sky Shader, Fog & Color-Graded Lighting Transitions
+    // 1. Country Atmosphere + Weather Sky Shader, Fog & Color-Graded Lighting Transitions
+    const bp = getBiomeGameplayProfile(this.currentBiome);
     if (w === 'rainy') {
-      _cTopTarget.setHex(0x10253a);
-      _cMidTarget.setHex(0x35576f);
-      _cHorTarget.setHex(0x6f8b9e);
-      _cFogTarget.setHex(0x688396);
+      _cTopTarget.setHex(bp.skyTopHex).lerp(_cMidTarget.setHex(0x10253a), 0.72);
+      _cMidTarget.setHex(bp.skyMidHex).lerp(_cFogTarget.setHex(0x35576f), 0.72);
+      _cHorTarget.setHex(bp.skyHorizonHex).lerp(_cSunTarget.setHex(0x6f8b9e), 0.72);
+      _cFogTarget.setHex(bp.fogHex).lerp(_cHemiSkyTarget.setHex(0x688396), 0.74);
       _cSunTarget.setHex(0xb8d4f0);
       _cHemiSkyTarget.setHex(0x7ca2be);
-      _cHemiGroundTarget.setHex(0x283648);
+      _cHemiGroundTarget.setHex(bp.hemiGroundHex).lerp(_cCloudTarget.setHex(0x283648), 0.55);
       _cCloudTarget.setHex(0x7d94a9);
     } else if (w === 'windy') {
-      _cTopTarget.setHex(0x164478);
-      _cMidTarget.setHex(0x5c96c7);
-      _cHorTarget.setHex(0xd6e6f2);
-      _cFogTarget.setHex(0xc2d8e8);
-      _cSunTarget.setHex(0xfff4e0);
+      _cTopTarget.setHex(bp.skyTopHex).lerp(_cMidTarget.setHex(0x164478), 0.35);
+      _cMidTarget.setHex(bp.skyMidHex).lerp(_cFogTarget.setHex(0x6da3cf), 0.32);
+      _cHorTarget.setHex(bp.skyHorizonHex).lerp(_cSunTarget.setHex(0xe2eef7), 0.28);
+      _cFogTarget.setHex(bp.fogHex).lerp(_cHemiSkyTarget.setHex(0xc8dce9), 0.3);
+      _cSunTarget.setHex(bp.sunHex).lerp(_cCloudTarget.setHex(0xfff4e0), 0.35);
       _cHemiSkyTarget.setHex(0xa8d4f7);
-      _cHemiGroundTarget.setHex(0x4b515c);
+      _cHemiGroundTarget.setHex(bp.hemiGroundHex);
       _cCloudTarget.setHex(0xebf2f9);
     } else {
-      _cTopTarget.setHex(0x0c4a9e);
-      _cMidTarget.setHex(0x389be8);
-      _cHorTarget.setHex(0xcde8fb);
-      _cFogTarget.setHex(0xb8dff5);
-      _cSunTarget.setHex(0xffe1b0);
-      _cHemiSkyTarget.setHex(0x82cfff);
-      _cHemiGroundTarget.setHex(0x6b472a);
+      _cTopTarget.setHex(bp.skyTopHex);
+      _cMidTarget.setHex(bp.skyMidHex);
+      _cHorTarget.setHex(bp.skyHorizonHex);
+      _cFogTarget.setHex(bp.fogHex);
+      _cSunTarget.setHex(bp.sunHex);
+      _cHemiSkyTarget.setHex(0x82cfff).lerp(_cCloudTarget.setHex(bp.skyHorizonHex), 0.25);
+      _cHemiGroundTarget.setHex(bp.hemiGroundHex);
       _cCloudTarget.setHex(0xfff9ee);
     }
 
@@ -2977,6 +3183,10 @@ export class KharayoGameEngine {
 
   private afterDraw(cb: () => void): void {
     if (this.disposed) return;
+    if (this.isGlLost()) {
+      this.frameId = window.setTimeout(cb, 120);
+      return;
+    }
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     if (!gl || typeof gl.fenceSync !== 'function') {
       this.frameId = window.setTimeout(cb, 80);
@@ -2986,7 +3196,11 @@ export class KharayoGameEngine {
     gl.flush();
     const poll = () => {
       if (this.disposed) {
-        if (sync) gl.deleteSync(sync);
+        if (sync && !this.isGlLost()) gl.deleteSync(sync);
+        return;
+      }
+      if (this.isGlLost()) {
+        this.frameId = window.setTimeout(cb, 120);
         return;
       }
       const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
@@ -3007,8 +3221,8 @@ export class KharayoGameEngine {
     const rawDt = (nowMs - this.lastTimeMs) / 1000;
     this.lastTimeMs = nowMs;
 
-    // Skip rendering when tab is hidden, on the static opaque Title cover art, or while paused
-    if (document.hidden || this.gameState === 'title' || this.gameState === 'paused') {
+    // Skip rendering when tab is hidden, context is lost, on static Title cover art, or while paused
+    if (document.hidden || this.isGlLost() || this.gameState === 'title' || this.gameState === 'paused') {
       this.scheduleNextFrame();
       return;
     }
@@ -3022,7 +3236,7 @@ export class KharayoGameEngine {
       this.updateParticles(dt);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.safeRender();
     this.scheduleNextFrame();
   }
 
@@ -3129,9 +3343,18 @@ export class KharayoGameEngine {
 
     const distance = Math.max(0, -this.pz);
     const diff = getDifficultyAtDistance(distance);
+    const biomeProfile = getBiomeGameplayProfile(this.currentBiome);
     const boostBonus =
-      this.rocketTimer > 0 ? ROCKET_SPEED_BONUS : this.boostTimer > 0 ? BOOST_SPEED_BONUS : 0;
-    const targetSpeed = diff.forwardSpeed + boostBonus;
+      this.rocketTimer > 0
+        ? ROCKET_SPEED_BONUS
+        : this.overdriveTimer > 0
+        ? OVERDRIVE_SPEED_BONUS
+        : this.boostTimer > 0
+        ? BOOST_SPEED_BONUS
+        : this.wingsTimer > 0
+        ? WINGS_SPEED_BONUS
+        : 0;
+    const targetSpeed = diff.forwardSpeed * biomeProfile.speedMultiplier + boostBonus;
     this.forwardSpeed = THREE.MathUtils.damp(this.forwardSpeed, targetSpeed, 4.5, dt);
 
     const wasRocketFlying = this.rocketTimer > 0;
@@ -3146,9 +3369,11 @@ export class KharayoGameEngine {
     if (this.boostTimer > 0) this.boostTimer = Math.max(0, this.boostTimer - dt);
     if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
     if (this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+    if (this.wingsTimer > 0) this.wingsTimer = Math.max(0, this.wingsTimer - dt);
+    if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
 
-    // Animate active rider Magnet & Shield Bubble auras
+    // Animate active rider Magnet, Shield Bubble, Golden Wings & Thunder Overdrive auras
     this.rabbitRig.magnetAura.visible = this.magnetTimer > 0;
     if (this.magnetTimer > 0) {
       this.rabbitRig.magnetAura.rotation.y += dt * 4.5;
@@ -3163,6 +3388,34 @@ export class KharayoGameEngine {
       const sPulse = 1 + Math.sin(this.elapsedTime * warnSpeed) * 0.04;
       this.rabbitRig.shieldBubble.scale.setScalar(sPulse);
     }
+    this.rabbitRig.gliderWings.visible = this.wingsTimer > 0;
+    if (this.wingsTimer > 0) {
+      const flapSpeed = this.isGrounded ? 6.5 : 13.5;
+      const flapAmp = this.isGrounded ? 0.16 : 0.42;
+      const flap = Math.sin(this.elapsedTime * flapSpeed) * flapAmp + (this.isGrounded ? 0.08 : 0.18);
+      this.rabbitRig.gliderLeftWing.rotation.z = flap;
+      this.rabbitRig.gliderRightWing.rotation.z = -flap;
+      if (!this.isGrounded && Math.random() < 0.25) {
+        this.spawnBurst(this.px, this.py + 0.72, this.pz + 0.4, 1, 0xfde047, 2.2);
+      }
+    }
+    this.rabbitRig.overdriveAura.visible = this.overdriveTimer > 0;
+    if (this.overdriveTimer > 0) {
+      this.rabbitRig.overdriveAura.rotation.y += dt * 8.5;
+      this.rabbitRig.overdriveAura.rotation.x = Math.sin(this.elapsedTime * 11) * 0.22;
+      const oPulse = 1 + Math.sin(this.elapsedTime * 18) * 0.08;
+      this.rabbitRig.overdriveAura.scale.setScalar(oPulse);
+      if (Math.random() < 0.42) {
+        this.spawnBurst(
+          this.px + (Math.random() - 0.5) * 0.9,
+          this.py + 0.5 + Math.random() * 0.5,
+          this.pz + 0.2,
+          1,
+          Math.random() < 0.55 ? 0xfacc15 : 0xa855f7,
+          4.2
+        );
+      }
+    }
     if (this.comboDecayTimer > 0) {
       this.comboDecayTimer -= dt;
       if (this.comboDecayTimer <= 0) this.combo = 1;
@@ -3173,13 +3426,23 @@ export class KharayoGameEngine {
     if (this.keysHeld.has('ArrowLeft') || this.keysHeld.has('KeyA')) steerInput -= 1;
     if (this.keysHeld.has('ArrowRight') || this.keysHeld.has('KeyD')) steerInput += 1;
 
-    const targetVx = steerInput * 14.5 * this.settings.steerSensitivity + this.swipeSteerVelocity;
+    const targetVx =
+      steerInput * 14.5 * this.settings.steerSensitivity * biomeProfile.steerMultiplier +
+      this.swipeSteerVelocity;
     if (Math.abs(targetVx - this.vx) > 9.5 && this.isGrounded) {
       this.audio.playSteerWhoosh(targetVx);
     }
     this.swipeSteerVelocity = THREE.MathUtils.damp(this.swipeSteerVelocity, 0, 12, dt);
     this.vx = THREE.MathUtils.damp(this.vx, targetVx, 14, dt);
-    this.px = THREE.MathUtils.clamp(this.px + this.vx * dt, -TRACK_HALF_WIDTH, TRACK_HALF_WIDTH);
+    const canyonWind =
+      biomeProfile.crosswindX > 0 && this.rocketTimer <= 0
+        ? Math.sin(this.elapsedTime * 1.15) * biomeProfile.crosswindX
+        : 0;
+    this.px = THREE.MathUtils.clamp(
+      this.px + (this.vx + canyonWind) * dt,
+      -TRACK_HALF_WIDTH,
+      TRACK_HALF_WIDTH
+    );
     this.pz -= this.forwardSpeed * dt;
 
     // Gather active segments, ramps, roofs, obstacles (zero per-frame array allocations)
@@ -3207,6 +3470,7 @@ export class KharayoGameEngine {
         if (s.biome !== this.currentBiome) {
           this.currentBiome = s.biome;
           this.audio.playBiomeChange();
+          this.emitHud();
         }
         break;
       }
@@ -3333,10 +3597,10 @@ export class KharayoGameEngine {
     } else {
       this.rabbitRig.rocketPack.visible = false;
 
-      // Jump evaluation (coyote + input buffer)
+      // Jump evaluation (coyote + input buffer + Country Jump modifier + Golden Wings mid-air flap hop)
       const jumpEval = evaluateJump(this.vy, this.isGrounded, this.coyoteTimer, this.jumpBufferTimer);
       if (jumpEval.jumped) {
-        this.vy = jumpEval.newVy;
+        this.vy = jumpEval.newVy * biomeProfile.jumpMultiplier;
         this.coyoteTimer = 0;
         this.jumpBufferTimer = 0;
         this.isGrounded = false;
@@ -3344,11 +3608,24 @@ export class KharayoGameEngine {
         this.squashY = 1.22;
         this.audio.playJump();
         this.spawnBurst(this.px, this.py + 0.1, this.pz, 6, this.lastSurface === 'water' ? 0xe0f2fe : 0xfbbf24, 3.8);
+      } else if (this.wingsTimer > 0 && !this.isGrounded && this.jumpBufferTimer > 0 && this.py < 8.5) {
+        this.vy = WINGS_AIR_HOP_VELOCITY;
+        this.jumpBufferTimer = 0;
+        this.squashX = 0.88;
+        this.squashY = 1.15;
+        this.audio.playJump();
+        this.spawnBurst(this.px, this.py + 0.35, this.pz + 0.2, 8, 0xfde047, 4.5);
       }
 
-      // Fast tuck / drop with S or ArrowDown
+      // Fast tuck / drop with S or ArrowDown; Country gravity feel + floaty glide descent with Golden Wings
       const fastDrop = this.keysHeld.has('ArrowDown') || this.keysHeld.has('KeyS');
-      const grav = fastDrop && !this.isGrounded ? GRAVITY * 1.85 : GRAVITY;
+      const baseGrav = GRAVITY * biomeProfile.gravityMultiplier;
+      const grav =
+        fastDrop && !this.isGrounded
+          ? GRAVITY * 1.85
+          : this.wingsTimer > 0 && !this.isGrounded && this.vy < 0
+          ? baseGrav * WINGS_GLIDE_GRAVITY_SCALE
+          : baseGrav;
       this.vy -= grav * dt;
       this.py += this.vy * dt;
 
@@ -3368,8 +3645,8 @@ export class KharayoGameEngine {
             this.isGrounded = false;
             this.coyoteTimer = 0;
             if (ramp.isBoostPad) {
-              this.boostTimer = Math.max(this.boostTimer, 1.5);
-              this.boostCharge = Math.min(1, this.boostCharge + 0.3);
+              this.boostTimer = Math.max(this.boostTimer, 1.35);
+              this.boostCharge = Math.min(1, this.boostCharge + BOOST_CHARGE_RAMP);
               this.audio.playBoost();
               this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.25);
               this.spawnBurst(this.px, this.py + 0.2, this.pz, 12, 0xf59e0b, 6.5);
@@ -3468,13 +3745,16 @@ export class KharayoGameEngine {
         }
       }
 
-      // Spin collectibles, apply active Coin Magnet pull & check pickup (skip ones already behind camera)
-      const pickupRadiusBonus = this.rocketTimer > 0 ? 2.25 : this.boostTimer > 0 ? 0.95 : 0.65;
+      // Spin collectibles, apply active Coin Magnet pull & check pickup (plus country Treasure radius bonus!)
+      const pickupRadiusBonus =
+        (this.rocketTimer > 0 ? 2.25 : this.overdriveTimer > 0 ? 1.6 : this.boostTimer > 0 ? 0.95 : 0.65) +
+        biomeProfile.pickupRadiusBonus;
       const magnetActive = this.magnetTimer > 0;
+      const coinMultiplier = this.overdriveTimer > 0 ? 2 : 1;
       for (let c = 0; c < bs.collectibles.length; c++) {
         const col = bs.collectibles[c];
         if (col.spec.collected || col.spec.z > this.pz + 10) continue;
-        col.mesh.rotation.y += dt * 2.8;
+        col.mesh.rotation.y += dt * (col.spec.kind === 'diamond' ? 2.15 : 2.8);
 
         const pull = stepMagnetPull(this.px, this.py, this.pz, col.spec, dt, magnetActive);
         if (pull.pulled) {
@@ -3483,7 +3763,9 @@ export class KharayoGameEngine {
           col.spec.z = pull.z;
           col.mesh.position.set(pull.x, pull.y, pull.z);
         } else {
-          col.mesh.position.y = col.spec.y + Math.sin(this.elapsedTime * 4 + col.spec.id) * 0.12;
+          const bobAmp = col.spec.kind === 'diamond' ? 0.22 : 0.12;
+          const bobSpeed = col.spec.kind === 'diamond' ? 3.2 : 4.0;
+          col.mesh.position.y = col.spec.y + Math.sin(this.elapsedTime * bobSpeed + col.spec.id) * bobAmp;
         }
 
         if (checkCollectiblePickup(this.px, this.py, this.pz, col.spec, pickupRadiusBonus)) {
@@ -3520,24 +3802,51 @@ export class KharayoGameEngine {
             this.audio.playShieldPickup();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 18, 0x22d3ee, 7.2);
             this.emitHud();
+          } else if (col.spec.kind === 'wings') {
+            this.wingsTimer = WINGS_DURATION_SEC;
+            this.rabbitRig.gliderWings.visible = true;
+            this.vy = Math.max(this.vy, WINGS_AIR_HOP_VELOCITY * 0.7);
+            this.isGrounded = false;
+            this.audio.playWingsPickup();
+            this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 20, 0xfde047, 7.5);
+            this.emitHud();
+          } else if (col.spec.kind === 'lightning') {
+            this.overdriveTimer = OVERDRIVE_DURATION_SEC;
+            this.rabbitRig.overdriveAura.visible = true;
+            this.invulnTimer = Math.max(this.invulnTimer, 0.45);
+            this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.35);
+            this.audio.playOverdrivePickup();
+            this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 22, 0xa855f7, 8.2);
+            this.emitHud();
           } else if (col.spec.kind === 'heart') {
             this.hearts = Math.min(MAX_HEARTS, this.hearts + 1);
             this.audio.playHeart();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 12, 0xf43f5e, 5.5);
+          } else if (col.spec.kind === 'diamond') {
+            this.diamonds += 1;
+            this.bankedDiamondsThisRun = this.diamonds;
+            const milestoneDist =
+              col.spec.milestoneDistance ?? this.diamonds * DIAMOND_MILESTONE_INTERVAL_M;
+            this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.28);
+            this.audio.playCrystal();
+            this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 26, 0x22d3ee, 8.2);
+            this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 12, 0xfef9c3, 6.2);
+            this.emitHud();
+            this.callbacks.onMilestoneDiamond?.(1, milestoneDist);
           } else if (col.spec.kind === 'crystal') {
-            this.coins += 3;
-            this.boostCharge = Math.min(1, this.boostCharge + 0.45);
+            this.coins += (3 + biomeProfile.crystalBonusCoins) * coinMultiplier;
+            this.boostCharge = Math.min(1, this.boostCharge + BOOST_CHARGE_CRYSTAL * biomeProfile.boostChargeMultiplier);
             this.combo = Math.min(5, this.combo + 1);
             this.maxCombo = Math.max(this.maxCombo, this.combo);
-            this.comboDecayTimer = 3.2;
+            this.comboDecayTimer = 3.2 * biomeProfile.comboDecayMultiplier;
             this.audio.playCrystal();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 12, 0x38bdf8, 5.5);
           } else {
-            this.coins += 1;
-            this.boostCharge = Math.min(1, this.boostCharge + 0.14);
+            this.coins += 1 * coinMultiplier;
+            this.boostCharge = Math.min(1, this.boostCharge + BOOST_CHARGE_COIN * biomeProfile.boostChargeMultiplier);
             this.combo = Math.min(5, this.combo + (this.comboDecayTimer > 0 ? 1 : 0));
             this.maxCombo = Math.max(this.maxCombo, this.combo);
-            this.comboDecayTimer = 2.6;
+            this.comboDecayTimer = 2.6 * biomeProfile.comboDecayMultiplier;
             this.audio.playCoin(this.combo);
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 7, 0xfbbf24, 4.2);
           }
@@ -3556,42 +3865,63 @@ export class KharayoGameEngine {
     );
 
     if (colOutcome.hitObstacle) {
-      colOutcome.hitObstacle.hit = true;
-      const shieldOutcome = consumeShieldOnHit(this.shieldTimer);
-      if (shieldOutcome.absorbed) {
-        this.shieldTimer = shieldOutcome.remainingShieldSec;
-        this.rabbitRig.shieldBubble.visible = false;
-        this.invulnTimer = Math.max(this.invulnTimer, shieldOutcome.grantedInvulnSec);
-        this.hitstopTimer = 0.035;
-        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.45);
-        this.audio.playShieldBreak();
-        this.spawnBurst(this.px, this.py + 0.75, this.pz, 26, 0x22d3ee, 9.0);
-        this.emitHud();
+      const hitSpec = colOutcome.hitObstacle;
+      hitSpec.hit = true;
+      if (this.overdriveTimer > 0) {
+        for (let i = 0; i < this.builtSegments.length; i++) {
+          const found = this.builtSegments[i].obstacles.find((o) => o.spec.id === hitSpec.id);
+          if (found) {
+            found.mesh.visible = false;
+            if (found.warningMesh) found.warningMesh.visible = false;
+            break;
+          }
+        }
+        this.nearMissCount += 1;
+        this.combo = Math.min(5, this.combo + 1);
+        this.maxCombo = Math.max(this.maxCombo, this.combo);
+        this.comboDecayTimer = 3.0;
+        this.hitstopTimer = 0.025;
+        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.35);
+        this.audio.playObstacleSmash();
+        this.spawnBurst(hitSpec.x, hitSpec.y + 0.8, hitSpec.z, 22, 0xfacc15, 9.2);
+        this.spawnBurst(hitSpec.x, hitSpec.y + 0.8, hitSpec.z, 14, 0xa855f7, 7.8);
       } else {
-        this.hearts = Math.max(0, this.hearts - 1);
-        this.combo = 1;
-        this.invulnTimer = INVULNERABILITY_SEC;
-        this.hitstopTimer = 0.055;
-        this.cameraTrauma = 0.85;
-        this.squashX = 1.32;
-        this.squashY = 0.72;
-        this.vy = Math.max(this.vy, 6.5);
-        this.forwardSpeed = Math.max(15, this.forwardSpeed * 0.65);
-        this.audio.playHit();
-        this.spawnBurst(this.px, this.py + 0.5, this.pz, 20, 0xef4444, 7.5);
+        const shieldOutcome = consumeShieldOnHit(this.shieldTimer);
+        if (shieldOutcome.absorbed) {
+          this.shieldTimer = shieldOutcome.remainingShieldSec;
+          this.rabbitRig.shieldBubble.visible = false;
+          this.invulnTimer = Math.max(this.invulnTimer, shieldOutcome.grantedInvulnSec);
+          this.hitstopTimer = 0.035;
+          this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.45);
+          this.audio.playShieldBreak();
+          this.spawnBurst(this.px, this.py + 0.75, this.pz, 26, 0x22d3ee, 9.0);
+          this.emitHud();
+        } else {
+          this.hearts = Math.max(0, this.hearts - 1);
+          this.combo = 1;
+          this.invulnTimer = INVULNERABILITY_SEC;
+          this.hitstopTimer = 0.055;
+          this.cameraTrauma = 0.85;
+          this.squashX = 1.32;
+          this.squashY = 0.72;
+          this.vy = Math.max(this.vy, 6.5);
+          this.forwardSpeed = Math.max(12, this.forwardSpeed * 0.65);
+          this.audio.playHit();
+          this.spawnBurst(this.px, this.py + 0.5, this.pz, 20, 0xef4444, 7.5);
 
-        if (this.hearts <= 0) {
-          this.triggerGameOver('obstacles');
-          return;
+          if (this.hearts <= 0) {
+            this.triggerGameOver('obstacles');
+            return;
+          }
         }
       }
     } else if (colOutcome.nearMissObstacle) {
       colOutcome.nearMissObstacle.nearMissed = true;
       this.nearMissCount += 1;
-      this.boostCharge = Math.min(1, this.boostCharge + 0.22);
+      this.boostCharge = Math.min(1, this.boostCharge + BOOST_CHARGE_NEAR_MISS * biomeProfile.nearMissChargeMultiplier);
       this.combo = Math.min(5, this.combo + 1);
       this.maxCombo = Math.max(this.maxCombo, this.combo);
-      this.comboDecayTimer = 3.0;
+      this.comboDecayTimer = 3.0 * biomeProfile.comboDecayMultiplier;
       this.audio.playNearMiss();
       this.spawnBurst(this.px, this.py + 0.4, this.pz, 6, 0x38bdf8, 4.5);
     }
@@ -3777,9 +4107,19 @@ export class KharayoGameEngine {
     const aspect = this.camera.aspect || 1;
     const isPortrait = aspect < 0.85;
     const baseFov = this.getEffectiveBaseFov(isPortrait);
-    const speedRatio = Math.max(0, (this.forwardSpeed - 20) / 28);
+    const speedRatio = Math.max(0, (this.forwardSpeed - BASE_FORWARD_SPEED) / 34);
     const targetFov =
-      baseFov + speedRatio * 10 + (this.rocketTimer > 0 ? 10 : this.boostTimer > 0 ? 7 : 0);
+      baseFov +
+      speedRatio * 10 +
+      (this.rocketTimer > 0
+        ? 10
+        : this.overdriveTimer > 0
+        ? 8
+        : this.boostTimer > 0
+        ? 7
+        : this.wingsTimer > 0
+        ? 4
+        : 0);
     const nextFov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
     if (Math.abs(nextFov - this.camera.fov) > 0.002) {
       this.camera.fov = nextFov;
@@ -3822,6 +4162,7 @@ export class KharayoGameEngine {
       distance: dist,
       bestDistance: this.bestDistance,
       coins: this.coins,
+      diamonds: this.diamonds,
       score,
       bestScore: this.bestScore,
       maxCombo: this.maxCombo,
@@ -3844,6 +4185,7 @@ export class KharayoGameEngine {
       distance: dist,
       bestDistance: Math.max(this.bestDistance, dist),
       coins: this.coins,
+      diamonds: this.diamonds,
       combo: this.combo,
       hearts: this.hearts,
       maxHearts: MAX_HEARTS,
@@ -3860,6 +4202,12 @@ export class KharayoGameEngine {
       hasShield: this.shieldTimer > 0,
       shieldRemainingSec: this.shieldTimer,
       shieldDurationSec: SHIELD_DURATION_SEC,
+      isWingsActive: this.wingsTimer > 0,
+      wingsRemainingSec: this.wingsTimer,
+      wingsDurationSec: WINGS_DURATION_SEC,
+      isOverdriveActive: this.overdriveTimer > 0,
+      overdriveRemainingSec: this.overdriveTimer,
+      overdriveDurationSec: OVERDRIVE_DURATION_SEC,
       biome: this.currentBiome,
       weather: this.weather,
       score,
@@ -3885,7 +4233,15 @@ export class KharayoGameEngine {
       this.disposeObjectTree(seg.group);
     }
     this.builtSegments = [];
+    this.disposeObjectTree(this.rabbitRig.root);
     invalidateModelTextureCaches();
+    this.envRenderTarget?.dispose();
+    this.envRenderTarget = null;
+    this.scene.environment = null;
+    this.skyDome.geometry.dispose();
+    this.skyMat.dispose();
+    this.contactShadow.geometry.dispose();
+    (this.contactShadow.material as THREE.Material).dispose();
     this.textures.dispose();
     this.sharedGeos.forEach((g) => g.dispose());
     this.sharedMats.forEach((m) => m.dispose());
