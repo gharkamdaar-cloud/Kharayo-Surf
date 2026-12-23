@@ -5,6 +5,7 @@ import {
   addDiamondsToBank,
   BOOST_CHARGE_COIN,
   checkCollectiblePickup,
+  checkWaterAnimalCollision,
   clampGameSettings,
   computeCoinPickupReward,
   computeMilestoneDiamonds,
@@ -57,6 +58,8 @@ import {
   stepMagnetPull,
   tryActivateTimedBoost,
   TURBO_BOOST_DURATION_SEC,
+  WATER_ANIMAL_HIT_RADII,
+  WATER_ANIMAL_LABELS,
 } from './rules';
 import type { CollectibleSpec, EquipmentKind, ObstacleSpec, RampSpec, RoofPlatformSpec, TrackSegmentSpec } from './types';
 
@@ -88,6 +91,42 @@ test('river wildlife unlocks progressively as distance in meters grows', () => {
   assert.deepEqual(getRiverWildlifeKindsForDistance(650), ['fish', 'heron', 'turtle', 'frog', 'otter', 'dolphin']);
   assert.deepEqual(getRiverWildlifeKindsForDistance(900), ['fish', 'heron', 'turtle', 'frog', 'otter', 'dolphin', 'gharial']);
   assert.equal(getRiverWildlifeKindsForDistance(2500).length, RIVER_WILDLIFE_TIERS.length);
+});
+
+test('water animal collisions hit on direct contact and clear cleanly over or under', () => {
+  const kinds = ['fish', 'turtle', 'frog', 'otter', 'dolphin', 'gharial'] as const;
+  for (const kind of kinds) {
+    assert.ok(WATER_ANIMAL_HIT_RADII[kind] > 0);
+    assert.ok(WATER_ANIMAL_LABELS[kind].length > 0);
+    // Direct water-surface contact hits
+    assert.equal(
+      checkWaterAnimalCollision(2.5, 0.0, -14.0, { kind, x: 2.5, y: 0.14, z: -14.0, scale: 1.5 }),
+      true,
+      `Expected direct hit for ${kind}`
+    );
+    // Jumping cleanly above swimming animal misses
+    assert.equal(
+      checkWaterAnimalCollision(2.5, 2.2, -14.0, { kind, x: 2.5, y: 0.14, z: -14.0, scale: 1.5 }),
+      false,
+      `Expected jump clear for ${kind}`
+    );
+    // Wide lateral dodge misses
+    assert.equal(
+      checkWaterAnimalCollision(0.0, 0.0, -14.0, { kind, x: 2.8, y: 0.14, z: -14.0, scale: 1.5 }),
+      false,
+      `Expected lateral miss for ${kind}`
+    );
+  }
+
+  // Passing underneath a high-leaping dolphin or fish misses safely
+  assert.equal(
+    checkWaterAnimalCollision(1.0, 0.0, -20.0, { kind: 'dolphin', x: 1.0, y: 2.5, z: -20.0, scale: 1.5 }),
+    false
+  );
+  assert.equal(
+    checkWaterAnimalCollision(1.0, 0.0, -20.0, { kind: 'fish', x: 1.0, y: 1.9, z: -20.0, scale: 1.8 }),
+    false
+  );
 });
 
 test('every World Tour country has distinct gameplay mechanics, taglines, and sky palettes', () => {

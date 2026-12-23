@@ -869,6 +869,73 @@ export function getRiverWildlifeKindsForDistance(distanceMeters: number): RiverW
   return unlocked;
 }
 
+export type WaterAnimalCollisionKind =
+  | 'fish'
+  | 'turtle'
+  | 'frog'
+  | 'otter'
+  | 'dolphin'
+  | 'gharial';
+
+export const WATER_ANIMAL_HIT_RADII: Record<WaterAnimalCollisionKind, number> = {
+  fish: 0.58,
+  turtle: 0.72,
+  frog: 0.62,
+  otter: 0.68,
+  dolphin: 0.88,
+  gharial: 0.95,
+};
+
+export const WATER_ANIMAL_HEIGHTS: Record<WaterAnimalCollisionKind, number> = {
+  fish: 0.68,
+  turtle: 0.65,
+  frog: 0.72,
+  otter: 0.72,
+  dolphin: 1.05,
+  gharial: 0.75,
+};
+
+export const WATER_ANIMAL_LABELS: Record<WaterAnimalCollisionKind, string> = {
+  fish: 'River Fish (Macha)',
+  turtle: 'River Turtle (Kachhuwa)',
+  frog: 'River Frog (Bhyaguto)',
+  otter: 'River Otter (Oot)',
+  dolphin: 'River Dolphin (Shish)',
+  gharial: 'Gharial Crocodile',
+};
+
+/**
+ * Pure collision check between the player and a swimming/leaping river animal.
+ * Supports jumping cleanly over swimming animals and passing underneath high-leaping ones.
+ */
+export function checkWaterAnimalCollision(
+  px: number,
+  py: number,
+  pz: number,
+  animal: {
+    kind: WaterAnimalCollisionKind;
+    x: number;
+    y: number;
+    z: number;
+    scale?: number;
+  },
+  playerRadius = PLAYER_RADIUS
+): boolean {
+  const rawScale = animal.scale ?? 1;
+  const scaleFactor = Math.max(0.85, Math.min(1.45, rawScale * 0.75));
+  const hitRadius = playerRadius + WATER_ANIMAL_HIT_RADII[animal.kind] * scaleFactor;
+  const dx = px - animal.x;
+  const dz = pz - animal.z;
+  if (dx * dx + dz * dz > hitRadius * hitRadius) return false;
+
+  const animalBottom = animal.y - 0.35;
+  const animalTop = animal.y + WATER_ANIMAL_HEIGHTS[animal.kind] * scaleFactor;
+  const playerBottom = py;
+  const playerTop = py + 1.2;
+
+  return playerBottom <= animalTop && playerTop >= animalBottom;
+}
+
 export interface SupportResolution {
   groundY: number;
   surface: SurfaceType;

@@ -76,6 +76,7 @@ import {
   BOOST_CHARGE_RAMP,
   BOOST_SPEED_BONUS,
   checkCollectiblePickup,
+  checkWaterAnimalCollision,
   computeCoinPickupReward,
   computeScore,
   consumeShieldOnHit,
@@ -121,10 +122,12 @@ import {
   TRACK_HALF_WIDTH,
   tryActivateTimedBoost,
   TURBO_BOOST_DURATION_SEC,
+  WATER_ANIMAL_LABELS,
   WINGS_AIR_HOP_VELOCITY,
   WINGS_DURATION_SEC,
   WINGS_GLIDE_GRAVITY_SCALE,
   WINGS_SPEED_BONUS,
+  type WaterAnimalCollisionKind,
 } from './rules';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures';
 import type {
@@ -167,6 +170,7 @@ interface BuiltSegment {
     ampX: number;
     leapPeriod: number;
     scale: number;
+    hitUntil?: number;
   }>;
   animatedHerons: Array<{
     group: THREE.Group;
@@ -199,6 +203,7 @@ interface BuiltSegment {
     ampX: number;
     leapPeriod: number;
     scale: number;
+    hitUntil?: number;
   }>;
 }
 
@@ -454,6 +459,8 @@ export class KharayoGameEngine {
   private lastTapY = 0;
   private resizeObserver: ResizeObserver;
   private disposed = false;
+  // Deferred segment GPU disposal queue so teardown never collides with spawning on the same frame
+  private pendingDisposeGroups: THREE.Group[] = [];
 
   // Camera smooth tracking
   private camPos = new THREE.Vector3(0, 4.8, 9.5);
@@ -528,7 +535,7 @@ export class KharayoGameEngine {
     };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.settings.brightness;
+    this.renderer.toneMappingExposure = this.settings.brightness * 1.04;
     this.renderer.setPixelRatio(this.computeTargetPixelRatio());
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.graphicsQuality !== 'performance';
@@ -536,7 +543,6 @@ export class KharayoGameEngine {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
-    this.renderer.domElement.style.filter = 'saturate(1.26) contrast(1.09)';
     this.renderer.domElement.tabIndex = 0;
     this.container.appendChild(this.renderer.domElement);
 
@@ -1801,7 +1807,7 @@ export class KharayoGameEngine {
     const prevQuality = this.settings.graphicsQuality;
     this.settings = { ...next };
     this.audio.applyAudioSettings(this.settings);
-    this.renderer.toneMappingExposure = this.settings.brightness;
+    this.renderer.toneMappingExposure = this.settings.brightness * 1.04;
 
     if (prevQuality !== this.settings.graphicsQuality) {
       this.renderer.setPixelRatio(this.computeTargetPixelRatio());
@@ -1868,6 +1874,10 @@ export class KharayoGameEngine {
       this.disposeObjectTree(seg.group);
     }
     this.builtSegments = [];
+    for (const g of this.pendingDisposeGroups) {
+      this.disposeObjectTree(g);
+    }
+    this.pendingDisposeGroups = [];
     this.nextSegmentIndex = 0;
 
     this.px = 0;
@@ -3268,6 +3278,35 @@ export class KharayoGameEngine {
       }
     }
 
+    // Freeze world matrices for all static scenery inside the segment while keeping animated rigs dynamic
+    const dynamicRoots = new Set<THREE.Object3D>();
+    for (let i = 0; i < animatedTrains.length; i++) dynamicRoots.add(animatedTrains[i].mesh);
+    for (let i = 0; i < animatedFish.length; i++) {
+      dynamicRoots.add(animatedFish[i].group);
+      dynamicRoots.add(animatedFish[i].ripple);
+    }
+    for (let i = 0; i < animatedHerons.length; i++) dynamicRoots.add(animatedHerons[i].group);
+    for (let i = 0; i < animatedWaterAnimals.length; i++) {
+      dynamicRoots.add(animatedWaterAnimals[i].group);
+      dynamicRoots.add(animatedWaterAnimals[i].ripple);
+    }
+    for (let i = 0; i < collectibles.length; i++) dynamicRoots.add(collectibles[i].mesh);
+    for (let i = 0; i < obstacles.length; i++) {
+      if (obstacles[i].spec.vx !== 0) dynamicRoots.add(obstacles[i].mesh);
+    }
+    group.updateMatrixWorld(true);
+    const freezeStaticSubtree = (obj: THREE.Object3D): void => {
+      if (dynamicRoots.has(obj)) return;
+      if (obj !== group) {
+        obj.matrixAutoUpdate = false;
+      }
+      const children = obj.children;
+      for (let i = 0; i < children.length; i++) {
+        freezeStaticSubtree(children[i]);
+      }
+    };
+    freezeStaticSubtree(group);
+
     this.scene.add(group);
     this.builtSegments.push({
       spec,
@@ -3840,6 +3879,8 @@ export class KharayoGameEngine {
 
     for (let i = 0; i < this.builtSegments.length; i++) {
       const bs = this.builtSegments[i];
+      // Skip JS animation & matrix updates for wildlife behind the camera or far past visible detail range
+      if (bs.spec.zEnd > this.pz + 12 || bs.spec.zStart < this.pz - 190) continue;
 
       for (let f = 0; f < bs.animatedFish.length; f++) {
         const fish = bs.animatedFish[f];
@@ -4029,6 +4070,130 @@ export class KharayoGameEngine {
         }
       }
     }
+  }
+
+  /**
+   * Checks player collision against river fish (macha) and distance-unlocked water animals.
+   * Herons (bakula) stay harmless ambient wildlife. Returns true if the hit ended the run.
+   */
+  private checkWaterAnimalHits(charPower: ReturnType<typeof getCharacterPowerProfile>): boolean {
+    if (this.rocketTimer > 0 || this.boostTimer > 0 || this.overdriveTimer > 0 || this.invulnTimer > 0) {
+      return false;
+    }
+
+    const now = this.elapsedTime;
+    let hitEntry: { kind: WaterAnimalCollisionKind; hitUntil?: number; x: number; y: number; z: number } | null = null;
+    let hitRef: { hitUntil?: number } | null = null;
+
+    for (let i = 0; i < this.builtSegments.length && !hitEntry; i++) {
+      const bs = this.builtSegments[i];
+      if (bs.spec.zEnd > this.pz + 4 || bs.spec.zStart < this.pz - 8) continue;
+
+      for (let f = 0; f < bs.animatedFish.length; f++) {
+        const fish = bs.animatedFish[f];
+        if (fish.hitUntil !== undefined && now < fish.hitUntil) continue;
+        const pos = fish.group.position;
+        if (
+          checkWaterAnimalCollision(
+            this.px,
+            this.py,
+            this.pz,
+            { kind: 'fish', x: pos.x, y: pos.y, z: pos.z, scale: fish.scale },
+            PLAYER_RADIUS
+          )
+        ) {
+          hitEntry = { kind: 'fish', x: pos.x, y: pos.y, z: pos.z };
+          hitRef = fish;
+          break;
+        }
+      }
+
+      if (hitEntry) break;
+
+      for (let w = 0; w < bs.animatedWaterAnimals.length; w++) {
+        const wa = bs.animatedWaterAnimals[w];
+        if (wa.hitUntil !== undefined && now < wa.hitUntil) continue;
+        const pos = wa.group.position;
+        if (
+          checkWaterAnimalCollision(
+            this.px,
+            this.py,
+            this.pz,
+            { kind: wa.kind, x: pos.x, y: pos.y, z: pos.z, scale: wa.scale },
+            PLAYER_RADIUS
+          )
+        ) {
+          hitEntry = { kind: wa.kind, x: pos.x, y: pos.y, z: pos.z };
+          hitRef = wa;
+          break;
+        }
+      }
+    }
+
+    if (!hitEntry || !hitRef) return false;
+
+    hitRef.hitUntil = now + 2.0;
+    const animalLabel = WATER_ANIMAL_LABELS[hitEntry.kind];
+    const impactKmh = Math.round(this.forwardSpeed * 3.1);
+
+    const shieldOutcome = consumeShieldOnHit(this.shieldTimer);
+    if (shieldOutcome.absorbed) {
+      this.shieldTimer = shieldOutcome.remainingShieldSec;
+      this.rabbitRig.shieldBubble.visible = false;
+      this.invulnTimer = Math.max(this.invulnTimer, shieldOutcome.grantedInvulnSec + charPower.invulnerabilityBonusSec);
+      this.hitstopTimer = 0.035;
+      this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.45);
+      this.audio.playShieldBreak();
+      this.spawnBurst(this.px, this.py + 0.75, this.pz, 26, 0x22d3ee, 9.0);
+      this.emitPrompt(
+        'info',
+        'SHIELD SAVED YOUR LIFE!',
+        `Blocked ${animalLabel} at ${impactKmh} km/h — Shield shattered.`,
+        2500
+      );
+      this.emitHud();
+      return false;
+    }
+
+    this.hearts = Math.max(0, this.hearts - 1);
+    this.lastHitSpeedKmh = impactKmh;
+    this.combo = 1;
+    this.invulnTimer = INVULNERABILITY_SEC + charPower.invulnerabilityBonusSec;
+    this.hitstopTimer = 0.055;
+    this.cameraTrauma = 0.88;
+    this.squashX = 1.32;
+    this.squashY = 0.72;
+    this.vy = Math.max(this.vy, 6.5);
+    this.forwardSpeed = Math.max(16, this.forwardSpeed * 0.78);
+    this.audio.playHit();
+    this.spawnBurst(this.px, this.py + 0.5, this.pz, 20, 0xef4444, 7.5);
+    this.spawnBurst(hitEntry.x, hitEntry.y + 0.35, hitEntry.z, 12, 0x38bdf8, 6.0);
+
+    if (this.hearts <= 0) {
+      this.emitPrompt(
+        'danger',
+        `HIT ${animalLabel.toUpperCase()} · NO LIVES LEFT!`,
+        `Splash crash at ${impactKmh} km/h · Jump over swimming animals!`,
+        2800
+      );
+      this.emitHud();
+      this.triggerGameOver('obstacles');
+      return true;
+    }
+
+    const maxHeartsCount = MAX_HEARTS + charPower.bonusMaxHearts;
+    const remainingLabel =
+      this.hearts === 1
+        ? 'LAST HEART LEFT! One more hit ends your run!'
+        : `${this.hearts} of ${maxHeartsCount} hearts left · Jump over swimming animals!`;
+    this.emitPrompt(
+      'danger',
+      `HIT ${animalLabel.toUpperCase()}! −1 LIFE`,
+      remainingLabel,
+      2600
+    );
+    this.emitHud();
+    return false;
   }
 
   private updatePlaying(dt: number): void {
@@ -4562,6 +4727,8 @@ export class KharayoGameEngine {
       for (let c = 0; c < bs.collectibles.length; c++) {
         const col = bs.collectibles[c];
         if (col.spec.collected || col.spec.z > this.pz + 10) continue;
+        // Skip cosmetic rotation & bobbing on far-ahead collectibles beyond clear view
+        if (col.spec.z < this.pz - 190) continue;
         col.mesh.rotation.y += dt * (col.spec.kind === 'diamond' ? 2.15 : 2.8);
 
         const pull = stepMagnetPull(this.px, this.py, this.pz, col.spec, dt, magnetActive, activeMagnetRadius);
@@ -4806,6 +4973,11 @@ export class KharayoGameEngine {
       this.emitPrompt('info', `CLOSE SHAVE! +NITRO`, `Dodged ${dodgedLabel} · Combo x${this.combo}`, 1600);
     }
 
+    // Check collisions with swimming/river water animals (fish, turtle, frog, otter, dolphin, gharial)
+    if (this.checkWaterAnimalHits(charPower)) {
+      return;
+    }
+
     // Continuous wake particles when sliding fast on ground
     if (this.isGrounded && Math.random() < (this.boostTimer > 0 ? 0.95 : 0.48)) {
       const pColor =
@@ -4877,22 +5049,32 @@ export class KharayoGameEngine {
     this.warningMats.car.opacity = warnPulse * 0.9;
     this.warningMats.bike.opacity = warnPulse * 0.9;
 
-    // Stream endless segments & safely dispose despawned GPU buffers
+    // Stream endless segments & decouple GPU buffer disposal onto non-spawn frames to avoid hitches
     while (this.builtSegments.length > 0 && this.builtSegments[0].spec.zEnd > this.pz + 38) {
       const old = this.builtSegments.shift()!;
       this.scene.remove(old.group);
-      this.disposeObjectTree(old.group);
+      this.pendingDisposeGroups.push(old.group);
     }
+    let spawnedThisFrame = false;
     while (this.builtSegments.length < 6) {
       this.spawnNextSegment();
+      spawnedThisFrame = true;
+    }
+    if (!spawnedThisFrame && this.pendingDisposeGroups.length > 0) {
+      const toDispose = this.pendingDisposeGroups.shift()!;
+      this.disposeObjectTree(toDispose);
     }
 
     // Keep distant Himalayan range, sky dome & directional shadow box centered with player Z
     this.mountainRange.position.z = this.pz;
     this.skyDome.position.z = this.pz;
     if (this.dirLight.castShadow) {
-      this.dirLight.position.set(this.px + 24, 36, this.pz + 18);
-      this.dirLight.target.position.set(this.px, 0, this.pz - 14);
+      // Snap shadow camera center to world-space texel increments to prevent swimming/shimmering shadow edges
+      const texelWorld = 48 / 1024;
+      const snapX = Math.round(this.px / texelWorld) * texelWorld;
+      const snapZ = Math.round(this.pz / texelWorld) * texelWorld;
+      this.dirLight.position.set(snapX + 24, 36, snapZ + 18);
+      this.dirLight.target.position.set(snapX, 0, snapZ - 14);
       this.dirLight.target.updateMatrixWorld();
     }
 
@@ -5155,6 +5337,10 @@ export class KharayoGameEngine {
       this.disposeObjectTree(seg.group);
     }
     this.builtSegments = [];
+    for (const g of this.pendingDisposeGroups) {
+      this.disposeObjectTree(g);
+    }
+    this.pendingDisposeGroups = [];
     this.disposeObjectTree(this.rabbitRig.root);
     invalidateModelTextureCaches();
     this.envRenderTarget?.dispose();
