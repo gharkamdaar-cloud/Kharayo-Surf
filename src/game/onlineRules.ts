@@ -1,5 +1,5 @@
-import { SHOP_CHARACTERS, SHOP_LOCATIONS } from './rules';
-import type { BiomeType, CharacterId, PlayerProgress, RunSummary } from './types';
+import { SHOP_CHARACTERS, SHOP_LOCATIONS, SHOP_TUBES } from './rules';
+import type { BiomeType, CharacterId, PlayerProgress, RunSummary, TubeId } from './types';
 
 export const MAX_DISPLAY_NAME_LENGTH = 40;
 export const MAX_PHOTO_URL_LENGTH = 500;
@@ -54,9 +54,12 @@ export interface CloudUserProfile {
   selectedCharacter: CharacterId;
   unlockedLocations: BiomeType[];
   selectedLocation: BiomeType;
+  unlockedTubes: TubeId[];
+  selectedTube: TubeId;
 }
 
 const VALID_CHARACTERS = new Set<CharacterId>(SHOP_CHARACTERS.map((c) => c.id));
+const VALID_TUBES = new Set<TubeId>(SHOP_TUBES.map((t) => t.id));
 const VALID_BIOMES = new Set<BiomeType>([
   'lake',
   'city',
@@ -132,6 +135,21 @@ export function sanitizeUnlockedLocations(raw: unknown): BiomeType[] {
   return Array.from(new Set<BiomeType>(['lake', 'city', ...valid])).slice(0, 11);
 }
 
+export function sanitizeTube(raw: unknown): TubeId {
+  if (typeof raw === 'string' && VALID_TUBES.has(raw as TubeId)) {
+    return raw as TubeId;
+  }
+  return 'classic';
+}
+
+export function sanitizeUnlockedTubes(raw: unknown): TubeId[] {
+  const items = Array.isArray(raw) ? raw : [];
+  const valid = items
+    .map((t) => (typeof t === 'string' && VALID_TUBES.has(t as TubeId) ? (t as TubeId) : null))
+    .filter((t): t is TubeId => t !== null);
+  return Array.from(new Set<TubeId>(['classic', ...valid])).slice(0, 8);
+}
+
 /**
  * Non-destructively merges local guest progress with a cloud account save so
  * players never lose earned coins, records, or unlocked items across devices.
@@ -148,12 +166,19 @@ export function mergeLocalAndCloudProgress(
     ...local.unlockedLocations,
     ...(Array.isArray(cloud.unlockedLocations) ? cloud.unlockedLocations : []),
   ]);
+  const unlockedTubes = sanitizeUnlockedTubes([
+    ...local.unlockedTubes,
+    ...(Array.isArray(cloud.unlockedTubes) ? cloud.unlockedTubes : []),
+  ]);
 
   const preferredChar = cloud.selectedCharacter ? sanitizeCharacter(cloud.selectedCharacter) : local.selectedCharacter;
   const selectedCharacter = unlockedCharacters.includes(preferredChar) ? preferredChar : 'rabbit';
 
   const preferredLoc = cloud.selectedLocation ? sanitizeBiome(cloud.selectedLocation) : local.selectedLocation;
   const selectedLocation = unlockedLocations.includes(preferredLoc) ? preferredLoc : 'lake';
+
+  const preferredTube = cloud.selectedTube ? sanitizeTube(cloud.selectedTube) : local.selectedTube;
+  const selectedTube = unlockedTubes.includes(preferredTube) ? preferredTube : 'classic';
 
   return {
     bestDistance: clampInt(Math.max(local.bestDistance, Number(cloud.bestDistance) || 0), 0, 0, MAX_DISTANCE_BOUND),
@@ -168,6 +193,8 @@ export function mergeLocalAndCloudProgress(
     selectedCharacter,
     unlockedLocations,
     selectedLocation,
+    unlockedTubes,
+    selectedTube,
   };
 }
 

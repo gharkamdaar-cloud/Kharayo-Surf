@@ -51,6 +51,10 @@ service cloud.firestore {
       return b is string && b in ['lake', 'city', 'pokhara', 'mustang', 'kathmandu', 'everest', 'chitwan', 'lumbini', 'china', 'america', 'india'];
     }
 
+    function isValidTube(t) {
+      return t is string && t in ['classic', 'lotus', 'tiger', 'rainbow', 'glacier', 'dragon', 'racing', 'galaxy'];
+    }
+
     function isValidPhotoUrl(url) {
       return url is string && url.size() <= 500 && (url == '' || url.matches('^https://.*'));
     }
@@ -87,6 +91,14 @@ service cloud.firestore {
         && data.unlockedLocations[0] is string
         && data.unlockedLocations.hasOnly(['lake', 'city', 'pokhara', 'mustang', 'kathmandu', 'everest', 'chitwan', 'lumbini', 'china', 'america', 'india'])
         && isValidBiome(data.selectedLocation)
+        && (!('unlockedTubes' in data) || (
+          data.unlockedTubes is list
+          && data.unlockedTubes.size() >= 1
+          && data.unlockedTubes.size() <= 8
+          && data.unlockedTubes[0] is string
+          && data.unlockedTubes.hasOnly(['classic', 'lotus', 'tiger', 'rainbow', 'glacier', 'dragon', 'racing', 'galaxy'])
+        ))
+        && (!('selectedTube' in data) || isValidTube(data.selectedTube))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && (!('lastMilestoneClaimAt' in data) || data.lastMilestoneClaimAt is timestamp);
@@ -181,6 +193,7 @@ service cloud.firestore {
           'coinsBank', 'diamondsBank', 'totalRuns', 'totalCoinsEarned',
           'unlockedCharacters', 'selectedCharacter',
           'unlockedLocations', 'selectedLocation',
+          'unlockedTubes', 'selectedTube',
           'createdAt', 'updatedAt'
         ])
         && isValidUserProfile(incoming(), userId)
@@ -207,7 +220,8 @@ service cloud.firestore {
               'displayName', 'photoURL', 'bestDistance', 'bestScore',
               'coinsBank', 'diamondsBank', 'totalRuns', 'totalCoinsEarned',
               'unlockedCharacters', 'selectedCharacter',
-              'unlockedLocations', 'selectedLocation', 'updatedAt'
+              'unlockedLocations', 'selectedLocation',
+              'unlockedTubes', 'selectedTube', 'updatedAt'
             ])
           )
           // Action: Owner claims earned 1000m milestone diamond (+1 only, cooldown-limited >= 25s server time)

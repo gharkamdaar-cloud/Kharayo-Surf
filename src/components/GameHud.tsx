@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CloudRain, Feather, Magnet, Pause, Rocket, RotateCcw, Settings, Shield, Sun, Volume2, VolumeX, Wind, Zap } from 'lucide-react';
-import { BIOME_LABELS, getBiomeGameplayProfile, WEATHER_LABELS } from '../game/rules';
-import type { BiomeType, HudSnapshot } from '../game/types';
+import { BIOME_LABELS, getBiomeGameplayProfile, getCharacterPowerProfile, WEATHER_LABELS } from '../game/rules';
+import type { BiomeType, GamePromptEvent, HudSnapshot } from '../game/types';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -12,6 +12,9 @@ interface GameHudProps {
   onOpenSettings: () => void;
   onCycleWeather: () => void;
   milestoneNotice?: string | null;
+  gamePrompt?: GamePromptEvent | null;
+  damageFlashKey?: number;
+  showControlHints?: boolean;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -23,8 +26,21 @@ export const GameHud: React.FC<GameHudProps> = ({
   onOpenSettings,
   onCycleWeather,
   milestoneNotice,
+  gamePrompt,
+  damageFlashKey = 0,
+  showControlHints = true,
 }) => {
+  const [flashActive, setFlashActive] = useState(false);
+
+  useEffect(() => {
+    if (damageFlashKey <= 0) return;
+    setFlashActive(true);
+    const t = window.setTimeout(() => setFlashActive(false), 380);
+    return () => window.clearTimeout(t);
+  }, [damageFlashKey]);
+
   const biomeProfile = getBiomeGameplayProfile(hud.biome);
+  const charPower = getCharacterPowerProfile(hud.characterId);
   const [bannerBiome, setBannerBiome] = useState<BiomeType | null>(hud.biome);
 
   useEffect(() => {
@@ -59,15 +75,21 @@ export const GameHud: React.FC<GameHudProps> = ({
       <div className="flex items-start justify-between gap-2 sm:gap-3">
         {/* Top-Left: Distance, Coins, Hearts, Region, Timed Boost & Rocket Meter */}
         <div className="min-w-0 flex-1 flex flex-col gap-1.5 sm:gap-2">
-          <div className="flex items-baseline gap-2.5 sm:gap-3">
+          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0 sm:gap-3">
             <span
               data-testid="hud-distance"
-              className="font-display font-extrabold text-3xl sm:text-4xl leading-none text-white font-mono-num hud-stroke"
+              className="font-display font-extrabold text-2xl sm:text-4xl leading-none text-white font-mono-num hud-stroke"
             >
               {hud.distance}m
             </span>
+            <span
+              data-testid="hud-speed"
+              className="font-mono-num text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-sky-200 hud-stroke-sm whitespace-nowrap"
+            >
+              {hud.speedKmh} km/h
+            </span>
             {hud.combo > 1 && (
-              <span className="font-display font-extrabold text-lg sm:text-xl text-amber-300 font-mono-num hud-stroke-sm">
+              <span className="font-display font-extrabold text-sm sm:text-xl text-amber-300 font-mono-num hud-stroke-sm whitespace-nowrap">
                 x{hud.combo}
               </span>
             )}
@@ -119,12 +141,21 @@ export const GameHud: React.FC<GameHudProps> = ({
             </span>
           </div>
 
-          <div
-            data-testid="hud-biome-tagline"
-            className="hidden sm:inline-flex w-fit items-center rounded-md bg-slate-950/75 px-2 py-0.5 text-[10px] font-display font-extrabold tracking-[0.14em] uppercase border border-white/15 leading-none"
-            style={{ color: biomeProfile.accentHex }}
-          >
-            {biomeProfile.tagline}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              data-testid="hud-biome-tagline"
+              className="hidden sm:inline-flex w-fit items-center rounded-md bg-slate-950/75 px-2 py-0.5 text-[10px] font-display font-extrabold tracking-[0.14em] uppercase border border-white/15 leading-none"
+              style={{ color: biomeProfile.accentHex }}
+            >
+              {biomeProfile.tagline}
+            </div>
+            <div
+              data-testid="hud-hero-power"
+              className="inline-flex w-fit items-center rounded-md bg-slate-950/80 px-2 py-0.5 text-[10px] font-display font-extrabold tracking-[0.12em] uppercase border border-white/15 leading-none whitespace-nowrap"
+              style={{ color: charPower.accentHex }}
+            >
+              {charPower.shortBadge}
+            </div>
           </div>
 
           {/* 3 Heart Vitality Sockets */}
@@ -347,7 +378,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {bannerBiome && bannerProfile && (
         <div
           data-testid="hud-biome-banner"
-          className="pointer-events-none fixed left-1/2 top-[76px] sm:top-5 -translate-x-1/2 z-20 flex flex-col items-center rounded-2xl bg-slate-950/85 px-4 py-1.5 sm:px-5 sm:py-2 border-2 shadow-[0_8px_24px_rgba(2,6,23,0.55)] text-center transition-opacity duration-300"
+          className="pointer-events-none fixed left-1/2 top-[178px] sm:top-5 -translate-x-1/2 z-20 flex flex-col items-center rounded-2xl bg-slate-950/85 px-4 py-1.5 sm:px-5 sm:py-2 border-2 shadow-[0_8px_24px_rgba(2,6,23,0.55)] text-center transition-opacity duration-300"
           style={{ borderColor: bannerProfile.accentHex }}
         >
           <span className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-[0.16em] text-white leading-tight whitespace-nowrap">
@@ -361,6 +392,32 @@ export const GameHud: React.FC<GameHudProps> = ({
           </span>
         </div>
       )}
+      {/* Instant Impact Damage Screen-Edge Flash */}
+      {flashActive && (
+        <div
+          aria-hidden="true"
+          data-testid="hud-damage-flash"
+          className="pointer-events-none fixed inset-0 z-20 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(220,38,38,0.62)_100%)] transition-opacity duration-300"
+        />
+      )}
+
+      {/* Sleek Detailed Controls Prompt Bar */}
+      {showControlHints && !milestoneNotice && (
+        <div
+          data-testid="hud-control-hints"
+          className={`pointer-events-none fixed left-1/2 bottom-[max(0.85rem,env(safe-area-inset-bottom))] -translate-x-1/2 z-10 rounded-full bg-slate-950/75 border border-white/15 px-3.5 py-1 text-[10px] sm:text-xs font-bold tracking-wide text-white/95 shadow-lg whitespace-nowrap transition-opacity duration-500 ${
+            hud.distance > 180 ? 'opacity-55' : 'opacity-95'
+          }`}
+        >
+          <span className="hidden sm:inline">
+            ← → / A D Steer · Space / ↑ Jump · ↓ Drop · 2× Tap Nitro · P Pause
+          </span>
+          <span className="sm:hidden">
+            Swipe ← → Steer · Tap Jump · 2× Tap Nitro
+          </span>
+        </div>
+      )}
+
       {/* Rare Distance Milestone Diamond Banner */}
       {milestoneNotice && (
         <div

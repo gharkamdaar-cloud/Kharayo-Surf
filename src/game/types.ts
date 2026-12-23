@@ -11,6 +11,16 @@ export type CharacterId =
   | 'cow'
   | 'red_panda';
 
+export type TubeId =
+  | 'classic'
+  | 'lotus'
+  | 'tiger'
+  | 'rainbow'
+  | 'glacier'
+  | 'dragon'
+  | 'racing'
+  | 'galaxy';
+
 export type BiomeType =
   | 'lake'
   | 'city'
@@ -32,6 +42,18 @@ export interface ShopCharacterItem {
   subtitle: string;
   cost: number;
   accent: string;
+}
+
+export interface ShopTubeItem {
+  id: TubeId;
+  name: string;
+  subtitle: string;
+  detailSpec: string;
+  tier: 'starter' | 'classic' | 'diamond';
+  cost: number;
+  diamondCost: number;
+  accent: string;
+  secondaryAccent: string;
 }
 
 export interface ShopLocationItem {
@@ -97,6 +119,26 @@ export interface PlayerProgress {
   selectedCharacter: CharacterId;
   unlockedLocations: BiomeType[];
   selectedLocation: BiomeType;
+  unlockedTubes: TubeId[];
+  selectedTube: TubeId;
+}
+
+export type GamePromptTone = 'danger' | 'warning' | 'powerup' | 'info' | 'milestone';
+
+export interface GamePromptEvent {
+  id: number;
+  tone: GamePromptTone;
+  title: string;
+  detail: string;
+  durationMs: number;
+}
+
+export interface HazardWarningSpec {
+  kind: 'obstacle' | 'chasm';
+  obstacleKind?: ObstacleKind;
+  label: string;
+  action: string;
+  distanceM: number;
 }
 
 export interface HudSnapshot {
@@ -127,11 +169,13 @@ export interface HudSnapshot {
   overdriveRemainingSec: number;
   overdriveDurationSec: number;
   biome: BiomeType;
+  characterId: CharacterId;
   weather: WeatherType;
   score: number;
   bestScore: number;
   nearMissCount: number;
   speedKmh: number;
+  hazardWarning?: HazardWarningSpec | null;
 }
 
 export interface RunSummary {
@@ -145,6 +189,9 @@ export interface RunSummary {
   nearMissCount: number;
   isNewBest: boolean;
   causeOfEnd: 'obstacles' | 'chasm';
+  lastHitObstacleKind?: ObstacleKind | null;
+  lastHitSpeedKmh?: number;
+  topSpeedKmh?: number;
 }
 
 export interface TrackSegmentSpec {

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Award, Cloud, Home, Pause, Play, RotateCcw, Settings, ShoppingBag, Trophy } from 'lucide-react';
+import { getObstacleCounterTip, getObstacleDisplayName } from '../game/rules';
 import type { GameState, RunSummary } from '../game/types';
 
 interface StatusModalProps {
@@ -67,42 +68,68 @@ export const StatusModal: React.FC<StatusModalProps> = ({
           </div>
 
           <h2 id="modal-heading" className="relative font-display text-3xl font-extrabold tracking-tight text-white">
-            {isPaused ? 'Run Paused' : isNewRecord ? 'New World Record!' : 'Run Complete'}
+            {isPaused
+              ? 'Run Paused'
+              : isNewRecord
+              ? 'New World Record!'
+              : summary?.causeOfEnd === 'chasm'
+              ? 'Fell in Chasm!'
+              : summary?.lastHitObstacleKind
+              ? `Hit a ${getObstacleDisplayName(summary.lastHitObstacleKind)}!`
+              : 'Run Complete'}
           </h2>
 
           <p className="relative mt-1 text-sm font-medium text-sky-200/90">
             {isPaused
-              ? 'Catch your breath before hitting the trail again.'
+              ? 'One bump costs a heart — watch traffic horns, chasm bridges & pick up shields!'
               : summary?.causeOfEnd === 'chasm'
-                ? 'Splash! Time your jump across river gaps and bridges.'
-                : 'Watch oncoming traffic and mountain obstacles ahead.'}
+              ? `Missed the wooden bridge at ${summary.lastHitSpeedKmh ?? 0} km/h. Align early and jump before the edge!`
+              : summary?.lastHitObstacleKind
+              ? `Lost your final life at ${summary.lastHitSpeedKmh ?? 0} km/h. Tip: ${getObstacleCounterTip(summary.lastHitObstacleKind)}`
+              : 'Watch oncoming traffic and mountain obstacles ahead.'}
           </p>
         </div>
 
         {/* Hairline-Divided Tabular Telemetry (Zero Nested Card Clutter) */}
         {!isPaused && summary && (
-          <div className="grid grid-cols-3 divide-x divide-white/10 border-b border-white/10 bg-slate-900/70 py-4 text-center">
-            <div className="px-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Distance</div>
-              <div className="mt-1 font-mono-num text-xl sm:text-2xl font-extrabold text-white">
-                {summary.distance}m
-              </div>
-            </div>
-            <div className="px-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Coins</div>
-              <div className="mt-1 font-mono-num text-xl sm:text-2xl font-extrabold text-amber-300">
-                +{summary.coins}
-              </div>
-              {(summary.diamonds ?? 0) > 0 && (
-                <div className="mt-0.5 font-mono-num text-[11px] font-extrabold text-cyan-300">
-                  +{summary.diamonds} ♦
+          <div className="border-b border-white/10 bg-slate-900/70">
+            <div className="grid grid-cols-3 divide-x divide-white/10 py-4 text-center">
+              <div className="px-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Distance</div>
+                <div className="mt-1 font-mono-num text-xl sm:text-2xl font-extrabold text-white">
+                  {summary.distance}m
                 </div>
-              )}
+              </div>
+              <div className="px-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Coins</div>
+                <div className="mt-1 font-mono-num text-xl sm:text-2xl font-extrabold text-amber-300">
+                  +{summary.coins}
+                </div>
+                {(summary.diamonds ?? 0) > 0 && (
+                  <div className="mt-0.5 font-mono-num text-[11px] font-extrabold text-cyan-300">
+                    +{summary.diamonds} ♦
+                  </div>
+                )}
+              </div>
+              <div className="px-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Best</div>
+                <div className="mt-1 font-mono-num text-xl sm:text-2xl font-extrabold text-sky-300">
+                  {summary.bestDistance}m
+                </div>
+              </div>
             </div>
-            <div className="px-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Best</div>
-              <div className="mt-1 font-mono-num text-xl sm:text-2xl font-extrabold text-sky-300">
-                {summary.bestDistance}m
+            <div className="grid grid-cols-3 divide-x divide-white/10 border-t border-white/10 py-2.5 text-center bg-slate-950/35">
+              <div className="px-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Max Combo</div>
+                <div className="mt-0.5 font-mono-num text-sm font-extrabold text-amber-200">x{summary.maxCombo}</div>
+              </div>
+              <div className="px-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Close Shaves</div>
+                <div className="mt-0.5 font-mono-num text-sm font-extrabold text-emerald-300">{summary.nearMissCount}</div>
+              </div>
+              <div className="px-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Top Speed</div>
+                <div className="mt-0.5 font-mono-num text-sm font-extrabold text-sky-200">{summary.topSpeedKmh ?? 0} km/h</div>
               </div>
             </div>
           </div>

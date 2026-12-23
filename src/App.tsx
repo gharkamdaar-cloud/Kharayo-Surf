@@ -37,6 +37,7 @@ import {
   MAX_HEARTS,
   purchaseOrSelectCharacter,
   purchaseOrSelectLocation,
+  purchaseOrSelectTube,
   saveGameSettings,
   savePlayerProgress,
 } from './game/rules';
@@ -44,6 +45,7 @@ import type {
   BiomeType,
   CharacterId,
   DiamondPackItem,
+  GamePromptEvent,
   GameSettings,
   GameState,
   HudSnapshot,
@@ -52,6 +54,7 @@ import type {
   PaymentOrderRecord,
   PlayerProgress,
   RunSummary,
+  TubeId,
   WeatherType,
 } from './game/types';
 import { auth } from './lib/firebase';
@@ -102,6 +105,7 @@ const INITIAL_HUD: HudSnapshot = {
   overdriveRemainingSec: 0,
   overdriveDurationSec: 6.0,
   biome: 'lake',
+  characterId: 'rabbit',
   weather: 'sunny',
   score: 0,
   bestScore: 0,
@@ -209,6 +213,8 @@ export default function App() {
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
   const [milestoneNotice, setMilestoneNotice] = useState<string | null>(null);
+  const [gamePrompt, setGamePrompt] = useState<GamePromptEvent | null>(null);
+  const [damageFlashKey, setDamageFlashKey] = useState(0);
 
   const userRef = useRef<User | null>(null);
   const isGuestRef = useRef<boolean>(isGuest);
@@ -217,6 +223,7 @@ export default function App() {
   const settingsRef = useRef<GameSettings>(settings);
   const settingsSyncTimerRef = useRef<number | null>(null);
   const milestoneTimerRef = useRef<number | null>(null);
+  const promptTimerRef = useRef<number | null>(null);
   const lastRunBiomeRef = useRef<BiomeType>(progress.selectedLocation);
   const lastRunCharRef = useRef<CharacterId>(progress.selectedCharacter);
   const lastRunCoinsRef = useRef<number>(0);
@@ -449,6 +456,15 @@ export default function App() {
               setProgress((prev) => savePlayerProgress(addDiamondsToBank(prev, earned)));
             }
           },
+          onGamePrompt: (prompt) => {
+            if (promptTimerRef.current !== null) {
+              window.clearTimeout(promptTimerRef.current);
+              promptTimerRef.current = null;
+            }
+            if (prompt.tone === 'danger') {
+              setDamageFlashKey((k) => k + 1);
+            }
+          },
           onMuteChange: (nextMuted) => {
             setSettings((prev) => saveGameSettings({ ...prev, muted: nextMuted }));
           },
@@ -459,6 +475,7 @@ export default function App() {
         },
         {
           initialCharacter: initial.selectedCharacter,
+          initialTube: initial.selectedTube,
           initialLocation: initialLoc,
           initialWeather: weather,
           initialSettings: settings,
@@ -653,6 +670,10 @@ export default function App() {
   }, [progress.selectedCharacter]);
 
   useEffect(() => {
+    engineRef.current?.setTube(progress.selectedTube);
+  }, [progress.selectedTube]);
+
+  useEffect(() => {
     engineRef.current?.setStartLocation(progress.selectedLocation);
   }, [progress.selectedLocation]);
 
@@ -669,6 +690,25 @@ export default function App() {
       void syncProfileAndShop(userRef.current, profileRef.current, res.progress)
         .then((nextProf) => setProfile(nextProf))
         .catch((err) => console.error('Shop character sync failed:', err))
+        .finally(() => setCloudSyncing(false));
+    }
+  };
+
+  const handleSelectTube = (tubeId: TubeId) => {
+    const wasUnlocked = progress.unlockedTubes.includes(tubeId);
+    const res = purchaseOrSelectTube(progress, tubeId);
+    if (!res.ok) return;
+    savePlayerProgress(res.progress);
+    setProgress(res.progress);
+    engineRef.current?.setTube(tubeId);
+    engineRef.current?.playShopFeedback(wasUnlocked ? 'equip' : 'unlock');
+    if (userRef.current && profileRef.current) {
+      setCloudSyncing(true);
+      void syncProfileAndShop(userRef.current, profileRef.current, res.progress, {
+        spentDiamonds: !wasUnlocked && res.currency === 'diamonds',
+      })
+        .then((nextProf) => setProfile(nextProf))
+        .catch((err) => console.error('Shop tube sync failed:', err))
         .finally(() => setCloudSyncing(false));
     }
   };
@@ -945,6 +985,9 @@ export default function App() {
           hud={hud}
           muted={settings.muted}
           milestoneNotice={milestoneNotice}
+          gamePrompt={gamePrompt}
+          damageFlashKey={damageFlashKey}
+          showControlHints={settings.showControlHints}
           onPause={handlePause}
           onRestart={handleStart}
           onToggleMute={handleToggleMute}
@@ -977,6 +1020,7 @@ export default function App() {
         ordersLoading={ordersLoading}
         onClose={handleCloseShop}
         onSelectCharacter={handleSelectCharacter}
+        onSelectTube={handleSelectTube}
         onSelectLocation={handleSelectLocation}
         onOpenDiamondCheckout={handleOpenDiamondCheckout}
         onRefreshOrders={refreshPaymentOrders}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { CloudRain, LogIn, Play, Settings, ShoppingBag, Sun, Trophy, Volume2, VolumeX, Wind } from 'lucide-react';
-import { SHOP_CHARACTERS, SHOP_LOCATIONS, WEATHER_LABELS } from '../game/rules';
+import { getCharacterPowerProfile, SHOP_CHARACTERS, SHOP_LOCATIONS, WEATHER_LABELS } from '../game/rules';
 import type { BiomeType, CharacterId, WeatherType } from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
 import heroDesktopImg from '../assets/images/title_hero_desktop_1797696936402.jpg';
@@ -63,6 +63,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onCycleWeather,
 }) => {
   const charLabel = SHOP_CHARACTERS.find((c) => c.id === selectedCharacter)?.name ?? 'Luna Bunny';
+  const charPower = getCharacterPowerProfile(selectedCharacter);
   const locMeta = SHOP_LOCATIONS.find((l) => l.id === selectedLocation);
   const locLabel = locMeta?.name ?? 'Pokhara';
   const countryUpper = (locMeta?.country ?? 'Nepal').toUpperCase();
@@ -574,6 +575,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           data-testid="active-loadout"
         >
           <span>{charLabel}</span>
+          <span className="text-white/40" aria-hidden="true">·</span>
+          <span className="font-display font-extrabold text-[11px] sm:text-xs uppercase tracking-wider" style={{ color: charPower.accentHex }}>
+            {charPower.powerName}
+          </span>
           <span className="text-white/40" aria-hidden="true">·</span>
           <span className="text-sky-200">{locLabel}</span>
           {bestDistance > 0 && (

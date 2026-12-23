@@ -33,8 +33,10 @@ import {
   sanitizePhotoUrl,
   sanitizeRunPayload,
   sanitizeSenderInfo,
+  sanitizeTube,
   sanitizeUnlockedCharacters,
   sanitizeUnlockedLocations,
+  sanitizeUnlockedTubes,
   type CloudRunRecord,
   type CloudUserProfile,
   type LeaderboardEntryData,
@@ -49,6 +51,7 @@ import type {
   PaymentOrderRecord,
   PlayerProgress,
   RunSummary,
+  TubeId,
 } from '../game/types';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 
@@ -80,6 +83,8 @@ function buildSafeProfilePayload(
     selectedCharacter: sanitizeCharacter(progress.selectedCharacter),
     unlockedLocations: sanitizeUnlockedLocations(progress.unlockedLocations),
     selectedLocation: sanitizeBiome(progress.selectedLocation),
+    unlockedTubes: sanitizeUnlockedTubes(progress.unlockedTubes),
+    selectedTube: sanitizeTube(progress.selectedTube),
   };
 }
 
@@ -168,6 +173,8 @@ export async function syncOnSignIn(
         selectedCharacter: existingUser.selectedCharacter as CharacterId,
         unlockedLocations: existingUser.unlockedLocations as BiomeType[],
         selectedLocation: existingUser.selectedLocation as BiomeType,
+        unlockedTubes: existingUser.unlockedTubes as TubeId[],
+        selectedTube: existingUser.selectedTube as TubeId,
       })
     : mergeLocalAndCloudProgress(localProgress, {});
 

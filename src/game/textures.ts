@@ -164,31 +164,67 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
   const S = 256;
 
-  // 1. Phewa Lake Deep Glacial Water (Realistic teal-slate depth + subtle caustic ripple + tangent normal map)
+  // 1. Phewa Lake & World Rivers Water (Rich glacial depth + lacy cellular caustic webs + crisp tangent normal map)
   const [waterC, wCtx] = makeCanvas(S, S);
   const [wbC, wbCtx] = makeCanvas(S, S);
   const wImg = wCtx.createImageData(S, S);
   const wbImg = wbCtx.createImageData(S, S);
   const waterHeights = new Float32Array(S * S);
 
+  // Tileable Voronoi-like caustic helper using 3 offset harmonic cell lattices
+  const causticWeb = (u: number, v: number, freq: number, seed: number): number => {
+    const gx = u * freq;
+    const gy = v * freq;
+    const ix = Math.floor(gx);
+    const iy = Math.floor(gy);
+    const fx = gx - ix;
+    const fy = gy - iy;
+    let d1 = 9.0;
+    let d2 = 9.0;
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const cx = ((ix + ox) % freq + freq) % freq;
+        const cy = ((iy + oy) % freq + freq) % freq;
+        const h1 = Math.sin(cx * 127.1 + cy * 311.7 + seed * 74.7) * 43758.5453;
+        const h2 = Math.sin(cx * 269.5 + cy * 183.3 + seed * 19.3) * 43758.5453;
+        const rx = h1 - Math.floor(h1);
+        const ry = h2 - Math.floor(h2);
+        const dx = ox + rx * 0.78 + 0.11 - fx;
+        const dy = oy + ry * 0.78 + 0.11 - fy;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < d1) {
+          d2 = d1;
+          d1 = dist;
+        } else if (dist < d2) {
+          d2 = dist;
+        }
+      }
+    }
+    return Math.pow(Math.max(0, 1 - (d2 - d1) * 4.2), 2.8);
+  };
+
   for (let y = 0; y < S; y++) {
     const v = y / S;
     for (let x = 0; x < S; x++) {
       const u = x / S;
       const n1 = fbmTile(u, v, 6, 4, 11);
-      const n2 = fbmTile(u + 0.37, v + 0.19, 12, 4, 29);
+      const n2 = fbmTile(u + 0.37, v + 0.19, 14, 4, 29);
+      const fine = fbmTile(u * 2 + 0.13, v * 2 + 0.41, 10, 3, 53);
       const swell =
-        Math.sin((u * 3 + n1 * 0.65) * Math.PI * 2) * 0.35 +
-        Math.cos((v * 5 + n2 * 0.7) * Math.PI * 2) * 0.35 +
-        Math.sin((u * 7 - v * 9 + n2 * 0.4) * Math.PI * 2) * 0.3;
-      const h = THREE.MathUtils.clamp(0.42 * n1 + 0.34 * n2 + 0.24 * (swell * 0.5 + 0.5), 0, 1);
+        Math.sin((u * 3 + n1 * 0.65) * Math.PI * 2) * 0.32 +
+        Math.cos((v * 6 + n2 * 0.72) * Math.PI * 2) * 0.36 +
+        Math.sin((u * 8 - v * 11 + fine * 0.45) * Math.PI * 2) * 0.32;
+      const h = THREE.MathUtils.clamp(0.36 * n1 + 0.3 * n2 + 0.14 * fine + 0.2 * (swell * 0.5 + 0.5), 0, 1);
       waterHeights[y * S + x] = h;
 
-      // Subtle underwater shimmer without cartoon white outlines
-      const caustic = Math.pow(Math.max(0, 1 - Math.abs(n1 - n2) * 6.5), 2.5);
-      const r = Math.round(12 + h * 22 + caustic * 36);
-      const g = Math.round(68 + h * 46 + caustic * 44);
-      const b = Math.round(98 + h * 50 + caustic * 38);
+      // Crisp lacy underwater caustics + subtle pebble mottle showing through clear water
+      const cA = causticWeb(u + n1 * 0.04, v + n2 * 0.04, 6, 1.3);
+      const cB = causticWeb(u + 0.42 - n2 * 0.03, v + 0.27 + n1 * 0.03, 9, 4.7);
+      const caustic = Math.min(1, cA * 0.72 + cB * 0.58);
+      const pebble = fbmTile(u, v, 18, 2, 83);
+      const r = Math.round(6 + h * 18 + pebble * 12 + caustic * 78);
+      const g = Math.round(58 + h * 48 + pebble * 16 + caustic * 96);
+      const b = Math.round(88 + h * 54 + pebble * 18 + caustic * 84);
 
       const idx = (y * S + x) * 4;
       wImg.data[idx] = Math.min(255, r);
@@ -196,7 +232,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
       wImg.data[idx + 2] = Math.min(255, b);
       wImg.data[idx + 3] = 255;
 
-      const bv = Math.round(h * 240);
+      const bv = Math.round(h * 245);
       wbImg.data[idx] = bv;
       wbImg.data[idx + 1] = bv;
       wbImg.data[idx + 2] = bv;
@@ -207,7 +243,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   wbCtx.putImageData(wbImg, 0, 0);
   const waterMap = finalizeTexture(waterC, true, maxAniso, 3, 7);
   const waterBump = finalizeTexture(wbC, false, maxAniso, 4, 9);
-  const waterNormal = finalizeTexture(heightToNormalCanvas(waterHeights, S, 4.8), false, maxAniso, 4, 9);
+  const waterNormal = finalizeTexture(heightToNormalCanvas(waterHeights, S, 6.4), false, maxAniso, 4, 9);
 
   // 2. Himalayan Alpine Meadow Grass, Moss & Loam (high-detail organic FBM + tangent normal map)
   const [agC, agCtx] = makeCanvas(S, S);

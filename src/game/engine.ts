@@ -10,6 +10,7 @@ import {
   createCar,
   createChicken,
   createChinaPaifangGate,
+  createChinaPalaceDeck,
   createChinesePagoda,
   createCityBillboard,
   createCityGantryPortal,
@@ -26,6 +27,7 @@ import {
   createGrassClumpGeometry,
   createHaystack,
   createHeartPickup,
+  createHeronBird,
   createHimalayanGoat,
   createHimalayanMountainRange,
   createIndiaToranaGate,
@@ -45,7 +47,13 @@ import {
   createRailCrossingGate,
   createRealisticTrain,
   createRedLanternPost,
+  createRiverDolphin,
+  createRiverFish,
+  createRiverFrog,
+  createRiverGharial,
+  createRiverOtter,
   createRiverStoneGeometry,
+  createRiverTurtle,
   createRocketPickup,
   createSaguaroCactus,
   createShieldPickup,
@@ -68,30 +76,39 @@ import {
   BOOST_CHARGE_RAMP,
   BOOST_SPEED_BONUS,
   checkCollectiblePickup,
+  computeCoinPickupReward,
   computeScore,
   consumeShieldOnHit,
   COYOTE_TIME_SEC,
   DEFAULT_GAME_SETTINGS,
+  detectUpcomingHazardWarning,
   DIAMOND_MILESTONE_INTERVAL_M,
   DOUBLE_TAP_WINDOW_MS,
   evaluateJump,
   evaluateObstacleCollisions,
   getBiomeForSegmentIndex,
   getBiomeGameplayProfile,
+  getCharacterPowerProfile,
   getDifficultyAtDistance,
   getMilestoneInSegment,
+  getObstacleCounterTip,
+  getObstacleDisplayName,
+  getRiverWildlifeKindsForDistance,
   GRAVITY,
   INVULNERABILITY_SEC,
   isDoubleTapGesture,
   JUMP_BUFFER_SEC,
+  JUMP_VELOCITY,
   loadBestStats,
   MAGNET_DURATION_SEC,
+  MAGNET_PULL_RADIUS,
   MAX_HEARTS,
   OVERDRIVE_DURATION_SEC,
   OVERDRIVE_SPEED_BONUS,
   pickNextEquipmentSpawn,
   PLAYER_RADIUS,
   RAMP_LAUNCH_MIN_VY,
+  resolveRoofWallCollision,
   resolveSupportHeight,
   resolveTrickyDiamondPlacement,
   ROCKET_FLIGHT_ALTITUDE,
@@ -99,6 +116,7 @@ import {
   ROCKET_SPEED_BONUS,
   saveBestStats,
   SHIELD_DURATION_SEC,
+  shouldSpawnHeartPickup,
   stepMagnetPull,
   TRACK_HALF_WIDTH,
   tryActivateTimedBoost,
@@ -114,6 +132,8 @@ import type {
   CharacterId,
   CollectibleSpec,
   EquipmentKind,
+  GamePromptEvent,
+  GamePromptTone,
   GameSettings,
   GameState,
   HudSnapshot,
@@ -124,6 +144,7 @@ import type {
   RunSummary,
   SurfaceType,
   TrackSegmentSpec,
+  TubeId,
   WeatherType,
 } from './types';
 
@@ -135,6 +156,50 @@ interface BuiltSegment {
   obstacles: Array<{ spec: ObstacleSpec; mesh: THREE.Group; warningMesh?: THREE.Mesh }>;
   collectibles: Array<{ spec: CollectibleSpec; mesh: THREE.Group }>;
   animatedTrains: Array<{ mesh: THREE.Group; speed: number; minX: number; maxX: number }>;
+  animatedFish: Array<{
+    group: THREE.Group;
+    tailPivot: THREE.Group;
+    ripple: THREE.Mesh;
+    baseX: number;
+    baseZ: number;
+    phase: number;
+    speed: number;
+    ampX: number;
+    leapPeriod: number;
+    scale: number;
+  }>;
+  animatedHerons: Array<{
+    group: THREE.Group;
+    neckPivot: THREE.Group;
+    leftWingPivot: THREE.Group;
+    rightWingPivot: THREE.Group;
+    flying: boolean;
+    baseX: number;
+    baseY: number;
+    baseZ: number;
+    phase: number;
+    speed: number;
+    dir: number;
+  }>;
+  animatedWaterAnimals: Array<{
+    kind: 'turtle' | 'frog' | 'otter' | 'dolphin' | 'gharial';
+    group: THREE.Group;
+    ripple: THREE.Mesh;
+    flippers?: THREE.Group[];
+    headPivot?: THREE.Group;
+    bodyGroup?: THREE.Group;
+    tailPivot?: THREE.Group;
+    frontLeftPivot?: THREE.Group;
+    frontRightPivot?: THREE.Group;
+    baseX: number;
+    baseY: number;
+    baseZ: number;
+    phase: number;
+    speed: number;
+    ampX: number;
+    leapPeriod: number;
+    scale: number;
+  }>;
 }
 
 interface ParticleSlot {
@@ -209,6 +274,7 @@ export interface EngineCallbacks {
   onStateChange: (state: GameState, summary?: RunSummary) => void;
   onCoinsEarned?: (coins: number) => void;
   onMilestoneDiamond?: (earned: number, milestoneDistance: number) => void;
+  onGamePrompt?: (prompt: GamePromptEvent) => void;
   onMuteChange?: (muted: boolean) => void;
   onMusicStatusChange?: (status: MusicPlaybackStatus) => void;
   canStart?: () => boolean;
@@ -216,6 +282,7 @@ export interface EngineCallbacks {
 
 export interface EngineOptions {
   initialCharacter?: CharacterId;
+  initialTube?: TubeId;
   initialLocation?: BiomeType;
   initialWeather?: WeatherType;
   initialSettings?: GameSettings;
@@ -272,7 +339,7 @@ export class KharayoGameEngine {
 
   // Shared segment materials & instanced shoreline geometries
   private waterGroundMat: THREE.MeshPhysicalMaterial;
-  private waterShaderRef: { uniforms: { uTime: { value: number } } } | null = null;
+  private waterShaderRefs: Array<{ uniforms: { uTime: { value: number } } }> = [];
   private cityGroundMat: THREE.MeshStandardMaterial;
   private pokharaGroundMat: THREE.MeshStandardMaterial;
   private mustangGroundMat: THREE.MeshStandardMaterial;
@@ -332,6 +399,8 @@ export class KharayoGameEngine {
   private currentBiome: BiomeType = 'lake';
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
+  private airJumpsRemaining = 0;
+  private coinPickupCounter = 0;
   private invulnTimer = 0;
   private boostTimer = 0;
   private boostCharge = 0;
@@ -342,6 +411,7 @@ export class KharayoGameEngine {
   private overdriveTimer = 0;
   private lastEquipSegment = -1;
   private lastEquipKind: EquipmentKind | null = null;
+  private lastHeartSegment = -1;
   private squashX = 1;
   private squashY = 1;
   private rollAngle = 0;
@@ -354,6 +424,7 @@ export class KharayoGameEngine {
   private diamonds = 0;
   private bankedDiamondsThisRun = 0;
   private selectedCharacter: CharacterId = 'rabbit';
+  private selectedTube: TubeId = 'classic';
   private startLocation: BiomeType = 'lake';
   private combo = 1;
   private comboDecayTimer = 0;
@@ -361,6 +432,10 @@ export class KharayoGameEngine {
   private nearMissCount = 0;
   private bestDistance = 0;
   private bestScore = 0;
+  private lastHitObstacleKind: ObstacleKind | null = null;
+  private lastHitSpeedKmh = 0;
+  private topSpeedKmh = 0;
+  private promptSeq = 0;
   private endBeatTimer = 0;
   private pendingSummary: RunSummary | null = null;
 
@@ -388,6 +463,7 @@ export class KharayoGameEngine {
     this.container = container;
     this.callbacks = callbacks;
     if (options?.initialCharacter) this.selectedCharacter = options.initialCharacter;
+    if (options?.initialTube) this.selectedTube = options.initialTube;
     if (options?.initialLocation) {
       this.startLocation = options.initialLocation;
       this.currentBiome = options.initialLocation;
@@ -432,6 +508,24 @@ export class KharayoGameEngine {
       powerPreference: 'default',
       failIfMajorPerformanceCaveat: false,
     });
+    // Guard against cascading Shader Error 0 / 1282 noise when a mobile/desktop GPU drops the WebGL context mid-frame
+    this.renderer.debug.onShaderError = (gl, program, glVertexShader, glFragmentShader) => {
+      if (this.contextLost || gl.isContextLost()) {
+        this.contextLost = true;
+        this.shadersCompiled = false;
+        return;
+      }
+      const pLog = (gl.getProgramInfoLog(program) || '').trim();
+      const vLog = (gl.getShaderInfoLog(glVertexShader) || '').trim();
+      const fLog = (gl.getShaderInfoLog(glFragmentShader) || '').trim();
+      if (!pLog && !vLog && !fLog) {
+        // Empty logs with VALIDATE_STATUS false indicate driver/context reset rather than a GLSL syntax error
+        return;
+      }
+      console.error(
+        `THREE.WebGLProgram: Shader Error ${gl.getError()} - VALIDATE_STATUS ${gl.getProgramParameter(program, gl.VALIDATE_STATUS)}\n${pLog}\n${vLog}\n${fLog}`
+      );
+    };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.settings.brightness;
@@ -574,63 +668,129 @@ export class KharayoGameEngine {
     // 6. Procedural Textures & Realistic PBR Track Materials
     this.textures = createProceduralTextures(this.renderer);
 
+    const applyRiverWaterShader = (
+      mat: THREE.MeshPhysicalMaterial,
+      palette: { deep: number; shallow: number; sky: number; caustic: number; foam: number }
+    ) => {
+      // All 3 river biomes share one single compiled WebGL program key with palette uniforms!
+      mat.customProgramCacheKey = () => 'kharayo-river-water-v2';
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = { value: 0 };
+        shader.uniforms.uHalfWidth = { value: TRACK_HALF_WIDTH + 0.9 };
+        shader.uniforms.uDeepCol = { value: new THREE.Color(palette.deep) };
+        shader.uniforms.uShallowCol = { value: new THREE.Color(palette.shallow) };
+        shader.uniforms.uSkyCol = { value: new THREE.Color(palette.sky) };
+        shader.uniforms.uCausticCol = { value: new THREE.Color(palette.caustic) };
+        shader.uniforms.uFoamCol = { value: new THREE.Color(palette.foam) };
+        this.waterShaderRefs.push(shader as unknown as { uniforms: { uTime: { value: number } } });
+
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+             varying vec3 vWaterWorldPos;`
+          )
+          .replace(
+            '#include <worldpos_vertex>',
+            `#include <worldpos_vertex>
+             vWaterWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+          );
+
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+             uniform float uTime;
+             uniform float uHalfWidth;
+             uniform vec3 uDeepCol;
+             uniform vec3 uShallowCol;
+             uniform vec3 uSkyCol;
+             uniform vec3 uCausticCol;
+             uniform vec3 uFoamCol;
+             varying vec3 vWaterWorldPos;
+
+             float waveVal(vec2 p, float t) {
+               float w1 = sin(p.x * 1.45 + p.y * 0.72 - t * 2.3);
+               float w2 = cos(p.x * 2.15 - p.y * 1.35 + t * 1.85);
+               float w3 = sin((p.x * 0.9 + p.y * 2.45) - t * 2.95);
+               return (w1 * 0.4 + w2 * 0.35 + w3 * 0.25);
+             }
+
+             float causticNet(vec2 p, float t) {
+               vec2 p1 = p * 0.62 + vec2(t * 0.16, t * 0.28);
+               vec2 p2 = p * 0.94 + vec2(-t * 0.21, t * 0.19);
+               float a = sin(p1.x + sin(p1.y * 1.35 + t * 0.6)) * cos(p1.y - cos(p1.x * 1.25));
+               float b = sin(p2.x - cos(p2.y * 1.4)) * cos(p2.y + sin(p2.x * 1.15 - t * 0.5));
+               float ridge = 1.0 - abs(a + b) * 0.62;
+               return pow(clamp(ridge, 0.0, 1.0), 4.2);
+             }`
+          )
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+             vec3 viewDirW = normalize(cameraPosition - vWaterWorldPos);
+             float fresnelW = pow(clamp(1.0 - abs(viewDirW.y), 0.0001, 1.0), 3.6);
+             float shoreDist = max(0.0, uHalfWidth - abs(vWaterWorldPos.x));
+             float shallowFactor = 1.0 - smoothstep(0.0, 3.4, shoreDist);
+
+             // Multi-directional flowing wave ripples
+             float w = waveVal(vWaterWorldPos.xz, uTime);
+             float wFine = waveVal(vWaterWorldPos.xz * 2.3 + vec2(3.1, -1.7), -uTime * 1.25);
+             float ripple = w * 0.65 + wFine * 0.35;
+
+             // Dual-layer animated underwater caustic sunlight webs
+             float cWeb = causticNet(vWaterWorldPos.xz + vec2(ripple * 0.22), uTime);
+
+             // Subtle downstream current streaks along fast mid-channel
+             float flowMask = smoothstep(0.8, 4.2, shoreDist);
+             float streak = sin(vWaterWorldPos.x * 3.8 + sin(vWaterWorldPos.z * 0.32 - uTime * 2.4) * 1.1)
+                          * smoothstep(0.55, 0.98, sin(vWaterWorldPos.z * 0.48 - uTime * 3.8 + vWaterWorldPos.x * 1.9));
+             float flowLines = max(0.0, streak) * flowMask;
+
+             // Rich depth-absorbed river body (deep center -> clear jade shallows -> submerged pebbles)
+             vec3 depthColor = mix(uDeepCol, uShallowCol, shallowFactor * 0.86);
+             vec3 texTint = diffuseColor.rgb * 0.48;
+             diffuseColor.rgb = mix(texTint + depthColor * 0.72, uSkyCol, fresnelW * 0.24);
+
+             // Crisp sunlit underwater caustics (brighter in shallow clear margins where fish swim!)
+             float causticWeight = 0.22 + shallowFactor * 0.36;
+             diffuseColor.rgb += uCausticCol * cWeb * causticWeight;
+
+             // Delicate rushing current highlights
+             diffuseColor.rgb = mix(diffuseColor.rgb, uFoamCol, flowLines * 0.16);
+
+             // Pinpoint diamond sun glints (tight power avoids washing out fish colors!)
+             float glint = pow(max(0.0001, ripple * 0.5 + 0.5), 11.5) * (0.28 + fresnelW * 0.32);
+             diffuseColor.rgb += vec3(1.0, 0.95, 0.82) * glint;
+
+             // Lacy dual-band animated shoreline foam lapping against both riverbanks
+             float foamOuter = smoothstep(1.15, 0.22, shoreDist + ripple * 0.24);
+             float foamInner = smoothstep(0.46, 0.02, shoreDist + wFine * 0.14);
+             float lace = smoothstep(0.1, 0.78, sin(vWaterWorldPos.z * 2.6 - uTime * 1.9 + vWaterWorldPos.x * 4.2) * 0.5 + 0.5);
+             float foamAmt = clamp(foamOuter * lace * 0.48 + foamInner * 0.74, 0.0, 0.86);
+             diffuseColor.rgb = mix(diffuseColor.rgb, uFoamCol, foamAmt);`
+          );
+      };
+    };
+
     this.waterGroundMat = new THREE.MeshPhysicalMaterial({
       map: this.textures.waterMap,
       normalMap: this.textures.waterNormal,
-      normalScale: new THREE.Vector2(1.2, 1.2),
-      color: 0x5cc4ea,
-      roughness: 0.16,
-      metalness: 0.14,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.14,
-      envMapIntensity: 0.32,
+      normalScale: new THREE.Vector2(1.45, 1.45),
+      color: 0x38bdf8,
+      roughness: 0.22,
+      metalness: 0.12,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.18,
+      envMapIntensity: 0.24,
     });
-    this.waterGroundMat.customProgramCacheKey = () => 'kharayo-water-v1';
-    this.waterGroundMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = { value: 0 };
-      shader.uniforms.uHalfWidth = { value: TRACK_HALF_WIDTH + 0.9 };
-      this.waterShaderRef = shader as unknown as { uniforms: { uTime: { value: number } } };
-
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           varying vec3 vWaterWorldPos;`
-        )
-        .replace(
-          '#include <worldpos_vertex>',
-          `#include <worldpos_vertex>
-           vWaterWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
-        );
-
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           uniform float uTime;
-           uniform float uHalfWidth;
-           varying vec3 vWaterWorldPos;`
-        )
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-           vec3 viewDirW = normalize(cameraPosition - vWaterWorldPos);
-           float fresnelW = pow(clamp(1.0 - abs(viewDirW.y), 0.0001, 1.0), 3.4);
-           float shoreDist = max(0.0, uHalfWidth - abs(vWaterWorldPos.x));
-           float shallowFactor = 1.0 - smoothstep(0.0, 2.4, shoreDist);
-           float ripple = sin(vWaterWorldPos.x * 1.6 + vWaterWorldPos.z * 0.9 - uTime * 2.4) * 0.5
-                        + cos(vWaterWorldPos.x * 2.3 - vWaterWorldPos.z * 1.4 + uTime * 1.9) * 0.5;
-           vec3 deepGlacial = vec3(0.01, 0.20, 0.42);
-           vec3 shallowJade = vec3(0.02, 0.48, 0.58);
-           vec3 skyReflect = vec3(0.28, 0.62, 0.88);
-           vec3 baseWater = mix(deepGlacial, shallowJade, shallowFactor * 0.78);
-           diffuseColor.rgb = mix(diffuseColor.rgb * 0.32 + baseWater * 0.88, skyReflect, fresnelW * 0.28);
-           float glint = pow(max(0.0001, ripple), 4.5) * (0.16 + fresnelW * 0.22);
-           diffuseColor.rgb += vec3(1.0, 0.92, 0.72) * glint;
-           float foamLine = smoothstep(0.58, 0.04, shoreDist + ripple * 0.14);
-           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.95, 1.0), foamLine * 0.44);`
-        );
-    };
+    applyRiverWaterShader(this.waterGroundMat, {
+      deep: 0x06426e,
+      shallow: 0x0e8ca0,
+      sky: 0x3892cc,
+      caustic: 0x7ef3ff,
+      foam: 0xe6f7ff,
+    });
 
     this.pokharaGroundMat = new THREE.MeshStandardMaterial({
       map: this.textures.mustardGrassMap,
@@ -669,22 +829,38 @@ export class KharayoGameEngine {
     this.chitwanWaterMat = new THREE.MeshPhysicalMaterial({
       map: this.textures.waterMap,
       normalMap: this.textures.waterNormal,
-      normalScale: new THREE.Vector2(1.0, 1.0),
-      color: 0x38b2ac,
-      roughness: 0.1,
-      metalness: 0.14,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.07,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      color: 0x2dd4bf,
+      roughness: 0.2,
+      metalness: 0.12,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.16,
+      envMapIntensity: 0.24,
+    });
+    applyRiverWaterShader(this.chitwanWaterMat, {
+      deep: 0x0b5248,
+      shallow: 0x1e8e74,
+      sky: 0x62b6a8,
+      caustic: 0xa7f3d0,
+      foam: 0xecfdf5,
     });
     this.lumbiniWaterMat = new THREE.MeshPhysicalMaterial({
       map: this.textures.waterMap,
       normalMap: this.textures.waterNormal,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      color: 0x67e8f9,
-      roughness: 0.08,
-      metalness: 0.16,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      color: 0x38e2f0,
+      roughness: 0.18,
+      metalness: 0.14,
+      clearcoat: 0.5,
+      clearcoatRoughness: 0.15,
+      envMapIntensity: 0.26,
+    });
+    applyRiverWaterShader(this.lumbiniWaterMat, {
+      deep: 0x085778,
+      shallow: 0x14b8a6,
+      sky: 0x60c5e8,
+      caustic: 0xa5f3fc,
+      foam: 0xf0fdfa,
     });
     this.chinaGroundMat = new THREE.MeshStandardMaterial({
       map: this.textures.chinaCourtyardMap,
@@ -971,7 +1147,7 @@ export class KharayoGameEngine {
     this.scene.add(this.mountainRange);
 
     // 8. Hero Character & Inflatable Sled + Contact Shadow
-    this.rabbitRig = createCuteHeroRig(this.textures, this.selectedCharacter);
+    this.rabbitRig = createCuteHeroRig(this.textures, this.selectedCharacter, this.selectedTube);
     this.scene.add(this.rabbitRig.root);
 
     this.contactShadow = new THREE.Mesh(
@@ -1117,18 +1293,14 @@ export class KharayoGameEngine {
   }
 
   private ensureShadersCompiled(): void {
-    if (this.disposed || this.shadersCompiled || this.isSoftwareGl || this.isGlLost()) return;
-    try {
-      this.renderer.compile(this.scene, this.camera);
-      this.shadersCompiled = true;
-    } catch {
-      // Safe guard if driver drops context during compile
-    }
+    // Allow Three.js to compile shaders lazily per draw call instead of a heavy burst compile that can trigger mobile GPU TDR/context loss
+    if (this.disposed || this.shadersCompiled || this.isGlLost()) return;
+    this.shadersCompiled = true;
   }
 
   private safeRender(): void {
     if (this.disposed || this.isGlLost()) return;
-    if (!this.shadersCompiled && !this.isSoftwareGl) {
+    if (!this.shadersCompiled) {
       this.ensureShadersCompiled();
       if (this.isGlLost()) return;
     }
@@ -1149,8 +1321,22 @@ export class KharayoGameEngine {
     this.contextLost = false;
     this.shadersCompiled = false;
     if (this.disposed) return;
-    this.waterShaderRef = null;
+    try {
+      this.envRenderTarget?.dispose();
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new RoomEnvironment();
+      this.envRenderTarget = pmrem.fromScene(envScene, 0.04);
+      this.scene.environment = this.envRenderTarget.texture;
+      envScene.dispose();
+      pmrem.dispose();
+    } catch {
+      this.envRenderTarget = null;
+      this.scene.environment = null;
+    }
+    this.waterShaderRefs = [];
     this.waterGroundMat.needsUpdate = true;
+    this.chitwanWaterMat.needsUpdate = true;
+    this.lumbiniWaterMat.needsUpdate = true;
     this.skyMat.needsUpdate = true;
     this.renderer.shadowMap.needsUpdate = true;
     if (this.gameState !== 'title') {
@@ -1384,11 +1570,13 @@ export class KharayoGameEngine {
 
   public activateManualBoost(): void {
     if (this.gameState !== 'playing') return;
-    const outcome = tryActivateTimedBoost(this.boostCharge, this.boostTimer, this.rocketTimer);
+    const charPower = getCharacterPowerProfile(this.selectedCharacter);
+    const boostDur = TURBO_BOOST_DURATION_SEC * charPower.boostDurationMultiplier;
+    const outcome = tryActivateTimedBoost(this.boostCharge, this.boostTimer, this.rocketTimer, boostDur);
     if (outcome.activated) {
       this.boostCharge = outcome.boostCharge;
       this.boostTimer = outcome.boostTimer;
-      this.invulnTimer = Math.max(this.invulnTimer, 0.45);
+      this.invulnTimer = Math.max(this.invulnTimer, 0.45 + charPower.invulnerabilityBonusSec * 0.5);
       this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.36);
       this.audio.playBoost();
       this.spawnBurst(this.px, this.py + 0.4, this.pz, 18, 0x38bdf8, 8.5);
@@ -1407,7 +1595,37 @@ export class KharayoGameEngine {
     this.scene.remove(this.rabbitRig.root);
     this.disposeObjectTree(this.rabbitRig.root);
 
-    this.rabbitRig = createCuteHeroRig(this.textures, characterId);
+    this.rabbitRig = createCuteHeroRig(this.textures, characterId, this.selectedTube);
+    this.rabbitRig.root.position.copy(prevPos);
+    this.rabbitRig.root.rotation.copy(prevRot);
+    this.rabbitRig.rabbitGroup.rotation.y = prevGroupRotY;
+    this.rabbitRig.root.visible = prevVisible;
+    this.rabbitRig.rocketPack.visible = this.rocketTimer > 0;
+    this.rabbitRig.magnetAura.visible = this.magnetTimer > 0;
+    this.rabbitRig.shieldBubble.visible = this.shieldTimer > 0;
+    this.rabbitRig.gliderWings.visible = this.wingsTimer > 0;
+    this.rabbitRig.overdriveAura.visible = this.overdriveTimer > 0;
+    this.scene.add(this.rabbitRig.root);
+
+    if (this.gameState === 'title') {
+      this.updateTitleShowcase(0.016);
+    } else {
+      this.safeRender();
+    }
+  }
+
+  public setTube(tubeId: TubeId): void {
+    if (this.disposed || this.selectedTube === tubeId) return;
+    this.selectedTube = tubeId;
+    const prevPos = this.rabbitRig.root.position.clone();
+    const prevRot = this.rabbitRig.root.rotation.clone();
+    const prevGroupRotY = this.rabbitRig.rabbitGroup.rotation.y;
+    const prevVisible = this.rabbitRig.root.visible;
+
+    this.scene.remove(this.rabbitRig.root);
+    this.disposeObjectTree(this.rabbitRig.root);
+
+    this.rabbitRig = createCuteHeroRig(this.textures, this.selectedCharacter, tubeId);
     this.rabbitRig.root.position.copy(prevPos);
     this.rabbitRig.root.rotation.copy(prevRot);
     this.rabbitRig.rabbitGroup.rotation.y = prevGroupRotY;
@@ -1500,7 +1718,8 @@ export class KharayoGameEngine {
 
   public activateRocketFlight(): void {
     if (this.gameState !== 'playing') return;
-    this.rocketTimer = ROCKET_FLIGHT_DURATION_SEC;
+    const charPower = getCharacterPowerProfile(this.selectedCharacter);
+    this.rocketTimer = ROCKET_FLIGHT_DURATION_SEC * charPower.equipmentDurationMultiplier;
     this.boostTimer = 0;
     this.invulnTimer = Math.max(this.invulnTimer, 0.6);
     this.vy = 10;
@@ -1511,21 +1730,25 @@ export class KharayoGameEngine {
 
   public activateMagnet(): void {
     if (this.gameState !== 'playing') return;
-    this.magnetTimer = MAGNET_DURATION_SEC;
+    const charPower = getCharacterPowerProfile(this.selectedCharacter);
+    this.magnetTimer = MAGNET_DURATION_SEC * charPower.equipmentDurationMultiplier;
     this.rabbitRig.magnetAura.visible = true;
     this.emitHud();
   }
 
   public activateShield(): void {
     if (this.gameState !== 'playing') return;
-    this.shieldTimer = SHIELD_DURATION_SEC;
+    const charPower = getCharacterPowerProfile(this.selectedCharacter);
+    this.shieldTimer =
+      SHIELD_DURATION_SEC * Math.max(charPower.shieldDurationMultiplier, charPower.equipmentDurationMultiplier);
     this.rabbitRig.shieldBubble.visible = true;
     this.emitHud();
   }
 
   public activateWings(): void {
     if (this.gameState !== 'playing') return;
-    this.wingsTimer = WINGS_DURATION_SEC;
+    const charPower = getCharacterPowerProfile(this.selectedCharacter);
+    this.wingsTimer = WINGS_DURATION_SEC * charPower.equipmentDurationMultiplier;
     this.rabbitRig.gliderWings.visible = true;
     this.vy = Math.max(this.vy, WINGS_AIR_HOP_VELOCITY * 0.7);
     this.isGrounded = false;
@@ -1534,7 +1757,8 @@ export class KharayoGameEngine {
 
   public activateOverdrive(): void {
     if (this.gameState !== 'playing') return;
-    this.overdriveTimer = OVERDRIVE_DURATION_SEC;
+    const charPower = getCharacterPowerProfile(this.selectedCharacter);
+    this.overdriveTimer = OVERDRIVE_DURATION_SEC * charPower.equipmentDurationMultiplier;
     this.rabbitRig.overdriveAura.visible = true;
     this.invulnTimer = Math.max(this.invulnTimer, 0.4);
     this.emitHud();
@@ -1652,7 +1876,8 @@ export class KharayoGameEngine {
     this.vx = 0;
     this.vy = 0;
     const startProfile = getBiomeGameplayProfile(this.startLocation);
-    this.forwardSpeed = BASE_FORWARD_SPEED * startProfile.speedMultiplier;
+    const charPower = getCharacterPowerProfile(this.selectedCharacter);
+    this.forwardSpeed = BASE_FORWARD_SPEED * startProfile.speedMultiplier * charPower.speedMultiplier;
     this.isGrounded = true;
     this.currentBiome = this.startLocation;
     this.lastSurface =
@@ -1668,6 +1893,8 @@ export class KharayoGameEngine {
         : 'grass';
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
+    this.airJumpsRemaining = charPower.extraAirJumps;
+    this.coinPickupCounter = 0;
     this.invulnTimer = 0;
     this.boostTimer = 0;
     this.boostCharge = 0;
@@ -1678,6 +1905,7 @@ export class KharayoGameEngine {
     this.overdriveTimer = 0;
     this.lastEquipSegment = -1;
     this.lastEquipKind = null;
+    this.lastHeartSegment = -1;
     this.lastTapTime = 0;
     this.hitstopTimer = 0;
     this.cameraTrauma = 0;
@@ -1686,7 +1914,7 @@ export class KharayoGameEngine {
     this.rollAngle = 0;
     this.airFlipAngle = 0;
 
-    this.hearts = MAX_HEARTS;
+    this.hearts = MAX_HEARTS + charPower.bonusMaxHearts;
     this.coins = 0;
     this.bankedCoinsThisRun = 0;
     this.diamonds = 0;
@@ -1695,6 +1923,9 @@ export class KharayoGameEngine {
     this.comboDecayTimer = 0;
     this.maxCombo = 1;
     this.nearMissCount = 0;
+    this.lastHitObstacleKind = null;
+    this.lastHitSpeedKmh = 0;
+    this.topSpeedKmh = 0;
     this.endBeatTimer = 0;
     this.pendingSummary = null;
 
@@ -1740,9 +1971,9 @@ export class KharayoGameEngine {
 
     // Decide if this segment has a chasm (America canyon spawns chasms earlier & more often; Pokhara Lake stays open water!)
     const chasmEligible =
-      biome === 'america' ? idx >= 2 : idx >= 4 && biome !== 'lake' && biome !== 'lumbini' && biome !== 'india';
+      biome === 'america' ? idx >= 2 : idx >= 3 && biome !== 'lake' && biome !== 'lumbini' && biome !== 'india';
     const hasChasm =
-      chasmEligible && Math.random() < Math.min(0.62, diff.chasmChance + biomeProfile.chasmBonusChance);
+      chasmEligible && Math.random() < Math.min(0.72, diff.chasmChance + biomeProfile.chasmBonusChance);
     const chasmLen = hasChasm ? (biome === 'america' ? 15 : 13) : 0;
     const chasmCenter = zCenter - 4;
     const chasmZStart = hasChasm ? chasmCenter + chasmLen * 0.5 : undefined;
@@ -1975,6 +2206,9 @@ export class KharayoGameEngine {
     }
 
     const animatedTrains: BuiltSegment['animatedTrains'] = [];
+    const animatedFish: BuiltSegment['animatedFish'] = [];
+    const animatedHerons: BuiltSegment['animatedHerons'] = [];
+    const animatedWaterAnimals: BuiltSegment['animatedWaterAnimals'] = [];
 
     // Detailed Roadside Scenery, Country Landmarks, Skyscrapers, Glowing Light Boards & Elevated Metro Trains
     const treeFrondMat =
@@ -2404,11 +2638,8 @@ export class KharayoGameEngine {
 
         const houseMesh =
           biome === 'china'
-            ? createTownhouseBuilding(this.textures, 'china', idx)
+            ? createChinaPalaceDeck(this.textures, houseW, houseL, roofY)
             : createNepaliHouse(this.textures, houseW, houseL, roofY);
-        if (biome === 'china') {
-          houseMesh.scale.set(0.95, 0.34, 1.85);
-        }
         houseMesh.position.set(rx, 0, houseZ);
         group.add(houseMesh);
 
@@ -2417,15 +2648,15 @@ export class KharayoGameEngine {
           x: rx,
           y: roofY,
           z: houseZ,
-          width: houseW + 0.4,
-          length: houseL + 0.4,
+          width: houseW + 0.35,
+          length: houseL + 0.35,
         });
 
         const entryRamp: RampSpec = {
           id: this.nextEntityId++,
           x: rx,
           y: 0,
-          z: houseZ + houseL * 0.5 + 4.4,
+          z: houseZ + houseL * 0.5 + 4.3,
           width: 4.0,
           length: 8.6,
           height: roofY,
@@ -2462,17 +2693,18 @@ export class KharayoGameEngine {
         }
       }
 
-      // Obstacles (gentle opening density, scaling smoothly into dense traffic!)
-      const slotCount = Math.max(1, Math.round(1 + diff.obstacleDensity * 3.8));
+      // Obstacles (challenging density with safe launch window on segment 0)
+      const slotCount = idx === 0 ? 2 : Math.max(2, Math.round(2 + diff.obstacleDensity * 4.2));
       for (let s = 0; s < slotCount; s++) {
-        const oz = zStart - 10 - (s / slotCount) * (SEGMENT_LENGTH - 15);
-        if (hasChasm && chasmZStart !== undefined && chasmZEnd !== undefined && oz < chasmZStart + 4 && oz > chasmZEnd - 4) {
+        const oz = zStart - (idx === 0 ? 24 : 10) - (s / slotCount) * (SEGMENT_LENGTH - (idx === 0 ? 28 : 13));
+        if (hasChasm && chasmZStart !== undefined && chasmZEnd !== undefined && oz < chasmZStart + 3.5 && oz > chasmZEnd - 3.5) {
           continue;
         }
 
-        // Avoid blocking ramp entries
+        // Avoid blocking ramp entries or spawning ground traffic inside rideable building footprints
         const blockedByRamp = ramps.some((r) => Math.abs(oz - r.z) < r.length * 0.7 + 2.5);
-        if (blockedByRamp) continue;
+        const blockedByRoof = roofs.some((rf) => Math.abs(oz - rf.z) < rf.length * 0.5 + 2.2);
+        if (blockedByRamp || blockedByRoof) continue;
 
         let kind: ObstacleKind;
         let ox = (Math.random() - 0.5) * (TRACK_HALF_WIDTH * 1.55);
@@ -2494,75 +2726,75 @@ export class KharayoGameEngine {
         ) {
           // Lively city & highway traffic mix tuned per country — calm early, faster & busier deeper in the run
           const hasTrainInSeg = obstacles.some((o) => o.spec.kind === 'train');
-          const earlyTrafficFloor = idx < 2 ? 0.08 : 0.24;
-          if (Math.random() < Math.min(0.86, diff.movingHazardChance + earlyTrafficFloor)) {
+          const earlyTrafficFloor = idx < 1 ? 0.12 : 0.34;
+          if (Math.random() < Math.min(0.92, diff.movingHazardChance + earlyTrafficFloor)) {
             const vRoll = Math.random();
             const allowGroundTrain = biome === 'city' || isCityCorridor || biome === 'china';
-            if (allowGroundTrain && idx >= 3 && !hasTrainInSeg && vRoll < (biome === 'city' ? 0.28 : 0.18)) {
+            if (allowGroundTrain && idx >= 2 && !hasTrainInSeg && vRoll < (biome === 'city' ? 0.32 : 0.22)) {
               kind = 'train';
-              vx = (Math.random() < 0.5 ? 1 : -1) * (5.2 + Math.random() * 1.4);
+              vx = (Math.random() < 0.5 ? 1 : -1) * (6.2 + Math.random() * 1.8);
               ox = vx > 0 ? -TRACK_HALF_WIDTH + 1.5 : TRACK_HALF_WIDTH - 1.5;
-              radius = 1.55;
-              height = 2.35;
+              radius = 1.76;
+              height = 2.68;
             } else if (biome === 'india' && vRoll < 0.36) {
               kind = Math.random() < 0.55 ? 'goat' : 'chicken';
-              vx = (Math.random() < 0.5 ? 1 : -1) * 2.55;
-              radius = kind === 'goat' ? 0.75 : 0.55;
-              height = kind === 'goat' ? 1.18 : 0.92;
+              vx = (Math.random() < 0.5 ? 1 : -1) * 3.2;
+              radius = kind === 'goat' ? 0.98 : 0.72;
+              height = kind === 'goat' ? 1.62 : 1.25;
             } else if (vRoll < (biome === 'america' ? 0.42 : 0.36)) {
               kind = 'bus';
-              vx = (Math.random() < 0.5 ? 1 : -1) * (4.4 + Math.random() * 1.9);
+              vx = (Math.random() < 0.5 ? 1 : -1) * (5.3 + Math.random() * 2.2);
               ox = vx > 0 ? -TRACK_HALF_WIDTH + 1.5 : TRACK_HALF_WIDTH - 1.5;
-              radius = 1.52;
-              height = 2.35;
+              radius = 1.78;
+              height = 2.75;
             } else if (vRoll < 0.72) {
               kind = 'car';
-              const parked = Math.random() < 0.2;
-              vx = parked ? 0 : (Math.random() < 0.5 ? 1 : -1) * (4.2 + Math.random() * 2.2);
+              const parked = Math.random() < 0.14;
+              vx = parked ? 0 : (Math.random() < 0.5 ? 1 : -1) * (5.1 + Math.random() * 2.5);
               ox = parked
                 ? (Math.random() < 0.5 ? -1 : 1) * (TRACK_HALF_WIDTH * 0.55)
                 : vx > 0
                   ? -TRACK_HALF_WIDTH + 1.4
                   : TRACK_HALF_WIDTH - 1.4;
-              radius = 1.28;
-              height = 1.48;
+              radius = 1.52;
+              height = 1.8;
             } else {
               kind = 'bike';
-              vx = (Math.random() < 0.5 ? 1 : -1) * (4.8 + Math.random() * 2.2);
+              vx = (Math.random() < 0.5 ? 1 : -1) * (5.8 + Math.random() * 2.5);
               ox = vx > 0 ? -TRACK_HALF_WIDTH + 1.1 : TRACK_HALF_WIDTH - 1.1;
-              radius = 0.8;
-              height = 1.55;
+              radius = 1.06;
+              height = 2.08;
             }
           } else {
             kind = Math.random() < 0.52 ? 'fence' : 'car';
-            radius = kind === 'car' ? 1.28 : 1.22;
-            height = kind === 'car' ? 1.48 : 1.3;
+            radius = kind === 'car' ? 1.52 : 1.22;
+            height = kind === 'car' ? 1.8 : 1.3;
           }
         } else if (biome === 'pokhara' || biome === 'chitwan' || biome === 'lumbini') {
-          if (Math.random() < Math.min(0.75, diff.movingHazardChance + (idx < 2 ? 0.06 : 0.2))) {
+          if (Math.random() < Math.min(0.84, diff.movingHazardChance + (idx < 1 ? 0.1 : 0.28))) {
             const pRoll = Math.random();
             if (pRoll < 0.3) {
               kind = 'chicken';
-              vx = (Math.random() < 0.5 ? 1 : -1) * 2.4;
-              radius = 0.55;
-              height = 0.92;
+              vx = (Math.random() < 0.5 ? 1 : -1) * 3.0;
+              radius = 0.72;
+              height = 1.25;
             } else if (pRoll < 0.56) {
               kind = 'goat';
-              vx = (Math.random() < 0.5 ? 1 : -1) * 2.55;
-              radius = 0.75;
-              height = 1.18;
+              vx = (Math.random() < 0.5 ? 1 : -1) * 3.2;
+              radius = 0.98;
+              height = 1.62;
             } else if (pRoll < 0.78) {
               kind = 'bike';
-              vx = (Math.random() < 0.5 ? 1 : -1) * (4.5 + Math.random() * 1.8);
+              vx = (Math.random() < 0.5 ? 1 : -1) * (5.4 + Math.random() * 2.1);
               ox = vx > 0 ? -TRACK_HALF_WIDTH + 1.1 : TRACK_HALF_WIDTH - 1.1;
-              radius = 0.8;
-              height = 1.55;
+              radius = 1.06;
+              height = 2.08;
             } else {
               kind = 'car';
-              vx = (Math.random() < 0.5 ? 1 : -1) * (3.9 + Math.random() * 1.6);
+              vx = (Math.random() < 0.5 ? 1 : -1) * (4.8 + Math.random() * 1.9);
               ox = vx > 0 ? -TRACK_HALF_WIDTH + 1.4 : TRACK_HALF_WIDTH - 1.4;
-              radius = 1.28;
-              height = 1.48;
+              radius = 1.52;
+              height = 1.8;
             }
           } else {
             const roll = Math.random();
@@ -2581,24 +2813,24 @@ export class KharayoGameEngine {
             }
           }
         } else if (biome === 'mustang' || biome === 'everest') {
-          if (Math.random() < Math.min(0.72, diff.movingHazardChance + (idx < 2 ? 0.06 : 0.18))) {
+          if (Math.random() < Math.min(0.82, diff.movingHazardChance + (idx < 1 ? 0.1 : 0.26))) {
             const mRoll = Math.random();
             if (mRoll < 0.52) {
               kind = 'yak';
-              vx = (Math.random() < 0.5 ? 1 : -1) * 2.75;
-              radius = 1.0;
-              height = 1.55;
+              vx = (Math.random() < 0.5 ? 1 : -1) * 3.45;
+              radius = 1.32;
+              height = 2.02;
             } else if (mRoll < 0.85 || biome === 'everest') {
               kind = 'goat';
-              vx = (Math.random() < 0.5 ? 1 : -1) * 2.65;
-              radius = 0.75;
-              height = 1.18;
+              vx = (Math.random() < 0.5 ? 1 : -1) * 3.3;
+              radius = 0.98;
+              height = 1.62;
             } else {
               kind = 'bike';
-              vx = (Math.random() < 0.5 ? 1 : -1) * 4.4;
+              vx = (Math.random() < 0.5 ? 1 : -1) * 5.2;
               ox = vx > 0 ? -TRACK_HALF_WIDTH + 1.1 : TRACK_HALF_WIDTH - 1.1;
-              radius = 0.8;
-              height = 1.55;
+              radius = 1.06;
+              height = 2.08;
             }
           } else {
             kind = Math.random() < 0.65 ? 'boulder' : 'fence';
@@ -2636,7 +2868,10 @@ export class KharayoGameEngine {
         else if (kind === 'yak') obsMesh = createYak();
         else if (kind === 'car') obsMesh = createCar(obsSpec.id);
         else if (kind === 'bike') obsMesh = createMotorbike(obsSpec.id);
-        else if (kind === 'train') obsMesh = createRealisticTrain(cityTheme, 1, false);
+        else if (kind === 'train') {
+          obsMesh = createRealisticTrain(cityTheme, 1, false);
+          obsMesh.scale.setScalar(1.14);
+        }
         else obsMesh = createNepaliBus();
 
         obsMesh.position.set(ox, 0, oz);
@@ -2651,7 +2886,7 @@ export class KharayoGameEngine {
         // Street rail track bed + crossing gate barriers for commuter ground trains
         if (kind === 'train') {
           const ballast = new THREE.Mesh(
-            new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 2.2, 0.04, 1.95),
+            new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 2.2, 0.04, 2.25),
             this.stoneEdgeMat
           );
           ballast.position.set(0, 0.02, oz);
@@ -2688,7 +2923,18 @@ export class KharayoGameEngine {
         obstacles.push({ spec: obsSpec, mesh: obsMesh, warningMesh });
       }
 
-      // Coin trails tuned per country: India spawns rich Bazaar Treasure arcs + extra crystals!
+      // Coin trails tuned per country; health hearts are rare & only appear when injured after wide cooldown
+      const charPower = getCharacterPowerProfile(this.selectedCharacter);
+      const maxHearts = MAX_HEARTS + charPower.bonusMaxHearts;
+      const allowHeartInSeg = shouldSpawnHeartPickup(
+        idx,
+        this.lastHeartSegment,
+        this.hearts,
+        maxHearts
+      );
+      if (allowHeartInSeg) {
+        this.lastHeartSegment = idx;
+      }
       const coinLaneX = (Math.random() - 0.5) * (TRACK_HALF_WIDTH * 1.2);
       const coinCount = biome === 'india' ? 7 : biome === 'lake' ? 5 : 4;
       for (let c = 0; c < coinCount; c++) {
@@ -2697,7 +2943,7 @@ export class KharayoGameEngine {
           continue;
         }
         const kind =
-          c === coinCount - 1 && idx % 4 === 0
+          c === coinCount - 1 && allowHeartInSeg
             ? 'heart'
             : biome === 'india' && (c === 3 || c === 6)
             ? 'crystal'
@@ -2764,8 +3010,277 @@ export class KharayoGameEngine {
       }
     }
 
+    // Ambient River Wildlife: Detailed Fish (Macha) swimming/leaping & White Herons (Bakula) wading/gliding
+    if ((biome === 'lake' || biome === 'chitwan' || biome === 'lumbini') && !isCityCorridor) {
+      const fishCount = 8;
+      for (let f = 0; f < fishCount; f++) {
+        const variant = (idx + f) % 3; // 0: Golden Mahseer, 1: Koi, 2: Silver-Teal Trout
+        const rig = createRiverFish(variant);
+        const side = f % 2 === 0 ? -1 : 1;
+        // Keep early hero fish closer to the player sightline so the Pokhara river feels immediately alive
+        const laneSpread = f < 2 && idx === 0 ? 2.5 + f * 0.9 : 2.8 + ((f * 1.9 + idx * 0.7) % 5.6);
+        const baseX = side * Math.min(TRACK_HALF_WIDTH - 1.6, laneSpread);
+        const baseZ = zStart - 5 - (f * (SEGMENT_LENGTH - 10)) / Math.max(1, fishCount - 1);
+        const scale = 1.62 + ((idx + f) % 3) * 0.25;
+        rig.group.scale.setScalar(scale);
+        rig.group.position.set(baseX, 0.14, baseZ);
+        group.add(rig.group);
+
+        // Detach ripple ring directly onto the flat segment group so it never tilts during leaps
+        rig.group.remove(rig.ripple);
+        rig.ripple.scale.setScalar(scale);
+        rig.ripple.position.set(baseX, 0.045, baseZ);
+        group.add(rig.ripple);
+
+        animatedFish.push({
+          group: rig.group,
+          tailPivot: rig.tailPivot,
+          ripple: rig.ripple,
+          baseX,
+          baseZ,
+          phase: f * 1.15 + idx * 0.7,
+          speed: 0.95 + (f % 3) * 0.22,
+          ampX: 0.95 + (f % 2) * 0.65,
+          leapPeriod: idx === 0 && f < 2 ? 2.6 + f * 0.8 : 3.4 + (f % 4) * 1.1,
+          scale,
+        });
+      }
+
+      // 2 Wading White Herons (Bakula) standing along shallow river margins peering for fish
+      for (let h = 0; h < 2; h++) {
+        const side = h === 0 ? -1 : 1;
+        const rig = createHeronBird(false);
+        const hx = side * (TRACK_HALF_WIDTH - (h === 0 ? 2.1 : 1.75));
+        const hz = zStart - (idx === 0 ? 11 + h * 15 : 13 + h * 19);
+        rig.group.scale.setScalar(1.28 + (h % 2) * 0.14);
+        rig.group.position.set(hx, 0.02, hz);
+        // Beak is oriented along +Z, so turn inward toward the river center
+        rig.group.rotation.y = side < 0 ? Math.PI / 2 - 0.15 : -Math.PI / 2 + 0.15;
+        group.add(rig.group);
+        animatedHerons.push({
+          group: rig.group,
+          neckPivot: rig.neckPivot,
+          leftWingPivot: rig.leftWingPivot,
+          rightWingPivot: rig.rightWingPivot,
+          flying: false,
+          baseX: hx,
+          baseY: 0.02,
+          baseZ: hz,
+          phase: h * 2.1 + idx * 0.9,
+          speed: 0.7 + h * 0.15,
+          dir: side < 0 ? 1 : -1,
+        });
+      }
+
+      // 2 Gracefully Gliding White Herons (Bakula) sweeping low across the river corridor
+      for (let fh = 0; fh < 2; fh++) {
+        const rig = createHeronBird(true);
+        const dir = (idx + fh) % 2 === 0 ? 1 : -1;
+        const baseY = 4.6 + fh * 1.65 + (idx % 2) * 0.45;
+        const baseZ = zStart - (idx === 0 ? 17 + fh * 14 : 10 + fh * 22);
+        const baseX = dir > 0 ? -4.2 + fh * 5.2 : 4.2 - fh * 5.2;
+        rig.group.scale.setScalar(1.22);
+        rig.group.position.set(baseX, baseY, baseZ);
+        rig.group.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        group.add(rig.group);
+        animatedHerons.push({
+          group: rig.group,
+          neckPivot: rig.neckPivot,
+          leftWingPivot: rig.leftWingPivot,
+          rightWingPivot: rig.rightWingPivot,
+          flying: true,
+          baseX,
+          baseY,
+          baseZ,
+          phase: fh * 1.7 + idx * 1.3,
+          speed: 2.8 + fh * 0.65,
+          dir,
+        });
+      }
+
+      // Distance-progressive Himalayan river animals (unlocked as player covers more meters!)
+      const segDistM = Math.max(0, -zStart);
+      const unlocked = new Set(getRiverWildlifeKindsForDistance(segDistM));
+
+      // 120m+: Green River Turtles (Kachhuwa) paddling gracefully along river sides
+      if (unlocked.has('turtle')) {
+        const turtleCount = 3;
+        for (let t = 0; t < turtleCount; t++) {
+          const rig = createRiverTurtle();
+          const side = (idx + t) % 2 === 0 ? -1 : 1;
+          const baseX = side * Math.min(TRACK_HALF_WIDTH - 2.1, 2.7 + ((t * 1.85 + idx * 0.6) % 3.9));
+          const baseZ = zStart - 7 - (t * (SEGMENT_LENGTH - 14)) / Math.max(1, turtleCount - 1);
+          const scale = 1.35 + (t % 2) * 0.16;
+          rig.group.scale.setScalar(scale);
+          rig.group.position.set(baseX, 0.08, baseZ);
+          group.add(rig.group);
+          rig.group.remove(rig.ripple);
+          rig.ripple.position.set(baseX, 0.035, baseZ);
+          group.add(rig.ripple);
+          animatedWaterAnimals.push({
+            kind: 'turtle',
+            group: rig.group,
+            ripple: rig.ripple,
+            flippers: rig.flippers,
+            headPivot: rig.headPivot,
+            baseX,
+            baseY: 0.08,
+            baseZ,
+            phase: t * 1.8 + idx * 0.7,
+            speed: 0.42 + (t % 2) * 0.12,
+            ampX: 0.85,
+            leapPeriod: 0,
+            scale,
+          });
+        }
+      }
+
+      // 250m+: Spotted River Frogs (Bhyaguto) hopping on floating lotus lily pads
+      if (unlocked.has('frog')) {
+        const frogCount = 3;
+        for (let fr = 0; fr < frogCount; fr++) {
+          const rig = createRiverFrog();
+          const side = (idx + fr) % 2 === 0 ? 1 : -1;
+          const baseX = side * (TRACK_HALF_WIDTH - (1.75 + (fr % 2) * 0.95));
+          const baseZ = zStart - 9 - fr * 13.5;
+          const scale = 1.48;
+          rig.group.scale.setScalar(scale);
+          rig.group.position.set(baseX, 0.02, baseZ);
+          rig.group.rotation.y = side < 0 ? Math.PI * 0.45 : -Math.PI * 0.45;
+          group.add(rig.group);
+          rig.group.remove(rig.ripple);
+          rig.ripple.position.set(baseX, 0.028, baseZ);
+          group.add(rig.ripple);
+          animatedWaterAnimals.push({
+            kind: 'frog',
+            group: rig.group,
+            ripple: rig.ripple,
+            bodyGroup: rig.bodyGroup,
+            baseX,
+            baseY: 0.02,
+            baseZ,
+            phase: fr * 2.1 + idx * 1.1,
+            speed: 0.8,
+            ampX: 0.12,
+            leapPeriod: 3.1 + (fr % 3) * 0.85,
+            scale,
+          });
+        }
+      }
+
+      // 420m+: Playful River Otters (Oot) weaving & bobbing along mid-outer water
+      if (unlocked.has('otter')) {
+        const otterCount = 2;
+        for (let ot = 0; ot < otterCount; ot++) {
+          const rig = createRiverOtter();
+          const side = ot === 0 ? -1 : 1;
+          const baseX = side * (2.6 + (ot + idx) % 2 * 1.8);
+          const baseZ = zStart - 12 - ot * 20;
+          const scale = 1.42;
+          rig.group.scale.setScalar(scale);
+          rig.group.position.set(baseX, 0.12, baseZ);
+          group.add(rig.group);
+          rig.group.remove(rig.ripple);
+          rig.ripple.position.set(baseX, 0.035, baseZ);
+          group.add(rig.ripple);
+          animatedWaterAnimals.push({
+            kind: 'otter',
+            group: rig.group,
+            ripple: rig.ripple,
+            tailPivot: rig.tailPivot,
+            frontLeftPivot: rig.frontLeftPivot,
+            frontRightPivot: rig.frontRightPivot,
+            baseX,
+            baseY: 0.12,
+            baseZ,
+            phase: ot * 2.4 + idx * 0.85,
+            speed: 0.92 + ot * 0.16,
+            ampX: 1.15,
+            leapPeriod: 0,
+            scale,
+          });
+        }
+      }
+
+      // 650m+: Graceful Himalayan Freshwater Dolphins (Shish) breaching high out of the river
+      if (unlocked.has('dolphin')) {
+        const dolphinCount = 2;
+        for (let d = 0; d < dolphinCount; d++) {
+          const rig = createRiverDolphin();
+          const side = (idx + d) % 2 === 0 ? -1 : 1;
+          const baseX = side * (3.1 + (d % 2) * 1.5);
+          const baseZ = zStart - 14 - d * 19;
+          const scale = 1.52;
+          rig.group.scale.setScalar(scale);
+          rig.group.position.set(baseX, 0.14, baseZ);
+          group.add(rig.group);
+          rig.group.remove(rig.ripple);
+          rig.ripple.position.set(baseX, 0.04, baseZ);
+          group.add(rig.ripple);
+          animatedWaterAnimals.push({
+            kind: 'dolphin',
+            group: rig.group,
+            ripple: rig.ripple,
+            tailPivot: rig.tailPivot,
+            baseX,
+            baseY: 0.14,
+            baseZ,
+            phase: d * 1.9 + idx * 1.2,
+            speed: 0.78 + d * 0.12,
+            ampX: 1.35,
+            leapPeriod: 3.7 + d * 0.85,
+            scale,
+          });
+        }
+      }
+
+      // 900m+: Majestic Gharials (Ghadial) gliding peacefully along outer shallow banks
+      if (unlocked.has('gharial')) {
+        const gharialCount = 2;
+        for (let g = 0; g < gharialCount; g++) {
+          const rig = createRiverGharial();
+          const side = g === 0 ? -1 : 1;
+          const baseX = side * (TRACK_HALF_WIDTH - 2.35);
+          const baseZ = zStart - 15 - g * 18;
+          const scale = 1.28;
+          rig.group.scale.setScalar(scale);
+          rig.group.position.set(baseX, 0.04, baseZ);
+          group.add(rig.group);
+          rig.group.remove(rig.ripple);
+          rig.ripple.position.set(baseX, 0.032, baseZ);
+          group.add(rig.ripple);
+          animatedWaterAnimals.push({
+            kind: 'gharial',
+            group: rig.group,
+            ripple: rig.ripple,
+            tailPivot: rig.tailPivot,
+            headPivot: rig.headPivot,
+            baseX,
+            baseY: 0.04,
+            baseZ,
+            phase: g * 2.5 + idx * 0.9,
+            speed: 0.28 + g * 0.05,
+            ampX: 0.36,
+            leapPeriod: 0,
+            scale,
+          });
+        }
+      }
+    }
+
     this.scene.add(group);
-    this.builtSegments.push({ spec, group, ramps, roofs, obstacles, collectibles, animatedTrains });
+    this.builtSegments.push({
+      spec,
+      group,
+      ramps,
+      roofs,
+      obstacles,
+      collectibles,
+      animatedTrains,
+      animatedFish,
+      animatedHerons,
+      animatedWaterAnimals,
+    });
   }
 
   private addCollectible(
@@ -3291,7 +3806,9 @@ export class KharayoGameEngine {
     this.textures.waterNormal.offset.y -= dt * 0.16;
     this.textures.waterNormal.offset.x += dt * 0.03;
     this.skyMat.uniforms.uTime.value = this.elapsedTime;
-    if (this.waterShaderRef) this.waterShaderRef.uniforms.uTime.value = this.elapsedTime;
+    for (let i = 0; i < this.waterShaderRefs.length; i++) {
+      this.waterShaderRefs[i].uniforms.uTime.value = this.elapsedTime;
+    }
 
     if (Math.random() < dt * 4.5) {
       const side = Math.random() < 0.5 ? -1 : 1;
@@ -3311,8 +3828,207 @@ export class KharayoGameEngine {
       }
     }
 
+    this.updateRiverWildlife(dt);
     this.updateWeatherSystem(dt);
     this.updateParticles(dt);
+  }
+
+  private updateRiverWildlife(dt: number): void {
+    const now = this.elapsedTime;
+    const minFlightX = -(TRACK_HALF_WIDTH + 9);
+    const maxFlightX = TRACK_HALF_WIDTH + 9;
+
+    for (let i = 0; i < this.builtSegments.length; i++) {
+      const bs = this.builtSegments[i];
+
+      for (let f = 0; f < bs.animatedFish.length; f++) {
+        const fish = bs.animatedFish[f];
+        const t = now * fish.speed + fish.phase;
+        const swimX = fish.baseX + Math.sin(t) * fish.ampX;
+        const swimZ = fish.baseZ + Math.cos(t * 0.65) * 0.9;
+        const vx = Math.cos(t) * fish.ampX * fish.speed;
+        const vz = -Math.sin(t * 0.65) * 0.9 * 0.65 * fish.speed;
+
+        fish.group.position.x = swimX;
+        fish.group.position.z = swimZ;
+        fish.group.rotation.y = Math.atan2(vx, vz);
+        fish.tailPivot.rotation.y = Math.sin(now * 10.5 + fish.phase) * 0.44;
+
+        // Periodic graceful leap arc out of the river surface
+        const cycle = (now + fish.phase * 1.3) % fish.leapPeriod;
+        const leapDur = 1.08;
+        const mat = fish.ripple.material as THREE.MeshBasicMaterial;
+        fish.ripple.position.x = swimX;
+        fish.ripple.position.z = swimZ;
+
+        if (cycle < leapDur) {
+          const arc = cycle / leapDur; // 0..1
+          const leapH = Math.sin(arc * Math.PI) * 1.85;
+          fish.group.position.y = 0.14 + leapH;
+          // Nose (+Z) pitches upward on ascent and downward on dive
+          fish.group.rotation.x = -Math.cos(arc * Math.PI) * 0.92;
+          const nearSurface = arc < 0.24 || arc > 0.76;
+          fish.ripple.visible = nearSurface;
+          if (nearSurface) {
+            const p = arc < 0.24 ? arc / 0.24 : (arc - 0.76) / 0.24;
+            fish.ripple.scale.setScalar(fish.scale * (1.0 + p * 1.8));
+            mat.opacity = 0.65 * (1.0 - p);
+          }
+        } else {
+          fish.group.position.y = 0.18 + Math.sin(t * 1.8) * 0.045;
+          fish.group.rotation.x = 0;
+          fish.ripple.visible = true;
+          const pulse = (t * 0.72) % 1.0;
+          fish.ripple.scale.setScalar(fish.scale * (0.9 + pulse * 1.25));
+          mat.opacity = 0.68 * (1.0 - pulse);
+        }
+      }
+
+      for (let h = 0; h < bs.animatedHerons.length; h++) {
+        const heron = bs.animatedHerons[h];
+        if (heron.flying) {
+          heron.group.position.x += heron.dir * heron.speed * dt;
+          if (heron.dir > 0 && heron.group.position.x > maxFlightX) {
+            heron.group.position.x = minFlightX;
+          } else if (heron.dir < 0 && heron.group.position.x < minFlightX) {
+            heron.group.position.x = maxFlightX;
+          }
+          const flap = Math.sin(now * 4.2 + heron.phase);
+          heron.group.position.y = heron.baseY + Math.sin(now * 2.1 + heron.phase) * 0.34;
+          heron.leftWingPivot.rotation.z = flap * 0.56;
+          heron.rightWingPivot.rotation.z = -flap * 0.56;
+          heron.neckPivot.rotation.x = Math.sin(now * 1.6 + heron.phase) * 0.06;
+        } else {
+          // Wading heron peers gently down at passing fish with occasional strike dip
+          const dipCycle = (now + heron.phase) % 5.2;
+          const dip = dipCycle < 0.7 ? Math.sin((dipCycle / 0.7) * Math.PI) * 0.42 : 0;
+          heron.neckPivot.rotation.x = Math.sin(now * 1.3 + heron.phase) * 0.08 + dip;
+          heron.neckPivot.rotation.y = Math.sin(now * 0.65 + heron.phase) * 0.22;
+        }
+      }
+
+      for (let w = 0; w < bs.animatedWaterAnimals.length; w++) {
+        const wa = bs.animatedWaterAnimals[w];
+        const t = now * wa.speed + wa.phase;
+        const rMat = wa.ripple.material as THREE.MeshBasicMaterial;
+
+        if (wa.kind === 'turtle') {
+          const sx = wa.baseX + Math.sin(t) * wa.ampX;
+          const sz = wa.baseZ + Math.cos(t * 0.55) * 1.15;
+          const vx = Math.cos(t) * wa.ampX * wa.speed;
+          const vz = -Math.sin(t * 0.55) * 1.15 * 0.55 * wa.speed;
+          wa.group.position.set(sx, wa.baseY + Math.sin(t * 1.6) * 0.02, sz);
+          wa.group.rotation.y = Math.atan2(vx, vz);
+          if (wa.flippers) {
+            const stroke = Math.sin(now * 4.4 + wa.phase) * 0.42;
+            wa.flippers[0].rotation.y = stroke;
+            wa.flippers[1].rotation.y = -stroke;
+            wa.flippers[2].rotation.y = -stroke * 0.65;
+            wa.flippers[3].rotation.y = stroke * 0.65;
+          }
+          if (wa.headPivot) {
+            wa.headPivot.rotation.y = Math.sin(now * 1.8 + wa.phase) * 0.14;
+          }
+          wa.ripple.position.set(sx, 0.032, sz);
+          const pulse = (t * 0.55) % 1.0;
+          wa.ripple.scale.set(wa.scale * (1.2 + pulse * 0.65), 1, wa.scale * (1.35 + pulse * 0.72));
+          rMat.opacity = 0.45 * (1.0 - pulse);
+        } else if (wa.kind === 'frog') {
+          const driftX = wa.baseX + Math.sin(t * 0.65) * wa.ampX;
+          const driftZ = wa.baseZ + Math.cos(t * 0.5) * wa.ampX;
+          wa.group.position.set(driftX, wa.baseY + Math.sin(now * 1.9 + wa.phase) * 0.015, driftZ);
+          if (wa.bodyGroup) {
+            const cycle = (now + wa.phase * 1.1) % wa.leapPeriod;
+            const hopDur = 0.52;
+            if (cycle < hopDur) {
+              const arc = cycle / hopDur;
+              wa.bodyGroup.position.y = 0.14 + Math.sin(arc * Math.PI) * 0.68;
+              wa.bodyGroup.rotation.x = -Math.cos(arc * Math.PI) * 0.36;
+              wa.bodyGroup.position.z = 0.04 + Math.sin(arc * Math.PI) * 0.16;
+            } else {
+              wa.bodyGroup.position.y = 0.14;
+              wa.bodyGroup.rotation.x = 0;
+              wa.bodyGroup.position.z = 0.04;
+            }
+          }
+          wa.ripple.position.set(driftX, 0.025, driftZ);
+          const pulse = ((now + wa.phase) * 0.45) % 1.0;
+          wa.ripple.scale.setScalar(wa.scale * (1.08 + pulse * 0.55));
+          rMat.opacity = 0.38 * (1.0 - pulse);
+        } else if (wa.kind === 'otter') {
+          const sx = wa.baseX + Math.sin(t) * wa.ampX;
+          const sz = wa.baseZ + Math.cos(t * 0.65) * 1.5;
+          const vx = Math.cos(t) * wa.ampX * wa.speed;
+          const vz = -Math.sin(t * 0.65) * 1.5 * 0.65 * wa.speed;
+          wa.group.position.set(sx, wa.baseY + Math.sin(now * 3.8 + wa.phase) * 0.065, sz);
+          wa.group.rotation.y = Math.atan2(vx, vz);
+          wa.group.rotation.x = Math.sin(now * 3.8 + wa.phase) * 0.08;
+          if (wa.tailPivot) {
+            wa.tailPivot.rotation.y = Math.sin(now * 7.6 + wa.phase) * 0.36;
+          }
+          if (wa.frontLeftPivot && wa.frontRightPivot) {
+            const paddle = Math.sin(now * 8.2 + wa.phase) * 0.45;
+            wa.frontLeftPivot.rotation.x = paddle;
+            wa.frontRightPivot.rotation.x = -paddle;
+          }
+          wa.ripple.position.set(sx, 0.035, sz);
+          const pulse = (t * 0.85) % 1.0;
+          wa.ripple.scale.set(wa.scale * (1.1 + pulse * 0.78), 1, wa.scale * (1.6 + pulse * 0.85));
+          rMat.opacity = 0.52 * (1.0 - pulse);
+        } else if (wa.kind === 'dolphin') {
+          const sx = wa.baseX + Math.sin(t) * wa.ampX;
+          const sz = wa.baseZ + Math.cos(t * 0.62) * 1.8;
+          const vx = Math.cos(t) * wa.ampX * wa.speed;
+          const vz = -Math.sin(t * 0.62) * 1.8 * 0.62 * wa.speed;
+          wa.group.position.x = sx;
+          wa.group.position.z = sz;
+          wa.group.rotation.y = Math.atan2(vx, vz);
+          if (wa.tailPivot) {
+            wa.tailPivot.rotation.x = Math.sin(now * 7.2 + wa.phase) * 0.32;
+          }
+          wa.ripple.position.set(sx, 0.04, sz);
+          const cycle = (now + wa.phase * 1.15) % wa.leapPeriod;
+          const leapDur = 1.38;
+          if (cycle < leapDur) {
+            const arc = cycle / leapDur;
+            const leapH = Math.sin(arc * Math.PI) * 2.65;
+            wa.group.position.y = wa.baseY + leapH;
+            wa.group.rotation.x = -Math.cos(arc * Math.PI) * 0.88;
+            const nearSurface = arc < 0.25 || arc > 0.75;
+            wa.ripple.visible = nearSurface;
+            if (nearSurface) {
+              const p = arc < 0.25 ? arc / 0.25 : (arc - 0.75) / 0.25;
+              wa.ripple.scale.setScalar(wa.scale * (1.35 + p * 2.1));
+              rMat.opacity = 0.72 * (1.0 - p);
+            }
+          } else {
+            wa.group.position.y = 0.08 + Math.sin(t * 2.0) * 0.06;
+            wa.group.rotation.x = Math.sin(t * 2.0) * 0.08;
+            wa.ripple.visible = true;
+            const pulse = (t * 0.7) % 1.0;
+            wa.ripple.scale.setScalar(wa.scale * (1.2 + pulse * 1.1));
+            rMat.opacity = 0.56 * (1.0 - pulse);
+          }
+        } else if (wa.kind === 'gharial') {
+          const sx = wa.baseX + Math.sin(t) * wa.ampX;
+          const sz = wa.baseZ + Math.cos(t * 0.45) * 1.8;
+          const vx = Math.cos(t) * wa.ampX * wa.speed;
+          const vz = -Math.sin(t * 0.45) * 1.8 * 0.45 * wa.speed;
+          wa.group.position.set(sx, wa.baseY + Math.sin(now * 1.2 + wa.phase) * 0.015, sz);
+          wa.group.rotation.y = Math.atan2(vx, vz);
+          if (wa.tailPivot) {
+            wa.tailPivot.rotation.y = Math.sin(now * 2.2 + wa.phase) * 0.24;
+          }
+          if (wa.headPivot) {
+            wa.headPivot.rotation.y = Math.sin(now * 1.1 + wa.phase) * 0.08;
+          }
+          wa.ripple.position.set(sx, 0.032, sz);
+          const pulse = (t * 0.42) % 1.0;
+          wa.ripple.scale.set(wa.scale * (1.4 + pulse * 0.5), 1, wa.scale * (2.6 + pulse * 0.65));
+          rMat.opacity = 0.4 * (1.0 - pulse);
+        }
+      }
+    }
   }
 
   private updatePlaying(dt: number): void {
@@ -3344,6 +4060,7 @@ export class KharayoGameEngine {
     const distance = Math.max(0, -this.pz);
     const diff = getDifficultyAtDistance(distance);
     const biomeProfile = getBiomeGameplayProfile(this.currentBiome);
+    const charPower = getCharacterPowerProfile(this.selectedCharacter);
     const boostBonus =
       this.rocketTimer > 0
         ? ROCKET_SPEED_BONUS
@@ -3354,7 +4071,8 @@ export class KharayoGameEngine {
         : this.wingsTimer > 0
         ? WINGS_SPEED_BONUS
         : 0;
-    const targetSpeed = diff.forwardSpeed * biomeProfile.speedMultiplier + boostBonus;
+    const targetSpeed =
+      diff.forwardSpeed * biomeProfile.speedMultiplier * charPower.speedMultiplier + boostBonus;
     this.forwardSpeed = THREE.MathUtils.damp(this.forwardSpeed, targetSpeed, 4.5, dt);
 
     const wasRocketFlying = this.rocketTimer > 0;
@@ -3427,7 +4145,7 @@ export class KharayoGameEngine {
     if (this.keysHeld.has('ArrowRight') || this.keysHeld.has('KeyD')) steerInput += 1;
 
     const targetVx =
-      steerInput * 14.5 * this.settings.steerSensitivity * biomeProfile.steerMultiplier +
+      steerInput * 14.5 * this.settings.steerSensitivity * biomeProfile.steerMultiplier * charPower.steerMultiplier +
       this.swipeSteerVelocity;
     if (Math.abs(targetVx - this.vx) > 9.5 && this.isGrounded) {
       this.audio.playSteerWhoosh(targetVx);
@@ -3438,12 +4156,15 @@ export class KharayoGameEngine {
       biomeProfile.crosswindX > 0 && this.rocketTimer <= 0
         ? Math.sin(this.elapsedTime * 1.15) * biomeProfile.crosswindX
         : 0;
+    const prevPx = this.px;
     this.px = THREE.MathUtils.clamp(
       this.px + (this.vx + canyonWind) * dt,
       -TRACK_HALF_WIDTH,
       TRACK_HALF_WIDTH
     );
+    const prevPz = this.pz;
     this.pz -= this.forwardSpeed * dt;
+    this.topSpeedKmh = Math.max(this.topSpeedKmh, Math.round(this.forwardSpeed * 3.1));
 
     // Gather active segments, ramps, roofs, obstacles (zero per-frame array allocations)
     const allSegs = this.scratchSegs;
@@ -3479,6 +4200,70 @@ export class KharayoGameEngine {
     // Support & Ramp Physics
     const support = resolveSupportHeight(this.px, this.py, this.pz, allSegs, allRamps, allRoofs);
     const wasGrounded = this.isGrounded;
+
+    // Solid Wall Collision for rideable building/rooftop platforms (never clip inside walls!)
+    if (this.rocketTimer <= 0 && allRoofs.length > 0) {
+      const wallOutcome = resolveRoofWallCollision(
+        prevPx,
+        this.px,
+        this.py,
+        prevPz,
+        this.pz,
+        PLAYER_RADIUS,
+        allRoofs,
+        Boolean(support.onRamp),
+        this.invulnTimer
+      );
+      if (wallOutcome.resolvedX !== this.px) {
+        this.px = wallOutcome.resolvedX;
+      }
+      if (wallOutcome.sideDeflected) {
+        this.vx *= 0.25;
+      }
+      if (wallOutcome.hitRoof) {
+        const impactKmh = Math.round(this.forwardSpeed * 3.1);
+        if (this.overdriveTimer > 0) {
+          this.invulnTimer = Math.max(this.invulnTimer, 0.35);
+          this.vy = Math.max(this.vy, 7.2);
+          this.spawnBurst(this.px, this.py + 0.7, this.pz, 14, 0xfacc15, 7.0);
+        } else {
+          const shieldOutcome = consumeShieldOnHit(this.shieldTimer);
+          if (shieldOutcome.absorbed) {
+            this.shieldTimer = shieldOutcome.remainingShieldSec;
+            this.rabbitRig.shieldBubble.visible = false;
+            this.invulnTimer = Math.max(this.invulnTimer, shieldOutcome.grantedInvulnSec + charPower.invulnerabilityBonusSec);
+            this.hitstopTimer = 0.035;
+            this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.45);
+            this.audio.playShieldBreak();
+            this.spawnBurst(this.px, this.py + 0.75, this.pz, 22, 0x22d3ee, 8.5);
+            this.emitPrompt('info', 'SHIELD SAVED YOUR LIFE!', `Blocked building wall at ${impactKmh} km/h.`, 2200);
+            this.emitHud();
+          } else {
+            this.hearts = Math.max(0, this.hearts - 1);
+            this.lastHitObstacleKind = 'stupa_pillar';
+            this.lastHitSpeedKmh = impactKmh;
+            this.combo = 1;
+            this.invulnTimer = INVULNERABILITY_SEC + charPower.invulnerabilityBonusSec;
+            this.hitstopTimer = 0.055;
+            this.cameraTrauma = 0.88;
+            this.squashX = 1.32;
+            this.squashY = 0.72;
+            this.vy = Math.max(this.vy, 6.2);
+            this.forwardSpeed = Math.max(16, this.forwardSpeed * 0.78);
+            this.audio.playHit();
+            this.spawnBurst(this.px, this.py + 0.5, this.pz, 18, 0xef4444, 7.2);
+            if (this.hearts <= 0) {
+              this.emitPrompt('danger', 'HIT BUILDING WALL!', `Crashed at ${impactKmh} km/h.`, 2600);
+              this.emitHud();
+              this.triggerGameOver('obstacles');
+              return;
+            }
+            this.emitPrompt('danger', 'HIT BUILDING WALL! −1 LIFE', 'Use the boost ramp or steer around.', 2400);
+            this.emitHud();
+          }
+        }
+      }
+    }
 
     if (this.coyoteTimer > 0) this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
@@ -3597,17 +4382,27 @@ export class KharayoGameEngine {
     } else {
       this.rabbitRig.rocketPack.visible = false;
 
-      // Jump evaluation (coyote + input buffer + Country Jump modifier + Golden Wings mid-air flap hop)
+      // Jump evaluation (coyote + input buffer + Country & Hero jump modifier + Cat Double Jump + Golden Wings hop)
       const jumpEval = evaluateJump(this.vy, this.isGrounded, this.coyoteTimer, this.jumpBufferTimer);
       if (jumpEval.jumped) {
-        this.vy = jumpEval.newVy * biomeProfile.jumpMultiplier;
+        this.vy = jumpEval.newVy * biomeProfile.jumpMultiplier * charPower.jumpMultiplier;
         this.coyoteTimer = 0;
         this.jumpBufferTimer = 0;
         this.isGrounded = false;
+        this.airJumpsRemaining = charPower.extraAirJumps;
         this.squashX = 0.82;
         this.squashY = 1.22;
         this.audio.playJump();
         this.spawnBurst(this.px, this.py + 0.1, this.pz, 6, this.lastSurface === 'water' ? 0xe0f2fe : 0xfbbf24, 3.8);
+      } else if (!this.isGrounded && this.jumpBufferTimer > 0 && this.airJumpsRemaining > 0) {
+        this.airJumpsRemaining -= 1;
+        this.vy = Math.max(JUMP_VELOCITY * 0.96 * biomeProfile.jumpMultiplier * charPower.jumpMultiplier, this.vy + 9.5);
+        this.jumpBufferTimer = 0;
+        this.airFlipAngle = Math.max(this.airFlipAngle, 0.01);
+        this.squashX = 0.84;
+        this.squashY = 1.2;
+        this.audio.playJump();
+        this.spawnBurst(this.px, this.py + 0.25, this.pz + 0.1, 10, 0xf59e0b, 5.2);
       } else if (this.wingsTimer > 0 && !this.isGrounded && this.jumpBufferTimer > 0 && this.py < 8.5) {
         this.vy = WINGS_AIR_HOP_VELOCITY;
         this.jumpBufferTimer = 0;
@@ -3617,9 +4412,9 @@ export class KharayoGameEngine {
         this.spawnBurst(this.px, this.py + 0.35, this.pz + 0.2, 8, 0xfde047, 4.5);
       }
 
-      // Fast tuck / drop with S or ArrowDown; Country gravity feel + floaty glide descent with Golden Wings
+      // Fast tuck / drop with S or ArrowDown; Country & Hero gravity feel + floaty glide descent with Golden Wings
       const fastDrop = this.keysHeld.has('ArrowDown') || this.keysHeld.has('KeyS');
-      const baseGrav = GRAVITY * biomeProfile.gravityMultiplier;
+      const baseGrav = GRAVITY * biomeProfile.gravityMultiplier * charPower.gravityMultiplier;
       const grav =
         fastDrop && !this.isGrounded
           ? GRAVITY * 1.85
@@ -3641,12 +4436,13 @@ export class KharayoGameEngine {
           this.vy = Math.max(this.vy, slopeVy);
           // Launch off ramp lip!
           if (t >= 0.86) {
-            this.vy = Math.max(RAMP_LAUNCH_MIN_VY, slopeVy + 6.5);
+            this.vy = Math.max(RAMP_LAUNCH_MIN_VY, slopeVy + 6.5) * Math.max(1, charPower.jumpMultiplier * 0.96);
             this.isGrounded = false;
             this.coyoteTimer = 0;
+            this.airJumpsRemaining = charPower.extraAirJumps;
             if (ramp.isBoostPad) {
-              this.boostTimer = Math.max(this.boostTimer, 1.35);
-              this.boostCharge = Math.min(1, this.boostCharge + BOOST_CHARGE_RAMP);
+              this.boostTimer = Math.max(this.boostTimer, 1.35 * charPower.boostDurationMultiplier);
+              this.boostCharge = Math.min(1, this.boostCharge + BOOST_CHARGE_RAMP * charPower.boostChargeMultiplier);
               this.audio.playBoost();
               this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.25);
               this.spawnBurst(this.px, this.py + 0.2, this.pz, 12, 0xf59e0b, 6.5);
@@ -3656,11 +4452,13 @@ export class KharayoGameEngine {
           } else {
             this.isGrounded = true;
             this.coyoteTimer = COYOTE_TIME_SEC;
+            this.airJumpsRemaining = charPower.extraAirJumps;
           }
         } else {
           this.vy = 0;
           this.isGrounded = true;
           this.coyoteTimer = COYOTE_TIME_SEC;
+          this.airJumpsRemaining = charPower.extraAirJumps;
           this.airFlipAngle = 0;
           if (!wasGrounded) {
             this.squashX = 1.24;
@@ -3692,6 +4490,9 @@ export class KharayoGameEngine {
         return;
       }
     }
+
+    // Animate swimming/leaping river fish (macha) and wading/gliding white herons (bakula)
+    this.updateRiverWildlife(dt);
 
     // Update Moving Obstacles (Chickens, Goats, Yaks, Cars, Motorbikes, Nepali Buses, Street Trains), Elevated Viaduct Trains & Collectibles
     for (let i = 0; i < this.builtSegments.length; i++) {
@@ -3745,18 +4546,25 @@ export class KharayoGameEngine {
         }
       }
 
-      // Spin collectibles, apply active Coin Magnet pull & check pickup (plus country Treasure radius bonus!)
+      // Spin collectibles, apply active Coin Magnet / Momo passive aura pull & check pickup
       const pickupRadiusBonus =
         (this.rocketTimer > 0 ? 2.25 : this.overdriveTimer > 0 ? 1.6 : this.boostTimer > 0 ? 0.95 : 0.65) +
-        biomeProfile.pickupRadiusBonus;
-      const magnetActive = this.magnetTimer > 0;
+        biomeProfile.pickupRadiusBonus +
+        charPower.pickupRadiusBonus;
+      const magnetActive = this.magnetTimer > 0 || charPower.passiveMagnetPullRadius > 0;
+      const activeMagnetRadius =
+        this.magnetTimer > 0
+          ? MAGNET_PULL_RADIUS + (charPower.passiveMagnetPullRadius > 0 ? 2.0 : 0)
+          : charPower.passiveMagnetPullRadius;
       const coinMultiplier = this.overdriveTimer > 0 ? 2 : 1;
+      const equipMult = charPower.equipmentDurationMultiplier;
+      const maxHearts = MAX_HEARTS + charPower.bonusMaxHearts;
       for (let c = 0; c < bs.collectibles.length; c++) {
         const col = bs.collectibles[c];
         if (col.spec.collected || col.spec.z > this.pz + 10) continue;
         col.mesh.rotation.y += dt * (col.spec.kind === 'diamond' ? 2.15 : 2.8);
 
-        const pull = stepMagnetPull(this.px, this.py, this.pz, col.spec, dt, magnetActive);
+        const pull = stepMagnetPull(this.px, this.py, this.pz, col.spec, dt, magnetActive, activeMagnetRadius);
         if (pull.pulled) {
           col.spec.x = pull.x;
           col.spec.y = pull.y;
@@ -3772,7 +4580,8 @@ export class KharayoGameEngine {
           col.spec.collected = true;
           col.mesh.visible = false;
           if (col.spec.kind === 'rocket') {
-            this.rocketTimer = ROCKET_FLIGHT_DURATION_SEC;
+            const dur = ROCKET_FLIGHT_DURATION_SEC * equipMult;
+            this.rocketTimer = dur;
             this.boostTimer = 0;
             this.invulnTimer = Math.max(this.invulnTimer, 0.6);
             this.vy = 10;
@@ -3781,47 +4590,60 @@ export class KharayoGameEngine {
             this.rabbitRig.rocketPack.visible = true;
             this.audio.playRocketLaunch();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 22, 0xf97316, 8.5);
+            this.emitPrompt('powerup', `ROCKET FLIGHT · ${dur.toFixed(1)}s`, 'Soaring high above traffic, gates & chasms!', 2500);
             this.emitHud();
           } else if (col.spec.kind === 'nitro') {
             this.boostCharge = 1;
+            const maxBoost = TURBO_BOOST_DURATION_SEC * charPower.boostDurationMultiplier;
             if (this.boostTimer > 0) {
-              this.boostTimer = Math.min(TURBO_BOOST_DURATION_SEC, this.boostTimer + 1.8);
+              this.boostTimer = Math.min(maxBoost, this.boostTimer + 1.8 * charPower.boostDurationMultiplier);
             }
             this.audio.playNitroPickup();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 16, 0x38bdf8, 6.8);
+            this.emitPrompt('powerup', 'NITRO FULL · READY!', 'Double-tap or press Boost for a high-speed surge.', 2400);
             this.emitHud();
           } else if (col.spec.kind === 'magnet') {
-            this.magnetTimer = MAGNET_DURATION_SEC;
+            const dur = MAGNET_DURATION_SEC * equipMult;
+            this.magnetTimer = dur;
             this.rabbitRig.magnetAura.visible = true;
             this.audio.playMagnetPickup();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 18, 0xfacc15, 7.2);
+            this.emitPrompt('powerup', `COIN MAGNET · ${dur.toFixed(1)}s`, 'Pulling nearby coins & crystals (Diamonds need manual grab).', 2400);
             this.emitHud();
           } else if (col.spec.kind === 'shield') {
-            this.shieldTimer = SHIELD_DURATION_SEC;
+            const dur = SHIELD_DURATION_SEC * Math.max(charPower.shieldDurationMultiplier, equipMult);
+            this.shieldTimer = dur;
             this.rabbitRig.shieldBubble.visible = true;
             this.audio.playShieldPickup();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 18, 0x22d3ee, 7.2);
+            this.emitPrompt('powerup', `SHIELD BUBBLE · ${dur.toFixed(1)}s`, 'Absorbs 1 direct crash and protects your heart!', 2400);
             this.emitHud();
           } else if (col.spec.kind === 'wings') {
-            this.wingsTimer = WINGS_DURATION_SEC;
+            const dur = WINGS_DURATION_SEC * equipMult;
+            this.wingsTimer = dur;
             this.rabbitRig.gliderWings.visible = true;
             this.vy = Math.max(this.vy, WINGS_AIR_HOP_VELOCITY * 0.7);
             this.isGrounded = false;
             this.audio.playWingsPickup();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 20, 0xfde047, 7.5);
+            this.emitPrompt('powerup', `GOLDEN WINGS · ${dur.toFixed(1)}s`, 'Floaty glide & extra mid-air hops over hazards!', 2400);
             this.emitHud();
           } else if (col.spec.kind === 'lightning') {
-            this.overdriveTimer = OVERDRIVE_DURATION_SEC;
+            const dur = OVERDRIVE_DURATION_SEC * equipMult;
+            this.overdriveTimer = dur;
             this.rabbitRig.overdriveAura.visible = true;
             this.invulnTimer = Math.max(this.invulnTimer, 0.45);
             this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.35);
             this.audio.playOverdrivePickup();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 22, 0xa855f7, 8.2);
+            this.emitPrompt('powerup', `OVERDRIVE 2× · ${dur.toFixed(1)}s`, 'Smash through obstacles safely & earn double coins!', 2500);
             this.emitHud();
           } else if (col.spec.kind === 'heart') {
-            this.hearts = Math.min(MAX_HEARTS, this.hearts + 1);
+            this.hearts = Math.min(maxHearts, this.hearts + 1);
             this.audio.playHeart();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 12, 0xf43f5e, 5.5);
+            this.emitPrompt('powerup', `HEART RESTORED · ${this.hearts}/${maxHearts}`, 'Rare recovery heart picked up — stay sharp!', 2500);
+            this.emitHud();
           } else if (col.spec.kind === 'diamond') {
             this.diamonds += 1;
             this.bankedDiamondsThisRun = this.diamonds;
@@ -3834,19 +4656,28 @@ export class KharayoGameEngine {
             this.emitHud();
             this.callbacks.onMilestoneDiamond?.(1, milestoneDist);
           } else if (col.spec.kind === 'crystal') {
-            this.coins += (3 + biomeProfile.crystalBonusCoins) * coinMultiplier;
-            this.boostCharge = Math.min(1, this.boostCharge + BOOST_CHARGE_CRYSTAL * biomeProfile.boostChargeMultiplier);
+            this.coins += (3 + biomeProfile.crystalBonusCoins + charPower.crystalBonusCoins) * coinMultiplier;
+            this.boostCharge = Math.min(
+              1,
+              this.boostCharge +
+                BOOST_CHARGE_CRYSTAL * biomeProfile.boostChargeMultiplier * charPower.boostChargeMultiplier
+            );
             this.combo = Math.min(5, this.combo + 1);
             this.maxCombo = Math.max(this.maxCombo, this.combo);
-            this.comboDecayTimer = 3.2 * biomeProfile.comboDecayMultiplier;
+            this.comboDecayTimer = 3.2 * biomeProfile.comboDecayMultiplier * charPower.comboDecayMultiplier;
             this.audio.playCrystal();
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 12, 0x38bdf8, 5.5);
           } else {
-            this.coins += 1 * coinMultiplier;
-            this.boostCharge = Math.min(1, this.boostCharge + BOOST_CHARGE_COIN * biomeProfile.boostChargeMultiplier);
+            this.coinPickupCounter += 1;
+            this.coins += computeCoinPickupReward(this.coinPickupCounter, coinMultiplier, charPower);
+            this.boostCharge = Math.min(
+              1,
+              this.boostCharge +
+                BOOST_CHARGE_COIN * biomeProfile.boostChargeMultiplier * charPower.boostChargeMultiplier
+            );
             this.combo = Math.min(5, this.combo + (this.comboDecayTimer > 0 ? 1 : 0));
             this.maxCombo = Math.max(this.maxCombo, this.combo);
-            this.comboDecayTimer = 2.6 * biomeProfile.comboDecayMultiplier;
+            this.comboDecayTimer = 2.6 * biomeProfile.comboDecayMultiplier * charPower.comboDecayMultiplier;
             this.audio.playCoin(this.combo);
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 7, 0xfbbf24, 4.2);
           }
@@ -3854,8 +4685,9 @@ export class KharayoGameEngine {
       }
     }
 
-    // Evaluate Obstacle Collisions & Near Misses
-    const colOutcome = evaluateObstacleCollisions(
+    // Evaluate Obstacle Collisions & Near Misses (swept mid-sample prevents tunneling at high speed!)
+    const travelDist = Math.abs(prevPz - this.pz);
+    let colOutcome = evaluateObstacleCollisions(
       this.px,
       this.py,
       this.pz,
@@ -3863,9 +4695,27 @@ export class KharayoGameEngine {
       allObstacles,
       this.invulnTimer
     );
+    if (!colOutcome.hitObstacle && travelDist > 0.75) {
+      const midOutcome = evaluateObstacleCollisions(
+        this.px,
+        this.py,
+        (prevPz + this.pz) * 0.5,
+        PLAYER_RADIUS,
+        allObstacles,
+        this.invulnTimer
+      );
+      if (midOutcome.hitObstacle) {
+        colOutcome = midOutcome;
+      } else if (!colOutcome.nearMissObstacle && midOutcome.nearMissObstacle) {
+        colOutcome = midOutcome;
+      }
+    }
 
     if (colOutcome.hitObstacle) {
       const hitSpec = colOutcome.hitObstacle;
+      const obsLabel = getObstacleDisplayName(hitSpec.kind);
+      const obsTip = getObstacleCounterTip(hitSpec.kind);
+      const impactKmh = Math.round(this.forwardSpeed * 3.1);
       hitSpec.hit = true;
       if (this.overdriveTimer > 0) {
         for (let i = 0; i < this.builtSegments.length; i++) {
@@ -3885,45 +4735,75 @@ export class KharayoGameEngine {
         this.audio.playObstacleSmash();
         this.spawnBurst(hitSpec.x, hitSpec.y + 0.8, hitSpec.z, 22, 0xfacc15, 9.2);
         this.spawnBurst(hitSpec.x, hitSpec.y + 0.8, hitSpec.z, 14, 0xa855f7, 7.8);
+        this.emitPrompt('powerup', `SMASHED ${obsLabel.toUpperCase()}!`, `Overdrive protected you · Combo x${this.combo}`, 1800);
       } else {
         const shieldOutcome = consumeShieldOnHit(this.shieldTimer);
         if (shieldOutcome.absorbed) {
           this.shieldTimer = shieldOutcome.remainingShieldSec;
           this.rabbitRig.shieldBubble.visible = false;
-          this.invulnTimer = Math.max(this.invulnTimer, shieldOutcome.grantedInvulnSec);
+          this.invulnTimer = Math.max(this.invulnTimer, shieldOutcome.grantedInvulnSec + charPower.invulnerabilityBonusSec);
           this.hitstopTimer = 0.035;
           this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.45);
           this.audio.playShieldBreak();
           this.spawnBurst(this.px, this.py + 0.75, this.pz, 26, 0x22d3ee, 9.0);
+          this.emitPrompt('info', `SHIELD SAVED YOUR LIFE!`, `Blocked ${obsLabel} at ${impactKmh} km/h — Shield shattered.`, 2500);
           this.emitHud();
         } else {
           this.hearts = Math.max(0, this.hearts - 1);
+          this.lastHitObstacleKind = hitSpec.kind;
+          this.lastHitSpeedKmh = impactKmh;
           this.combo = 1;
-          this.invulnTimer = INVULNERABILITY_SEC;
+          this.invulnTimer = INVULNERABILITY_SEC + charPower.invulnerabilityBonusSec;
           this.hitstopTimer = 0.055;
-          this.cameraTrauma = 0.85;
+          this.cameraTrauma = 0.88;
           this.squashX = 1.32;
           this.squashY = 0.72;
           this.vy = Math.max(this.vy, 6.5);
-          this.forwardSpeed = Math.max(12, this.forwardSpeed * 0.65);
+          this.forwardSpeed = Math.max(16, this.forwardSpeed * 0.78);
           this.audio.playHit();
           this.spawnBurst(this.px, this.py + 0.5, this.pz, 20, 0xef4444, 7.5);
 
           if (this.hearts <= 0) {
+            this.emitPrompt(
+              'danger',
+              `HIT ${obsLabel.toUpperCase()} · NO LIVES LEFT!`,
+              `Crashed at ${impactKmh} km/h · ${obsTip}`,
+              2800
+            );
+            this.emitHud();
             this.triggerGameOver('obstacles');
             return;
           }
+
+          const maxHeartsCount = MAX_HEARTS + charPower.bonusMaxHearts;
+          const remainingLabel =
+            this.hearts === 1
+              ? 'LAST HEART LEFT! One more hit ends your run!'
+              : `${this.hearts} of ${maxHeartsCount} hearts left · ${obsTip}`;
+          this.emitPrompt(
+            'danger',
+            `HIT ${obsLabel.toUpperCase()}! −1 LIFE`,
+            remainingLabel,
+            2600
+          );
+          this.emitHud();
         }
       }
     } else if (colOutcome.nearMissObstacle) {
+      const dodgedLabel = getObstacleDisplayName(colOutcome.nearMissObstacle.kind);
       colOutcome.nearMissObstacle.nearMissed = true;
       this.nearMissCount += 1;
-      this.boostCharge = Math.min(1, this.boostCharge + BOOST_CHARGE_NEAR_MISS * biomeProfile.nearMissChargeMultiplier);
+      this.boostCharge = Math.min(
+        1,
+        this.boostCharge +
+          BOOST_CHARGE_NEAR_MISS * biomeProfile.nearMissChargeMultiplier * charPower.nearMissChargeMultiplier
+      );
       this.combo = Math.min(5, this.combo + 1);
       this.maxCombo = Math.max(this.maxCombo, this.combo);
-      this.comboDecayTimer = 3.0 * biomeProfile.comboDecayMultiplier;
+      this.comboDecayTimer = 3.0 * biomeProfile.comboDecayMultiplier * charPower.comboDecayMultiplier;
       this.audio.playNearMiss();
       this.spawnBurst(this.px, this.py + 0.4, this.pz, 6, 0x38bdf8, 4.5);
+      this.emitPrompt('info', `CLOSE SHAVE! +NITRO`, `Dodged ${dodgedLabel} · Combo x${this.combo}`, 1600);
     }
 
     // Continuous wake particles when sliding fast on ground
@@ -4021,7 +4901,9 @@ export class KharayoGameEngine {
     this.textures.waterNormal.offset.y -= dt * 0.24;
     this.textures.waterNormal.offset.x += dt * 0.04;
     this.skyMat.uniforms.uTime.value = this.elapsedTime;
-    if (this.waterShaderRef) this.waterShaderRef.uniforms.uTime.value = this.elapsedTime;
+    for (let i = 0; i < this.waterShaderRefs.length; i++) {
+      this.waterShaderRefs[i].uniforms.uTime.value = this.elapsedTime;
+    }
 
     // Camera Chase + FOV Speed Kick + Trauma Shake
     this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 1.9);
@@ -4149,7 +5031,28 @@ export class KharayoGameEngine {
     this.camera.rotation.z += -this.rollAngle * 0.22;
   }
 
+  private emitPrompt(tone: GamePromptTone, title: string, detail: string, durationMs = 2200): void {
+    this.promptSeq += 1;
+    this.callbacks.onGamePrompt?.({
+      id: this.promptSeq,
+      tone,
+      title,
+      detail,
+      durationMs,
+    });
+  }
+
   private triggerGameOver(cause: 'obstacles' | 'chasm'): void {
+    if (cause === 'chasm') {
+      const impactKmh = Math.round(this.forwardSpeed * 3.1);
+      this.lastHitSpeedKmh = impactKmh;
+      this.emitPrompt(
+        'danger',
+        'FELL INTO RIVER CHASM!',
+        `Missed the wooden bridge at ${impactKmh} km/h · Jump early before gaps.`,
+        2800
+      );
+    }
     this.commitRunCoins();
     const dist = Math.max(0, Math.round(-this.pz));
     const score = computeScore(dist, this.coins, this.nearMissCount);
@@ -4169,6 +5072,9 @@ export class KharayoGameEngine {
       nearMissCount: this.nearMissCount,
       isNewBest: dist > prevBestDist && dist > 0,
       causeOfEnd: cause,
+      lastHitObstacleKind: cause === 'obstacles' ? this.lastHitObstacleKind : null,
+      lastHitSpeedKmh: this.lastHitSpeedKmh || Math.round(this.forwardSpeed * 3.1),
+      topSpeedKmh: Math.max(this.topSpeedKmh, Math.round(this.forwardSpeed * 3.1)),
     };
 
     this.endBeatTimer = 0.48;
@@ -4181,6 +5087,20 @@ export class KharayoGameEngine {
   private emitHud(): void {
     const dist = Math.max(0, Math.round(-this.pz));
     const score = computeScore(dist, this.coins, this.nearMissCount);
+    const charPower = getCharacterPowerProfile(this.selectedCharacter);
+    const equipMult = charPower.equipmentDurationMultiplier;
+    const hazardWarning =
+      this.gameState === 'playing'
+        ? detectUpcomingHazardWarning(
+            this.px,
+            this.py,
+            this.pz,
+            this.forwardSpeed,
+            this.scratchSegs,
+            this.scratchObstacles,
+            this.rocketTimer > 0 || this.overdriveTimer > 0
+          )
+        : null;
     this.callbacks.onHudUpdate({
       distance: dist,
       bestDistance: Math.max(this.bestDistance, dist),
@@ -4188,32 +5108,34 @@ export class KharayoGameEngine {
       diamonds: this.diamonds,
       combo: this.combo,
       hearts: this.hearts,
-      maxHearts: MAX_HEARTS,
+      maxHearts: MAX_HEARTS + charPower.bonusMaxHearts,
       boostCharge: this.boostCharge,
       isBoosting: this.boostTimer > 0,
       boostRemainingSec: this.boostTimer,
-      boostDurationSec: TURBO_BOOST_DURATION_SEC,
+      boostDurationSec: TURBO_BOOST_DURATION_SEC * charPower.boostDurationMultiplier,
       isRocketFlying: this.rocketTimer > 0,
       rocketRemainingSec: this.rocketTimer,
-      rocketDurationSec: ROCKET_FLIGHT_DURATION_SEC,
+      rocketDurationSec: ROCKET_FLIGHT_DURATION_SEC * equipMult,
       isMagnetActive: this.magnetTimer > 0,
       magnetRemainingSec: this.magnetTimer,
-      magnetDurationSec: MAGNET_DURATION_SEC,
+      magnetDurationSec: MAGNET_DURATION_SEC * equipMult,
       hasShield: this.shieldTimer > 0,
       shieldRemainingSec: this.shieldTimer,
-      shieldDurationSec: SHIELD_DURATION_SEC,
+      shieldDurationSec: SHIELD_DURATION_SEC * Math.max(charPower.shieldDurationMultiplier, equipMult),
       isWingsActive: this.wingsTimer > 0,
       wingsRemainingSec: this.wingsTimer,
-      wingsDurationSec: WINGS_DURATION_SEC,
+      wingsDurationSec: WINGS_DURATION_SEC * equipMult,
       isOverdriveActive: this.overdriveTimer > 0,
       overdriveRemainingSec: this.overdriveTimer,
-      overdriveDurationSec: OVERDRIVE_DURATION_SEC,
+      overdriveDurationSec: OVERDRIVE_DURATION_SEC * equipMult,
       biome: this.currentBiome,
+      characterId: this.selectedCharacter,
       weather: this.weather,
       score,
       bestScore: Math.max(this.bestScore, score),
       nearMissCount: this.nearMissCount,
-      speedKmh: Math.round(this.forwardSpeed * 2.4),
+      speedKmh: Math.round(this.forwardSpeed * 3.1),
+      hazardWarning,
     });
   }
 

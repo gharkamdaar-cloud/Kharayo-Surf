@@ -6,22 +6,26 @@ import type {
   EquipmentKind,
   GameSettings,
   GraphicsQuality,
+  HazardWarningSpec,
   MusicTrackId,
+  ObstacleKind,
   ObstacleSpec,
   PlayerProgress,
   RampSpec,
   RoofPlatformSpec,
   ShopCharacterItem,
   ShopLocationItem,
+  ShopTubeItem,
   SurfaceType,
   TrackSegmentSpec,
+  TubeId,
   WeatherType,
 } from './types';
 
 export const TRACK_HALF_WIDTH = 9.5;
 export const PLAYER_RADIUS = 0.65;
-export const BASE_FORWARD_SPEED = 13.5; // m/s (gentle, welcoming opening speed)
-export const MAX_FORWARD_SPEED = 44; // m/s (fast, thrilling late-game speed)
+export const BASE_FORWARD_SPEED = 18.5; // m/s (brisk, exciting opening speed)
+export const MAX_FORWARD_SPEED = 52; // m/s (adrenaline-pumping late-game speed)
 export const BOOST_SPEED_BONUS = 13;
 export const ROCKET_SPEED_BONUS = 17;
 export const WINGS_SPEED_BONUS = 10;
@@ -57,8 +61,11 @@ export const JUMP_VELOCITY = 14.8;
 export const RAMP_LAUNCH_MIN_VY = 16.5;
 export const COYOTE_TIME_SEC = 0.11;
 export const JUMP_BUFFER_SEC = 0.13;
-export const INVULNERABILITY_SEC = 1.35;
+export const INVULNERABILITY_SEC = 0.55; // crisp recovery only; hitting the next obstacle costs a life right away
 export const MAX_HEARTS = 3;
+export const HEART_FIRST_SEGMENT = 12; // first heart waits until ~575m into the run
+export const HEART_MIN_SEGMENT_GAP = 12; // minimum 12 full segments (~575m) between hearts
+export const HEART_SPAWN_CHANCE = 0.42; // only spawns occasionally when injured
 
 export const BIOME_LABELS: Record<BiomeType, string> = {
   lake: 'Nepal · Pokhara',
@@ -117,6 +124,97 @@ export const SHOP_CHARACTERS: readonly ShopCharacterItem[] = [
   { id: 'dog', name: 'Bhote Dog', subtitle: 'Fluffy Mountain Pup', cost: 60, accent: '#d97706' },
   { id: 'cow', name: 'Gai Cow', subtitle: 'Spotted Alpine Calf', cost: 75, accent: '#ec4899' },
   { id: 'red_panda', name: 'Kanchen Panda', subtitle: 'Himalayan Red Panda', cost: 95, accent: '#ea580c' },
+];
+
+export const SHOP_TUBES: readonly ShopTubeItem[] = [
+  {
+    id: 'classic',
+    name: 'Himalaya Wave',
+    subtitle: 'Expedition Cyan & Red PVC',
+    detailSpec: 'Wave ribs · Brass compass · Stitched seams',
+    tier: 'starter',
+    cost: 0,
+    diamondCost: 0,
+    accent: '#0ea5e9',
+    secondaryAccent: '#ef4444',
+  },
+  {
+    id: 'lotus',
+    name: 'Lotus Blossom',
+    subtitle: 'Layered Pink Petals & Lily Pad',
+    detailSpec: '12 double petals · Gold stamen · Jade skirt',
+    tier: 'classic',
+    cost: 25,
+    diamondCost: 0,
+    accent: '#ec4899',
+    secondaryAccent: '#fbbf24',
+  },
+  {
+    id: 'tiger',
+    name: 'Royal Tiger',
+    subtitle: 'Bengal Stripes, Ears & Tail',
+    detailSpec: 'Tufted ears · Whisker bumper · Curled tail',
+    tier: 'classic',
+    cost: 40,
+    diamondCost: 0,
+    accent: '#f97316',
+    secondaryAccent: '#18181b',
+  },
+  {
+    id: 'rainbow',
+    name: 'Rainbow Donut',
+    subtitle: 'Glossy Glaze, Drips & Cherry',
+    detailSpec: 'Scalloped icing · 28 sprinkles · Rainbow rim',
+    tier: 'classic',
+    cost: 60,
+    diamondCost: 0,
+    accent: '#f472b6',
+    secondaryAccent: '#38bdf8',
+  },
+  {
+    id: 'glacier',
+    name: 'Everest Crystal',
+    subtitle: 'Sapphire Ice Shards & Frost Glow',
+    detailSpec: '10 ice crystals · Snow drifts · Cyan underglow',
+    tier: 'diamond',
+    cost: 0,
+    diamondCost: 5,
+    accent: '#22d3ee',
+    secondaryAccent: '#e0f2fe',
+  },
+  {
+    id: 'dragon',
+    name: 'Golden Dragon',
+    subtitle: 'Layered Gold Wings & Spines',
+    detailSpec: 'Horned crest · Multi-blade wings · Tail fins',
+    tier: 'diamond',
+    cost: 0,
+    diamondCost: 8,
+    accent: '#eab308',
+    secondaryAccent: '#dc2626',
+  },
+  {
+    id: 'racing',
+    name: 'Grand Prix Turbo',
+    subtitle: 'Carbon Aero Wing & Afterburners',
+    detailSpec: 'Splitters · Twin nitro cannons · Red tow ring',
+    tier: 'diamond',
+    cost: 0,
+    diamondCost: 10,
+    accent: '#ef4444',
+    secondaryAccent: '#1e293b',
+  },
+  {
+    id: 'galaxy',
+    name: 'Cosmic Nebula',
+    subtitle: 'Saturn Halo, Stars & Comet Fins',
+    detailSpec: 'Orbit ring · 12 star crystals · Nebula glow',
+    tier: 'diamond',
+    cost: 0,
+    diamondCost: 15,
+    accent: '#8b5cf6',
+    secondaryAccent: '#22d3ee',
+  },
 ];
 
 export const SHOP_LOCATIONS: readonly ShopLocationItem[] = [
@@ -418,6 +516,218 @@ export function getBiomeGameplayProfile(biome: BiomeType): BiomeGameplayProfile 
   return BIOME_GAMEPLAY_PROFILES.lake;
 }
 
+export interface CharacterPowerProfile {
+  id: CharacterId;
+  powerName: string;
+  shortBadge: string;
+  summary: string;
+  accentHex: string;
+  speedMultiplier: number;
+  jumpMultiplier: number;
+  gravityMultiplier: number;
+  steerMultiplier: number;
+  extraAirJumps: number;
+  pickupRadiusBonus: number;
+  passiveMagnetPullRadius: number;
+  boostChargeMultiplier: number;
+  boostDurationMultiplier: number;
+  nearMissChargeMultiplier: number;
+  shieldDurationMultiplier: number;
+  equipmentDurationMultiplier: number;
+  bonusMaxHearts: number;
+  invulnerabilityBonusSec: number;
+  crystalBonusCoins: number;
+  coinBonusEveryN: number; // 0 = disabled, 3 = every 3rd coin gives +1 bonus coin
+  comboDecayMultiplier: number;
+}
+
+export const CHARACTER_POWER_PROFILES: Readonly<Record<CharacterId, CharacterPowerProfile>> = {
+  rabbit: {
+    id: 'rabbit',
+    powerName: 'Sky Spring',
+    shortBadge: 'SKY SPRING',
+    summary: '+14% jump height & softer glide hangtime',
+    accentHex: '#f47292',
+    speedMultiplier: 1.0,
+    jumpMultiplier: 1.14,
+    gravityMultiplier: 0.87,
+    steerMultiplier: 1.0,
+    extraAirJumps: 0,
+    pickupRadiusBonus: 0,
+    passiveMagnetPullRadius: 0,
+    boostChargeMultiplier: 1.0,
+    boostDurationMultiplier: 1.0,
+    nearMissChargeMultiplier: 1.0,
+    shieldDurationMultiplier: 1.0,
+    equipmentDurationMultiplier: 1.0,
+    bonusMaxHearts: 0,
+    invulnerabilityBonusSec: 0,
+    crystalBonusCoins: 0,
+    coinBonusEveryN: 0,
+    comboDecayMultiplier: 1.0,
+  },
+  mouse: {
+    id: 'mouse',
+    powerName: 'Coin Aura',
+    shortBadge: 'COIN AURA',
+    summary: 'Auto-pulls nearby coins (5m) & +1 crystal coin',
+    accentHex: '#fb7185',
+    speedMultiplier: 1.02,
+    jumpMultiplier: 1.0,
+    gravityMultiplier: 1.0,
+    steerMultiplier: 1.08,
+    extraAirJumps: 0,
+    pickupRadiusBonus: 1.25,
+    passiveMagnetPullRadius: 5.0,
+    boostChargeMultiplier: 1.05,
+    boostDurationMultiplier: 1.0,
+    nearMissChargeMultiplier: 1.0,
+    shieldDurationMultiplier: 1.0,
+    equipmentDurationMultiplier: 1.0,
+    bonusMaxHearts: 0,
+    invulnerabilityBonusSec: 0,
+    crystalBonusCoins: 1,
+    coinBonusEveryN: 0,
+    comboDecayMultiplier: 1.1,
+  },
+  cat: {
+    id: 'cat',
+    powerName: 'Double Jump',
+    shortBadge: '2× JUMP',
+    summary: 'Extra mid-air hop & +12% sharper steering',
+    accentHex: '#f59e0b',
+    speedMultiplier: 1.02,
+    jumpMultiplier: 1.02,
+    gravityMultiplier: 0.96,
+    steerMultiplier: 1.12,
+    extraAirJumps: 1,
+    pickupRadiusBonus: 0,
+    passiveMagnetPullRadius: 0,
+    boostChargeMultiplier: 1.0,
+    boostDurationMultiplier: 1.0,
+    nearMissChargeMultiplier: 1.1,
+    shieldDurationMultiplier: 1.0,
+    equipmentDurationMultiplier: 1.0,
+    bonusMaxHearts: 0,
+    invulnerabilityBonusSec: 0,
+    crystalBonusCoins: 0,
+    coinBonusEveryN: 0,
+    comboDecayMultiplier: 1.0,
+  },
+  penguin: {
+    id: 'penguin',
+    powerName: 'Glacier Nitro',
+    shortBadge: 'FAST NITRO',
+    summary: '+7% speed, +32% nitro charge & +28% boost time',
+    accentHex: '#38bdf8',
+    speedMultiplier: 1.07,
+    jumpMultiplier: 1.0,
+    gravityMultiplier: 1.02,
+    steerMultiplier: 1.06,
+    extraAirJumps: 0,
+    pickupRadiusBonus: 0,
+    passiveMagnetPullRadius: 0,
+    boostChargeMultiplier: 1.32,
+    boostDurationMultiplier: 1.28,
+    nearMissChargeMultiplier: 1.15,
+    shieldDurationMultiplier: 1.0,
+    equipmentDurationMultiplier: 1.0,
+    bonusMaxHearts: 0,
+    invulnerabilityBonusSec: 0,
+    crystalBonusCoins: 0,
+    coinBonusEveryN: 0,
+    comboDecayMultiplier: 1.0,
+  },
+  dog: {
+    id: 'dog',
+    powerName: 'Guardian Spirit',
+    shortBadge: '4 HEARTS',
+    summary: '4 max hearts & +35% longer shield bubble',
+    accentHex: '#d97706',
+    speedMultiplier: 1.0,
+    jumpMultiplier: 1.0,
+    gravityMultiplier: 1.0,
+    steerMultiplier: 1.0,
+    extraAirJumps: 0,
+    pickupRadiusBonus: 0,
+    passiveMagnetPullRadius: 0,
+    boostChargeMultiplier: 1.0,
+    boostDurationMultiplier: 1.0,
+    nearMissChargeMultiplier: 1.0,
+    shieldDurationMultiplier: 1.35,
+    equipmentDurationMultiplier: 1.0,
+    bonusMaxHearts: 1,
+    invulnerabilityBonusSec: 0.4,
+    crystalBonusCoins: 0,
+    coinBonusEveryN: 0,
+    comboDecayMultiplier: 1.05,
+  },
+  cow: {
+    id: 'cow',
+    powerName: 'Coin Stampede',
+    shortBadge: 'BONUS COINS',
+    summary: '+1 coin every 3rd pickup, +4 crystal & +45% combo',
+    accentHex: '#ec4899',
+    speedMultiplier: 1.0,
+    jumpMultiplier: 1.0,
+    gravityMultiplier: 1.0,
+    steerMultiplier: 1.0,
+    extraAirJumps: 0,
+    pickupRadiusBonus: 0.35,
+    passiveMagnetPullRadius: 0,
+    boostChargeMultiplier: 1.0,
+    boostDurationMultiplier: 1.0,
+    nearMissChargeMultiplier: 1.0,
+    shieldDurationMultiplier: 1.0,
+    equipmentDurationMultiplier: 1.0,
+    bonusMaxHearts: 0,
+    invulnerabilityBonusSec: 0,
+    crystalBonusCoins: 4,
+    coinBonusEveryN: 3,
+    comboDecayMultiplier: 1.45,
+  },
+  red_panda: {
+    id: 'red_panda',
+    powerName: 'Sky Master',
+    shortBadge: 'POWER +30%',
+    summary: '+30% all power-up durations & +40% near-miss nitro',
+    accentHex: '#ea580c',
+    speedMultiplier: 1.05,
+    jumpMultiplier: 1.06,
+    gravityMultiplier: 0.94,
+    steerMultiplier: 1.08,
+    extraAirJumps: 0,
+    pickupRadiusBonus: 0.25,
+    passiveMagnetPullRadius: 0,
+    boostChargeMultiplier: 1.12,
+    boostDurationMultiplier: 1.15,
+    nearMissChargeMultiplier: 1.4,
+    shieldDurationMultiplier: 1.3,
+    equipmentDurationMultiplier: 1.3,
+    bonusMaxHearts: 0,
+    invulnerabilityBonusSec: 0,
+    crystalBonusCoins: 1,
+    coinBonusEveryN: 0,
+    comboDecayMultiplier: 1.18,
+  },
+};
+
+export function getCharacterPowerProfile(characterId: CharacterId): CharacterPowerProfile {
+  return CHARACTER_POWER_PROFILES[characterId] ?? CHARACTER_POWER_PROFILES.rabbit;
+}
+
+export function computeCoinPickupReward(
+  pickupIndex: number,
+  coinMultiplier: number,
+  power: CharacterPowerProfile
+): number {
+  const bonus =
+    power.coinBonusEveryN > 0 && pickupIndex > 0 && pickupIndex % power.coinBonusEveryN === 0
+      ? 1
+      : 0;
+  return (1 + bonus) * coinMultiplier;
+}
+
 export interface DifficultyProfile {
   forwardSpeed: number;
   obstacleDensity: number; // 0..1
@@ -427,19 +737,38 @@ export interface DifficultyProfile {
 
 /**
  * Computes progressive difficulty across distance traveled.
- * Opens gently (slow speed, sparse static obstacles, no chasms) then ramps smoothly into fast & hard tiers.
+ * Opens briskly (fast enough to stay exciting) then ramps rapidly into dense traffic, frequent chasms & high speed.
  */
 export function getDifficultyAtDistance(distanceMeters: number): DifficultyProfile {
   const d = Math.max(0, distanceMeters);
-  const progress = Math.min(1, d / 2200);
+  const progress = Math.min(1, d / 1600);
   const rampEase = progress * progress * (3 - 2 * progress); // smoothstep
 
   return {
     forwardSpeed: BASE_FORWARD_SPEED + (MAX_FORWARD_SPEED - BASE_FORWARD_SPEED) * rampEase,
-    obstacleDensity: d < 160 ? 0.18 + (d / 160) * 0.1 : Math.min(0.92, 0.28 + 0.64 * rampEase),
-    movingHazardChance: d < 180 ? 0 : Math.min(0.68, 0.08 + 0.6 * rampEase),
-    chasmChance: d < 360 ? 0 : Math.min(0.46, 0.12 + 0.34 * rampEase),
+    obstacleDensity: d < 80 ? 0.36 + (d / 80) * 0.14 : Math.min(0.98, 0.5 + 0.48 * rampEase),
+    movingHazardChance: d < 60 ? 0 : Math.min(0.84, 0.26 + 0.58 * rampEase),
+    chasmChance: d < 160 ? 0 : Math.min(0.58, 0.2 + 0.38 * rampEase),
   };
+}
+
+/**
+ * Decides whether a rare recovery heart should spawn on this track segment.
+ * Prevents heart spam: never spawns early, enforces a wide cooldown, only spawns when injured, and stays chance-gated.
+ */
+export function shouldSpawnHeartPickup(
+  segmentIndex: number,
+  lastHeartSegment: number,
+  currentHearts: number,
+  maxHearts: number,
+  rng: () => number = Math.random
+): boolean {
+  if (segmentIndex < HEART_FIRST_SEGMENT) return false;
+  if (currentHearts >= maxHearts) return false;
+  if (lastHeartSegment >= 0 && segmentIndex - lastHeartSegment < HEART_MIN_SEGMENT_GAP) {
+    return false;
+  }
+  return rng() < HEART_SPAWN_CHANCE;
 }
 
 /**
@@ -486,15 +815,58 @@ export function pickNextEquipmentSpawn(
   return candidates[candidates.length - 1].kind;
 }
 
+/** Number of consecutive 48m segments per river/road zone (6 × 48m = 288m continuous stretches). */
+export const BIOME_SEGMENTS_PER_ZONE = 6;
+
 /**
  * Cycles seamlessly across World Tour destinations starting from startBiome:
- * Nepal (Pokhara), China, India, and America.
+ * Main City, China, India, and America cycle every 6-segment (~288m) stretch.
+ * Pokhara ('lake' / 'pokhara') stays 100% river-only so players can enjoy an
+ * endless Himalayan river voyage with progressively richer aquatic wildlife.
  */
 export function getBiomeForSegmentIndex(segmentIndex: number, startBiome: BiomeType = 'lake'): BiomeType {
-  if (segmentIndex <= 1) return startBiome;
+  if (startBiome === 'lake' || startBiome === 'pokhara') return 'lake';
+  if (segmentIndex < BIOME_SEGMENTS_PER_ZONE) return startBiome;
   const startIdx = Math.max(0, BIOME_ORDER.indexOf(startBiome));
-  const zoneStep = Math.floor((segmentIndex - 2) / 3) + 1;
+  const zoneStep = Math.floor(segmentIndex / BIOME_SEGMENTS_PER_ZONE);
   return BIOME_ORDER[(startIdx + zoneStep) % BIOME_ORDER.length];
+}
+
+export type RiverWildlifeKind =
+  | 'fish'
+  | 'heron'
+  | 'turtle'
+  | 'frog'
+  | 'otter'
+  | 'dolphin'
+  | 'gharial';
+
+export interface RiverWildlifeTier {
+  kind: RiverWildlifeKind;
+  minDistanceM: number;
+  label: string;
+}
+
+/** Distance-progressive aquatic wildlife unlocked as players travel further down the Pokhara river. */
+export const RIVER_WILDLIFE_TIERS: readonly RiverWildlifeTier[] = [
+  { kind: 'fish', minDistanceM: 0, label: 'Macha' },
+  { kind: 'heron', minDistanceM: 0, label: 'Bakula' },
+  { kind: 'turtle', minDistanceM: 120, label: 'Kachhuwa' },
+  { kind: 'frog', minDistanceM: 250, label: 'Bhyaguto' },
+  { kind: 'otter', minDistanceM: 420, label: 'Oot' },
+  { kind: 'dolphin', minDistanceM: 650, label: 'Shish' },
+  { kind: 'gharial', minDistanceM: 900, label: 'Ghadial' },
+];
+
+export function getRiverWildlifeKindsForDistance(distanceMeters: number): RiverWildlifeKind[] {
+  const safeDist = Math.max(0, Number.isFinite(distanceMeters) ? distanceMeters : 0);
+  const unlocked: RiverWildlifeKind[] = [];
+  for (let i = 0; i < RIVER_WILDLIFE_TIERS.length; i++) {
+    if (safeDist >= RIVER_WILDLIFE_TIERS[i].minDistanceM) {
+      unlocked.push(RIVER_WILDLIFE_TIERS[i].kind);
+    }
+  }
+  return unlocked;
 }
 
 export interface SupportResolution {
@@ -623,8 +995,47 @@ export interface ObstacleCollisionOutcome {
   nearMissObstacle: ObstacleSpec | null;
 }
 
+export const OBSTACLE_LABELS: Record<ObstacleKind, string> = {
+  haystack: 'Haystack',
+  boulder: 'Mountain Boulder',
+  fence: 'Wooden Barrier',
+  chicken: 'Running Chicken',
+  goat: 'Mountain Goat',
+  yak: 'Charging Yak',
+  bus: 'Highway Bus',
+  car: 'Speeding Car',
+  bike: 'Motorbike',
+  train: 'Commuter Train',
+  stupa_pillar: 'Stone Pillar',
+};
+
+export const OBSTACLE_TIPS: Record<ObstacleKind, string> = {
+  haystack: 'Steer around or jump cleanly over the bales.',
+  boulder: 'Switch lane early — boulders hit hard on impact.',
+  fence: 'Time a quick jump or carve into an open lane.',
+  chicken: 'Watch side dashes — steer opposite its crossing path.',
+  goat: 'Mountain goats hop across lanes; jump or dodge wide.',
+  yak: 'Big hitbox! Give yaks plenty of room to the side.',
+  bus: 'Listen for the horn and dodge out of the bus lane early.',
+  car: 'Cars cross fast — anticipate their direction before arriving.',
+  bike: 'Narrow but fast! Avoid sudden lane merges near bikes.',
+  train: 'Stay off the rail lane or launch over it from a ramp.',
+  stupa_pillar: 'Carve smoothly around pillars — never clip the edge.',
+};
+
+export function getObstacleDisplayName(kind?: ObstacleKind | null): string {
+  if (!kind) return 'Track Obstacle';
+  return OBSTACLE_LABELS[kind] ?? 'Track Obstacle';
+}
+
+export function getObstacleCounterTip(kind?: ObstacleKind | null): string {
+  if (!kind) return 'Watch oncoming traffic and jump or switch lane early.';
+  return OBSTACLE_TIPS[kind] ?? 'Watch oncoming traffic and jump or switch lane early.';
+}
+
 /**
  * Checks sphere/cylinder-style collision and close-shave near-misses.
+ * Hitboxes closely match the visible 3D mesh so bumping an obstacle deducts a life right away.
  */
 export function evaluateObstacleCollisions(
   px: number,
@@ -645,8 +1056,8 @@ export function evaluateObstacleCollisions(
     if (dz > obs.radius + playerRadius + 1.4) continue;
 
     const dx = Math.abs(px - obs.x);
-    const combinedR = playerRadius + obs.radius * 0.82;
-    const withinVertical = py < obs.y + obs.height * 0.88 && py + 1.1 > obs.y;
+    const combinedR = playerRadius + obs.radius * 0.94;
+    const withinVertical = py < obs.y + obs.height * 0.94 && py + 1.15 > obs.y;
 
     if (dx < combinedR && dz < combinedR && withinVertical) {
       if (invulnTimer <= 0) {
@@ -665,6 +1076,165 @@ export function evaluateObstacleCollisions(
   }
 
   return { hitObstacle, nearMissObstacle };
+}
+
+export interface RoofWallCollisionOutcome {
+  hitRoof: RoofPlatformSpec | null;
+  resolvedX: number;
+  sideDeflected: boolean;
+}
+
+/**
+ * Prevents the player from ever clipping inside a rideable building/rooftop platform.
+ * - Head-on collision against the front wall below the roof deck reports a solid impact and ejects
+ *   the player cleanly into the nearest open lane.
+ * - Lateral brushing against side walls smoothly deflects the player outside the facade.
+ */
+export function resolveRoofWallCollision(
+  prevPx: number,
+  px: number,
+  py: number,
+  prevPz: number,
+  pz: number,
+  playerRadius: number,
+  roofs: readonly RoofPlatformSpec[],
+  onRamp: boolean,
+  invulnTimer: number
+): RoofWallCollisionOutcome {
+  if (onRamp) {
+    return { hitRoof: null, resolvedX: px, sideDeflected: false };
+  }
+
+  let resolvedX = px;
+  let sideDeflected = false;
+  let hitRoof: RoofPlatformSpec | null = null;
+
+  for (let i = 0; i < roofs.length; i++) {
+    const roof = roofs[i];
+    // Above or near the roof deck lip — safe to run/land on top!
+    if (py >= roof.y - 0.65) continue;
+
+    const halfW = roof.width * 0.5 + playerRadius * 0.85;
+    const zFront = roof.z + roof.length * 0.5;
+    const zBack = roof.z - roof.length * 0.5;
+
+    if (pz > zFront + playerRadius * 0.72 || pz < zBack - playerRadius * 0.35) continue;
+
+    const dx = resolvedX - roof.x;
+    if (Math.abs(dx) >= halfW) continue;
+
+    const pushDir = dx >= 0 ? 1 : -1;
+    const clampedOut = clampTrackX(
+      roof.x + pushDir * (halfW + 0.12),
+      -TRACK_HALF_WIDTH,
+      TRACK_HALF_WIDTH
+    );
+    const wasOutsideSide = Math.abs(prevPx - roof.x) >= halfW - 0.35;
+    const crossedFrontWall = prevPz >= zFront - 0.45 && pz <= zFront + playerRadius * 0.72;
+
+    if (crossedFrontWall && !wasOutsideSide) {
+      resolvedX = clampedOut;
+      if (invulnTimer <= 0) {
+        hitRoof = roof;
+        break;
+      }
+      sideDeflected = true;
+    } else {
+      resolvedX = clampedOut;
+      sideDeflected = true;
+    }
+  }
+
+  return { hitRoof, resolvedX, sideDeflected };
+}
+
+function clampTrackX(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+/**
+ * Scans slightly ahead of the player to surface a concise, actionable hazard warning
+ * before an imminent chasm or lane obstacle.
+ */
+export function detectUpcomingHazardWarning(
+  px: number,
+  py: number,
+  pz: number,
+  forwardSpeed: number,
+  segments: readonly TrackSegmentSpec[],
+  obstacles: readonly ObstacleSpec[],
+  isSafeAirPower: boolean
+): HazardWarningSpec | null {
+  if (isSafeAirPower || py > 5.2) return null;
+
+  const lookAheadM = Math.min(42, Math.max(20, forwardSpeed * 0.95));
+  let best: HazardWarningSpec | null = null;
+
+  // Chasm ahead check (highest priority — instant fatal fall!)
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (!seg.hasChasm || seg.chasmZStart === undefined || seg.chasmZEnd === undefined) continue;
+    const distToChasm = pz - seg.chasmZStart;
+    if (distToChasm > 2 && distToChasm <= lookAheadM + 6) {
+      const bridgeCenter = seg.bridgeX ?? 0;
+      const bridgeHalf = (seg.bridgeWidth ?? 3.2) * 0.5;
+      const alignedWithBridge = Math.abs(px - bridgeCenter) <= bridgeHalf + 0.35;
+      if (!alignedWithBridge) {
+        const action = px < bridgeCenter ? 'Steer Right to Bridge or Jump!' : 'Steer Left to Bridge or Jump!';
+        const cand: HazardWarningSpec = {
+          kind: 'chasm',
+          label: 'Chasm Ahead',
+          action,
+          distanceM: Math.round(distToChasm),
+        };
+        if (!best || cand.distanceM < best.distanceM) {
+          best = cand;
+        }
+      }
+    }
+  }
+
+  // Imminent obstacle in or crossing the player's path
+  for (let i = 0; i < obstacles.length; i++) {
+    const obs = obstacles[i];
+    if (obs.hit) continue;
+    const distAhead = pz - obs.z;
+    if (distAhead < 2.2 || distAhead > lookAheadM) continue;
+    if (py >= obs.y + obs.height * 0.94 + 0.4) continue;
+
+    const dx = obs.x - px;
+    const willCrossPath =
+      obs.vx !== 0 &&
+      Math.abs(dx) < obs.radius + 4.4 &&
+      ((obs.vx > 0 && dx < 0.8) || (obs.vx < 0 && dx > -0.8));
+    const inLane = Math.abs(dx) <= obs.radius + PLAYER_RADIUS + 0.75;
+
+    if (!inLane && !willCrossPath) continue;
+
+    const label = OBSTACLE_LABELS[obs.kind];
+    const isTall = obs.kind === 'train' || obs.kind === 'bus' || obs.kind === 'stupa_pillar';
+    const action = isTall
+      ? dx >= 0
+        ? 'Steer Left Now!'
+        : 'Steer Right Now!'
+      : obs.vx !== 0
+      ? 'Jump or Dodge Lane!'
+      : 'Jump or Steer Clear!';
+
+    const cand: HazardWarningSpec = {
+      kind: 'obstacle',
+      obstacleKind: obs.kind,
+      label: obs.vx !== 0 ? `${label} Crossing` : label,
+      action,
+      distanceM: Math.round(distAhead),
+    };
+
+    if (!best || (best.kind !== 'chasm' && cand.distanceM < best.distanceM)) {
+      best = cand;
+    }
+  }
+
+  return best;
 }
 
 export function checkCollectiblePickup(
@@ -769,13 +1339,14 @@ export interface BoostActivationOutcome {
 export function tryActivateTimedBoost(
   boostCharge: number,
   boostTimer: number,
-  rocketTimer: number
+  rocketTimer: number,
+  boostDurationSec = TURBO_BOOST_DURATION_SEC
 ): BoostActivationOutcome {
   if (boostCharge >= 1 && boostTimer <= 0 && rocketTimer <= 0) {
     return {
       activated: true,
       boostCharge: 0,
-      boostTimer: TURBO_BOOST_DURATION_SEC,
+      boostTimer: boostDurationSec,
     };
   }
   return {
@@ -816,6 +1387,8 @@ export function createDefaultProgress(best?: SavedBestStats): PlayerProgress {
     selectedCharacter: 'rabbit',
     unlockedLocations: ['lake', 'city'],
     selectedLocation: 'lake',
+    unlockedTubes: ['classic'],
+    selectedTube: 'classic',
   };
 }
 
@@ -864,6 +1437,7 @@ export function loadPlayerProgress(): PlayerProgress {
     const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
     const validCharIds = new Set<CharacterId>(SHOP_CHARACTERS.map((c) => c.id));
     const validLocIds = new Set<BiomeType>(SHOP_LOCATIONS.map((l) => l.id));
+    const validTubeIds = new Set<TubeId>(SHOP_TUBES.map((t) => t.id));
 
     const unlockedCharacters = Array.isArray(parsed.unlockedCharacters)
       ? Array.from(new Set<CharacterId>(['rabbit', ...parsed.unlockedCharacters.filter((c): c is CharacterId => validCharIds.has(c))]))
@@ -871,6 +1445,9 @@ export function loadPlayerProgress(): PlayerProgress {
     const unlockedLocations = Array.isArray(parsed.unlockedLocations)
       ? Array.from(new Set<BiomeType>(['lake', 'city', ...parsed.unlockedLocations.filter((l): l is BiomeType => validLocIds.has(l))]))
       : defaults.unlockedLocations;
+    const unlockedTubes = Array.isArray(parsed.unlockedTubes)
+      ? Array.from(new Set<TubeId>(['classic', ...parsed.unlockedTubes.filter((t): t is TubeId => validTubeIds.has(t))]))
+      : defaults.unlockedTubes;
 
     const selectedCharacter =
       parsed.selectedCharacter && unlockedCharacters.includes(parsed.selectedCharacter)
@@ -880,6 +1457,10 @@ export function loadPlayerProgress(): PlayerProgress {
       parsed.selectedLocation && unlockedLocations.includes(parsed.selectedLocation)
         ? parsed.selectedLocation
         : 'lake';
+    const selectedTube =
+      parsed.selectedTube && unlockedTubes.includes(parsed.selectedTube)
+        ? parsed.selectedTube
+        : 'classic';
 
     return {
       bestDistance: Math.max(best.bestDistance, Math.max(0, Math.round(Number(parsed.bestDistance) || 0))),
@@ -890,6 +1471,8 @@ export function loadPlayerProgress(): PlayerProgress {
       selectedCharacter,
       unlockedLocations,
       selectedLocation,
+      unlockedTubes,
+      selectedTube,
     };
   } catch {
     return defaults;
@@ -993,6 +1576,51 @@ export function purchaseOrSelectLocation(
       coinsBank: progress.coinsBank - item.cost,
       unlockedLocations: [...progress.unlockedLocations, locationId],
       selectedLocation: locationId,
+    },
+  };
+}
+
+export function purchaseOrSelectTube(
+  progress: PlayerProgress,
+  tubeId: TubeId
+): { progress: PlayerProgress; ok: boolean; currency?: 'free' | 'coins' | 'diamonds' } {
+  if (progress.unlockedTubes.includes(tubeId)) {
+    return {
+      ok: true,
+      currency: 'free',
+      progress: { ...progress, selectedTube: tubeId },
+    };
+  }
+  const item = SHOP_TUBES.find((t) => t.id === tubeId);
+  if (!item) {
+    return { ok: false, progress };
+  }
+  if (item.diamondCost > 0) {
+    if (progress.diamondsBank < item.diamondCost) {
+      return { ok: false, progress };
+    }
+    return {
+      ok: true,
+      currency: 'diamonds',
+      progress: {
+        ...progress,
+        diamondsBank: progress.diamondsBank - item.diamondCost,
+        unlockedTubes: [...progress.unlockedTubes, tubeId],
+        selectedTube: tubeId,
+      },
+    };
+  }
+  if (progress.coinsBank < item.cost) {
+    return { ok: false, progress };
+  }
+  return {
+    ok: true,
+    currency: 'coins',
+    progress: {
+      ...progress,
+      coinsBank: progress.coinsBank - item.cost,
+      unlockedTubes: [...progress.unlockedTubes, tubeId],
+      selectedTube: tubeId,
     },
   };
 }

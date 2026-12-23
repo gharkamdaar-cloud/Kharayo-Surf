@@ -48,6 +48,8 @@ test('mergeLocalAndCloudProgress unions unlocks and keeps highest records non-de
     selectedCharacter: 'mouse',
     unlockedLocations: ['lake', 'city', 'china'],
     selectedLocation: 'china',
+    unlockedTubes: ['classic', 'lotus'],
+    selectedTube: 'lotus',
   };
   const cloud: Partial<PlayerProgress> = {
     bestDistance: 540,
@@ -58,6 +60,8 @@ test('mergeLocalAndCloudProgress unions unlocks and keeps highest records non-de
     selectedCharacter: 'penguin',
     unlockedLocations: ['lake', 'city', 'america'],
     selectedLocation: 'america',
+    unlockedTubes: ['classic', 'dragon'],
+    selectedTube: 'dragon',
   };
 
   const merged = mergeLocalAndCloudProgress(local, cloud);
@@ -71,8 +75,10 @@ test('mergeLocalAndCloudProgress unions unlocks and keeps highest records non-de
   assert.equal(mergeLocalAndCloudProgress(localInflated, {}).diamondsBank, 0);
   assert.deepEqual(merged.unlockedCharacters.sort(), ['mouse', 'penguin', 'rabbit']);
   assert.deepEqual(merged.unlockedLocations.sort(), ['america', 'china', 'city', 'lake']);
+  assert.deepEqual(merged.unlockedTubes.sort(), ['classic', 'dragon', 'lotus']);
   assert.equal(merged.selectedCharacter, 'penguin');
   assert.equal(merged.selectedLocation, 'america');
+  assert.equal(merged.selectedTube, 'dragon');
 });
 
 test('payment reference, sender info, and verified admin email checks behave safely', () => {

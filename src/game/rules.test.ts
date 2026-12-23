@@ -6,6 +6,7 @@ import {
   BOOST_CHARGE_COIN,
   checkCollectiblePickup,
   clampGameSettings,
+  computeCoinPickupReward,
   computeMilestoneDiamonds,
   computeNewMilestoneDiamonds,
   computeScore,
@@ -13,6 +14,7 @@ import {
   createDefaultProgress,
   BIOME_ORDER,
   DEFAULT_GAME_SETTINGS,
+  detectUpcomingHazardWarning,
   DIAMOND_MILESTONE_INTERVAL_M,
   DIAMOND_SHOP_PACKS,
   EQUIPMENT_FIRST_SEGMENT,
@@ -23,37 +25,69 @@ import {
   formatNpr,
   getBiomeForSegmentIndex,
   getBiomeGameplayProfile,
+  getCharacterPowerProfile,
   getDailyWeatherForDate,
   getDiamondPackById,
   getDifficultyAtDistance,
   getMilestoneInSegment,
   getNextWeather,
+  getObstacleCounterTip,
+  getObstacleDisplayName,
+  getRiverWildlifeKindsForDistance,
+  HEART_FIRST_SEGMENT,
+  HEART_MIN_SEGMENT_GAP,
+  HEART_SPAWN_CHANCE,
+  INVULNERABILITY_SEC,
   isDoubleTapGesture,
   JUMP_VELOCITY,
+  OBSTACLE_LABELS,
+  OBSTACLE_TIPS,
   pickNextEquipmentSpawn,
   purchaseOrSelectCharacter,
   purchaseOrSelectLocation,
+  purchaseOrSelectTube,
+  resolveRoofWallCollision,
   resolveSupportHeight,
   resolveTrickyDiamondPlacement,
+  RIVER_WILDLIFE_TIERS,
   ROCKET_FLIGHT_ALTITUDE,
+  SHOP_CHARACTERS,
+  SHOP_TUBES,
+  shouldSpawnHeartPickup,
   stepMagnetPull,
   tryActivateTimedBoost,
   TURBO_BOOST_DURATION_SEC,
 } from './rules';
 import type { CollectibleSpec, EquipmentKind, ObstacleSpec, RampSpec, RoofPlatformSpec, TrackSegmentSpec } from './types';
 
-test('biome progression starts on selected location and cycles through Nepal (Pokhara), Main City, China, India, and America', () => {
-  assert.equal(getBiomeForSegmentIndex(0), 'lake');
-  assert.equal(getBiomeForSegmentIndex(1), 'lake');
-  assert.equal(getBiomeForSegmentIndex(2), 'city');
-  assert.equal(getBiomeForSegmentIndex(5), 'china');
-  assert.equal(getBiomeForSegmentIndex(8), 'india');
-  assert.equal(getBiomeForSegmentIndex(11), 'america');
-  assert.equal(getBiomeForSegmentIndex(14), 'lake');
+test('Pokhara stays river-only while other World Tour locations cycle in long 6-segment stretches', () => {
+  // Pokhara ('lake' and 'pokhara') stays river-only forever
+  for (const seg of [0, 5, 6, 11, 12, 18, 24, 30, 50]) {
+    assert.equal(getBiomeForSegmentIndex(seg), 'lake');
+    assert.equal(getBiomeForSegmentIndex(seg, 'lake'), 'lake');
+    assert.equal(getBiomeForSegmentIndex(seg, 'pokhara'), 'lake');
+  }
+  // Other destinations keep cycling every 6 segments across World Tour
   assert.equal(getBiomeForSegmentIndex(0, 'city'), 'city');
-  assert.equal(getBiomeForSegmentIndex(2, 'city'), 'china');
+  assert.equal(getBiomeForSegmentIndex(5, 'city'), 'city');
+  assert.equal(getBiomeForSegmentIndex(6, 'city'), 'china');
+  assert.equal(getBiomeForSegmentIndex(12, 'city'), 'india');
+  assert.equal(getBiomeForSegmentIndex(18, 'city'), 'america');
+  assert.equal(getBiomeForSegmentIndex(24, 'city'), 'lake');
   assert.equal(getBiomeForSegmentIndex(0, 'america'), 'america');
-  assert.equal(getBiomeForSegmentIndex(2, 'america'), 'lake');
+  assert.equal(getBiomeForSegmentIndex(6, 'america'), 'lake');
+});
+
+test('river wildlife unlocks progressively as distance in meters grows', () => {
+  assert.deepEqual(getRiverWildlifeKindsForDistance(-50), ['fish', 'heron']);
+  assert.deepEqual(getRiverWildlifeKindsForDistance(0), ['fish', 'heron']);
+  assert.deepEqual(getRiverWildlifeKindsForDistance(119), ['fish', 'heron']);
+  assert.deepEqual(getRiverWildlifeKindsForDistance(120), ['fish', 'heron', 'turtle']);
+  assert.deepEqual(getRiverWildlifeKindsForDistance(250), ['fish', 'heron', 'turtle', 'frog']);
+  assert.deepEqual(getRiverWildlifeKindsForDistance(420), ['fish', 'heron', 'turtle', 'frog', 'otter']);
+  assert.deepEqual(getRiverWildlifeKindsForDistance(650), ['fish', 'heron', 'turtle', 'frog', 'otter', 'dolphin']);
+  assert.deepEqual(getRiverWildlifeKindsForDistance(900), ['fish', 'heron', 'turtle', 'frog', 'otter', 'dolphin', 'gharial']);
+  assert.equal(getRiverWildlifeKindsForDistance(2500).length, RIVER_WILDLIFE_TIERS.length);
 });
 
 test('every World Tour country has distinct gameplay mechanics, taglines, and sky palettes', () => {
@@ -191,25 +225,59 @@ test('distance milestones award exactly 1 diamond at 1000m and another at 2000m 
   assert.equal(stepMagnetPull(0, 0, -998, diamondCol, 0.016, true).pulled, false);
 });
 
-test('difficulty starts slow and easy then ramps smoothly into fast and hard tiers', () => {
+test('difficulty opens briskly and ramps rapidly into fast and hard tiers', () => {
   const start = getDifficultyAtDistance(0);
   const early = getDifficultyAtDistance(120);
+  const chasmStart = getDifficultyAtDistance(240);
   const mid = getDifficultyAtDistance(900);
-  const late = getDifficultyAtDistance(2200);
+  const late = getDifficultyAtDistance(1600);
 
-  assert.ok(start.forwardSpeed < 16);
+  assert.ok(start.forwardSpeed >= 18);
   assert.equal(start.movingHazardChance, 0);
   assert.equal(start.chasmChance, 0);
-  assert.equal(early.movingHazardChance, 0);
+  assert.ok(early.movingHazardChance > 0.2);
   assert.equal(early.chasmChance, 0);
+  assert.ok(chasmStart.chasmChance > 0.2);
   assert.ok(start.forwardSpeed < early.forwardSpeed);
   assert.ok(early.forwardSpeed < mid.forwardSpeed);
   assert.ok(mid.forwardSpeed < late.forwardSpeed);
-  assert.ok(late.forwardSpeed >= 40);
+  assert.ok(late.forwardSpeed >= 50);
   assert.ok(start.obstacleDensity < mid.obstacleDensity);
   assert.ok(mid.obstacleDensity < late.obstacleDensity);
-  assert.ok(late.movingHazardChance > 0.5);
-  assert.ok(late.chasmChance > 0.3);
+  assert.ok(late.obstacleDensity >= 0.9);
+  assert.ok(late.movingHazardChance >= 0.75);
+  assert.ok(late.chasmChance >= 0.5);
+});
+
+test('shouldSpawnHeartPickup delays early hearts, skips full health, enforces cooldown, and gates by chance', () => {
+  assert.ok(HEART_FIRST_SEGMENT >= 10);
+  assert.ok(HEART_MIN_SEGMENT_GAP >= 10);
+  assert.ok(HEART_SPAWN_CHANCE < 0.5);
+
+  // Never spawns before first eligible segment even when injured
+  for (let seg = 0; seg < HEART_FIRST_SEGMENT; seg++) {
+    assert.equal(shouldSpawnHeartPickup(seg, -1, 1, 3, () => 0), false);
+  }
+
+  // Never spawns at full health
+  assert.equal(shouldSpawnHeartPickup(HEART_FIRST_SEGMENT + 2, -1, 3, 3, () => 0), false);
+  assert.equal(shouldSpawnHeartPickup(HEART_FIRST_SEGMENT + 2, -1, 4, 4, () => 0), false);
+
+  // Enforces minimum cooldown gap since last heart
+  assert.equal(
+    shouldSpawnHeartPickup(HEART_FIRST_SEGMENT + HEART_MIN_SEGMENT_GAP - 1, HEART_FIRST_SEGMENT, 2, 3, () => 0),
+    false
+  );
+
+  // Respects chance gate when injured and past cooldown
+  assert.equal(
+    shouldSpawnHeartPickup(HEART_FIRST_SEGMENT + HEART_MIN_SEGMENT_GAP, HEART_FIRST_SEGMENT, 2, 3, () => 0.1),
+    true
+  );
+  assert.equal(
+    shouldSpawnHeartPickup(HEART_FIRST_SEGMENT + HEART_MIN_SEGMENT_GAP, HEART_FIRST_SEGMENT, 2, 3, () => 0.9),
+    false
+  );
 });
 
 test('pickNextEquipmentSpawn delays opening, enforces cooldown spacing, avoids duplicates, and covers all 6 equipments', () => {
@@ -592,5 +660,221 @@ test('game settings clamp out-of-range sliders and fallback safely on invalid pr
   assert.equal(fallback.musicTrack, DEFAULT_GAME_SETTINGS.musicTrack);
   assert.equal(fallback.graphicsQuality, DEFAULT_GAME_SETTINGS.graphicsQuality);
 });
+
+test('every character has a unique distinct power profile with accurate mechanics', () => {
+  const profiles = SHOP_CHARACTERS.map((c) => getCharacterPowerProfile(c.id));
+  assert.equal(profiles.length, 7);
+
+  // Every character has a distinct power name, badge, and summary
+  assert.equal(new Set(profiles.map((p) => p.powerName)).size, 7);
+  assert.equal(new Set(profiles.map((p) => p.shortBadge)).size, 7);
+  assert.equal(new Set(profiles.map((p) => p.summary)).size, 7);
+
+  const rabbit = getCharacterPowerProfile('rabbit');
+  const mouse = getCharacterPowerProfile('mouse');
+  const cat = getCharacterPowerProfile('cat');
+  const penguin = getCharacterPowerProfile('penguin');
+  const dog = getCharacterPowerProfile('dog');
+  const cow = getCharacterPowerProfile('cow');
+  const panda = getCharacterPowerProfile('red_panda');
+
+  // Verify each hero's signature mechanic
+  assert.ok(rabbit.jumpMultiplier >= 1.12 && rabbit.gravityMultiplier < 0.92);
+  assert.ok(mouse.passiveMagnetPullRadius >= 4.5 && mouse.pickupRadiusBonus >= 1.0);
+  assert.equal(cat.extraAirJumps, 1);
+  assert.ok(penguin.boostChargeMultiplier > 1.25 && penguin.boostDurationMultiplier > 1.2);
+  assert.equal(dog.bonusMaxHearts, 1);
+  assert.ok(dog.shieldDurationMultiplier >= 1.3);
+  assert.ok(cow.crystalBonusCoins >= 4 && cow.coinBonusEveryN === 3 && cow.comboDecayMultiplier > 1.4);
+  assert.ok(panda.equipmentDurationMultiplier >= 1.3 && panda.nearMissChargeMultiplier >= 1.35);
+
+  // Coin Stampede reward gives +1 bonus every 3rd coin
+  assert.equal(computeCoinPickupReward(1, 1, cow), 1);
+  assert.equal(computeCoinPickupReward(2, 1, cow), 1);
+  assert.equal(computeCoinPickupReward(3, 1, cow), 2);
+  assert.equal(computeCoinPickupReward(6, 2, cow), 4);
+  assert.equal(computeCoinPickupReward(3, 1, rabbit), 1);
+
+  // Penguin custom boost duration works with tryActivateTimedBoost
+  const penguinBoostDur = TURBO_BOOST_DURATION_SEC * penguin.boostDurationMultiplier;
+  const boostRes = tryActivateTimedBoost(1, 0, 0, penguinBoostDur);
+  assert.equal(boostRes.activated, true);
+  assert.ok(boostRes.boostTimer > TURBO_BOOST_DURATION_SEC);
+
+  // Momo passive magnet pulls coins within 5m but never pulls rare diamonds
+  const nearbyCoin: CollectibleSpec = { id: 70, kind: 'coin', x: 3.5, y: 0.8, z: -10, radius: 0.55, collected: false };
+  const rareDiamond: CollectibleSpec = { id: 71, kind: 'diamond', x: 2.5, y: 1.5, z: -1000, radius: 0.96, collected: false };
+  assert.equal(stepMagnetPull(0, 0, -10, nearbyCoin, 0.1, true, mouse.passiveMagnetPullRadius).pulled, true);
+  assert.equal(stepMagnetPull(0, 0, -1000, rareDiamond, 0.1, true, mouse.passiveMagnetPullRadius).pulled, false);
+});
+
+test('tight collision hitboxes, short recovery window, obstacle prompt details, and hazard warnings work accurately', () => {
+  assert.ok(INVULNERABILITY_SEC <= 0.6);
+
+  // Every obstacle kind has readable label and counter tip
+  const allKinds = Object.keys(OBSTACLE_LABELS) as Array<keyof typeof OBSTACLE_LABELS>;
+  assert.equal(allKinds.length, 11);
+  for (const kind of allKinds) {
+    assert.ok(OBSTACLE_LABELS[kind].length >= 3);
+    assert.ok(OBSTACLE_TIPS[kind].length >= 12);
+    assert.equal(getObstacleDisplayName(kind), OBSTACLE_LABELS[kind]);
+    assert.equal(getObstacleCounterTip(kind), OBSTACLE_TIPS[kind]);
+  }
+
+  // Edge clip on boulder registers immediately as a hit (no soft pass-through)
+  const boulder: ObstacleSpec = {
+    id: 201,
+    kind: 'boulder',
+    x: 0,
+    y: 0,
+    z: -40,
+    radius: 1.1,
+    height: 1.6,
+    vx: 0,
+    minX: -6,
+    maxX: 6,
+    hit: false,
+    nearMissed: false,
+    telegraphTriggered: false,
+  };
+  assert.equal(evaluateObstacleCollisions(1.62, 0, -40, 0.65, [boulder], 0).hitObstacle?.id, 201);
+
+  // Chasm warning fires when misaligned and clears when aligned with the bridge
+  const chasmSeg: TrackSegmentSpec = {
+    id: 5,
+    zStart: 0,
+    zEnd: -60,
+    length: 60,
+    biome: 'mustang',
+    hasChasm: true,
+    chasmZStart: -25,
+    chasmZEnd: -37,
+    bridgeX: 3.0,
+    bridgeWidth: 3.0,
+  };
+  const chasmWarn = detectUpcomingHazardWarning(-2.0, 0, -2, 24, [chasmSeg], [], false);
+  assert.equal(chasmWarn?.kind, 'chasm');
+  assert.ok(chasmWarn?.action.includes('Right'));
+  assert.equal(detectUpcomingHazardWarning(3.0, 0, -2, 24, [chasmSeg], [], false), null);
+
+  // Obstacle warning fires in lane and skips while flying safely with rocket/overdrive
+  const bus: ObstacleSpec = {
+    id: 202,
+    kind: 'bus',
+    x: 0.4,
+    y: 0,
+    z: -22,
+    radius: 1.6,
+    height: 2.3,
+    vx: 5,
+    minX: -8,
+    maxX: 8,
+    hit: false,
+    nearMissed: false,
+    telegraphTriggered: false,
+  };
+  const busWarn = detectUpcomingHazardWarning(0, 0, -2, 24, [], [bus], false);
+  assert.equal(busWarn?.kind, 'obstacle');
+  assert.equal(busWarn?.obstacleKind, 'bus');
+  assert.ok(busWarn?.label.includes('Highway Bus'));
+  assert.equal(detectUpcomingHazardWarning(0, 0, -2, 24, [], [bus], true), null);
+});
+
+test('custom shop tubes support coin and diamond unlocking, rejecting unaffordable buys, and re-equipping', () => {
+  assert.ok(SHOP_TUBES.length >= 8);
+  const start = createDefaultProgress();
+  assert.deepEqual(start.unlockedTubes, ['classic']);
+  assert.equal(start.selectedTube, 'classic');
+
+  // Premium tubes require diamonds, so buying galaxy or dragon with 0 diamonds fails
+  const galaxyMeta = SHOP_TUBES.find((t) => t.id === 'galaxy');
+  const dragonMeta = SHOP_TUBES.find((t) => t.id === 'dragon');
+  assert.ok(galaxyMeta && galaxyMeta.diamondCost > 0 && galaxyMeta.tier === 'diamond');
+  assert.ok(dragonMeta && dragonMeta.diamondCost > 0 && dragonMeta.tier === 'diamond');
+
+  const failGalaxy = purchaseOrSelectTube(start, 'galaxy');
+  assert.equal(failGalaxy.ok, false);
+  assert.equal(failGalaxy.progress.selectedTube, 'classic');
+
+  // Fund coins and buy Lotus Blossom (25 coins)
+  const funded = addCoinsToBank(start, 30); // total 50 coins
+  const buyLotus = purchaseOrSelectTube(funded, 'lotus');
+  assert.equal(buyLotus.ok, true);
+  assert.equal(buyLotus.currency, 'coins');
+  assert.equal(buyLotus.progress.coinsBank, 25);
+  assert.equal(buyLotus.progress.selectedTube, 'lotus');
+  assert.ok(buyLotus.progress.unlockedTubes.includes('lotus'));
+
+  // Fund diamonds and unlock Golden Dragon (8 diamonds) without touching coins
+  const diamondFunded = { ...buyLotus.progress, diamondsBank: 10 };
+  const buyDragon = purchaseOrSelectTube(diamondFunded, 'dragon');
+  assert.equal(buyDragon.ok, true);
+  assert.equal(buyDragon.currency, 'diamonds');
+  assert.equal(buyDragon.progress.diamondsBank, 10 - dragonMeta.diamondCost);
+  assert.equal(buyDragon.progress.coinsBank, 25);
+  assert.equal(buyDragon.progress.selectedTube, 'dragon');
+  assert.ok(buyDragon.progress.unlockedTubes.includes('dragon'));
+
+  // Cannot buy Galaxy (15 diamonds) with only 2 diamonds left
+  const failGalaxyAfter = purchaseOrSelectTube(buyDragon.progress, 'galaxy');
+  assert.equal(failGalaxyAfter.ok, false);
+  assert.equal(failGalaxyAfter.progress.diamondsBank, 10 - dragonMeta.diamondCost);
+
+  // Re-equipping classic, lotus, and dragon is free
+  const backClassic = purchaseOrSelectTube(buyDragon.progress, 'classic');
+  assert.equal(backClassic.ok, true);
+  assert.equal(backClassic.currency, 'free');
+  assert.equal(backClassic.progress.coinsBank, 25);
+  assert.equal(backClassic.progress.selectedTube, 'classic');
+
+  const reEquipDragon = purchaseOrSelectTube(backClassic.progress, 'dragon');
+  assert.equal(reEquipDragon.ok, true);
+  assert.equal(reEquipDragon.currency, 'free');
+  assert.equal(reEquipDragon.progress.diamondsBank, 10 - dragonMeta.diamondCost);
+  assert.equal(reEquipDragon.progress.selectedTube, 'dragon');
+});
+
+test('resolveRoofWallCollision blocks head-on clipping, deflects side brushes, and lets rooftop/ramp riders pass', () => {
+  const roof: RoofPlatformSpec = {
+    id: 99,
+    x: 2.4,
+    y: 3.25,
+    z: -40,
+    width: 6.35,
+    length: 14.35,
+  };
+  const r = 0.65;
+  const zFront = roof.z + roof.length * 0.5; // -32.825
+
+  // 1. Head-on hit into front wall below roof height -> triggers hitRoof & ejects safely outside
+  const frontHit = resolveRoofWallCollision(2.6, 2.6, 0, zFront + 1.2, zFront + 0.1, r, [roof], false, 0);
+  assert.ok(frontHit.hitRoof !== null);
+  assert.ok(frontHit.resolvedX >= roof.x + roof.width * 0.5 + r * 0.85);
+
+  // 2. Same front wall during invuln frames -> no duplicate hit, STILL pushed outside so no clipping inside
+  const frontInvuln = resolveRoofWallCollision(2.6, 2.6, 0, zFront + 1.2, zFront + 0.1, r, [roof], false, 1.0);
+  assert.equal(frontInvuln.hitRoof, null);
+  assert.equal(frontInvuln.sideDeflected, true);
+  assert.ok(frontInvuln.resolvedX >= roof.x + roof.width * 0.5 + r * 0.85);
+
+  // 3. Steering laterally into left side wall while on ground -> smoothly deflects left without losing a heart
+  const leftSide = resolveRoofWallCollision(-2.5, -0.5, 0, -39, -40, r, [roof], false, 0);
+  assert.equal(leftSide.hitRoof, null);
+  assert.equal(leftSide.sideDeflected, true);
+  assert.ok(leftSide.resolvedX <= roof.x - (roof.width * 0.5 + r * 0.85));
+
+  // 4. Riding cleanly ON TOP of the flat palace roof deck -> zero deflection, zero hit
+  const onTop = resolveRoofWallCollision(2.4, 2.4, 3.25, -39, -40, r, [roof], false, 0);
+  assert.equal(onTop.hitRoof, null);
+  assert.equal(onTop.sideDeflected, false);
+  assert.equal(onTop.resolvedX, 2.4);
+
+  // 5. Climbing the boost entry ramp -> completely unblocked
+  const onRamp = resolveRoofWallCollision(2.4, 2.4, 1.2, zFront + 1.2, zFront + 0.1, r, [roof], true, 0);
+  assert.equal(onRamp.hitRoof, null);
+  assert.equal(onRamp.resolvedX, 2.4);
+});
+
+
 
 
