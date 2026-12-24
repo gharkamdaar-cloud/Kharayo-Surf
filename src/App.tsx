@@ -218,6 +218,7 @@ export default function App() {
 
   const userRef = useRef<User | null>(null);
   const isGuestRef = useRef<boolean>(isGuest);
+  const loadingVisibleRef = useRef<boolean>(loadingVisible);
   const profileRef = useRef<CloudUserProfile | null>(null);
   const progressRef = useRef<PlayerProgress>(progress);
   const settingsRef = useRef<GameSettings>(settings);
@@ -230,6 +231,7 @@ export default function App() {
 
   userRef.current = user;
   isGuestRef.current = isGuest;
+  loadingVisibleRef.current = loadingVisible;
   profileRef.current = profile;
   progressRef.current = progress;
   settingsRef.current = settings;
@@ -326,17 +328,15 @@ export default function App() {
   }, [user?.uid]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      preloadCharacterImages();
-      preloadLocationImages();
-    }, 350);
     return () => {
-      window.clearTimeout(timer);
       if (settingsSyncTimerRef.current !== null) {
         window.clearTimeout(settingsSyncTimerRef.current);
       }
       if (milestoneTimerRef.current !== null) {
         window.clearTimeout(milestoneTimerRef.current);
+      }
+      if (promptTimerRef.current !== null) {
+        window.clearTimeout(promptTimerRef.current);
       }
     };
   }, []);
@@ -375,16 +375,24 @@ export default function App() {
     let hideTimer: number | null = null;
     let bootTimer: number | null = null;
 
-    const preloadImageUrl = (url: string) =>
+    const preloadImageUrl = (url: string, timeoutMs = 4000) =>
       new Promise<void>((resolve) => {
         if (typeof Image === 'undefined') {
           resolve();
           return;
         }
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(safetyTimer);
+          resolve();
+        };
+        const safetyTimer = window.setTimeout(done, timeoutMs);
         const img = new Image();
         img.decoding = 'async';
-        img.onload = () => resolve();
-        img.onerror = () => resolve();
+        img.onload = done;
+        img.onerror = done;
         img.src = url;
       });
 
@@ -471,7 +479,7 @@ export default function App() {
           onMusicStatusChange: (status) => {
             setMusicStatus(status);
           },
-          canStart: () => canStartGame(Boolean(userRef.current), isGuestRef.current),
+          canStart: () => !loadingVisibleRef.current && canStartGame(Boolean(userRef.current), isGuestRef.current),
         },
         {
           initialCharacter: initial.selectedCharacter,
@@ -529,7 +537,7 @@ export default function App() {
           hideTimer = window.setTimeout(() => {
             if (!cancelled) setLoadingVisible(false);
           }, 520);
-        }, 320);
+        }, 520);
       }, 60);
     };
 
@@ -577,6 +585,9 @@ export default function App() {
   }, []);
 
   const handleStart = () => {
+    if (loadingVisibleRef.current) {
+      return;
+    }
     if (!canStartGame(Boolean(userRef.current), isGuestRef.current)) {
       engineRef.current?.playUiClick();
       return;
@@ -922,7 +933,9 @@ export default function App() {
       <div
         ref={mountRef}
         data-testid="game-canvas-container"
-        className="absolute inset-0 h-full w-full touch-none"
+        className={`absolute inset-0 h-full w-full touch-none transition-opacity duration-300 ${
+          loadingVisible && !loadingFading ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
       />
       {/* Subtle cinematic vignette framing (pure CSS, zero GPU blur cost) */}
       <div
@@ -930,7 +943,7 @@ export default function App() {
         className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(7,20,38,0.28)_100%)]"
       />
 
-      {gameState === 'title' && (
+      {gameState === 'title' && (!loadingVisible || loadingFading) && (
         <TitleScreen
           bestDistance={progress.bestDistance}
           bestScore={progress.bestScore}

@@ -41,6 +41,20 @@ export function invalidateModelTextureCaches(): void {
   }
 }
 
+function markTreeShared(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) {
+      if (mesh.geometry) markShared(mesh.geometry);
+      if (Array.isArray(mesh.material)) {
+        for (let i = 0; i < mesh.material.length; i++) markShared(mesh.material[i]);
+      } else if (mesh.material) {
+        markShared(mesh.material);
+      }
+    }
+  });
+}
+
 export interface RabbitSledRig {
   root: THREE.Group;
   sledGroup: THREE.Group;
@@ -3021,6 +3035,11 @@ export function createNepaliGate(textures: ProceduralTextureSet, width = 8.4): T
   return group;
 }
 
+const _nepaliHouseProtoCache = new Map<string, THREE.Group>();
+_sharedCacheResetters.push(() => {
+  _nepaliHouseProtoCache.clear();
+});
+
 export function createNepaliHouse(
   textures: ProceduralTextureSet,
   width = 5.4,
@@ -3028,6 +3047,11 @@ export function createNepaliHouse(
   roofY = 3.2,
   roadsideDecor = false
 ): THREE.Group {
+  const cacheKey = `${width}_${length}_${roofY}_${roadsideDecor ? 1 : 0}`;
+  const cached = _nepaliHouseProtoCache.get(cacheKey);
+  if (cached) {
+    return cached.clone(true);
+  }
   const group = new THREE.Group();
   const wallMat = new THREE.MeshStandardMaterial({ color: 0xf4e8d6, roughness: 0.86 });
   const brickBaseMat = new THREE.MeshStandardMaterial({
@@ -3280,7 +3304,9 @@ export function createNepaliHouse(
     group.add(chimneyCap);
   }
 
-  return group;
+  markTreeShared(group);
+  _nepaliHouseProtoCache.set(cacheKey, group);
+  return group.clone(true);
 }
 
 export function createChinaPalaceDeck(
@@ -3458,7 +3484,17 @@ export function createChinaPalaceDeck(
   return group;
 }
 
+const _stupaProtoCache = new Map<string, THREE.Group>();
+_sharedCacheResetters.push(() => {
+  _stupaProtoCache.clear();
+});
+
 export function createStupa(textures?: ProceduralTextureSet): THREE.Group {
+  const cacheKey = textures ? 'tex' : 'plain';
+  const cached = _stupaProtoCache.get(cacheKey);
+  if (cached) {
+    return cached.clone(true);
+  }
   const group = new THREE.Group();
   const whiteMat = new THREE.MeshStandardMaterial({
     color: 0xf8fafc,
@@ -3520,7 +3556,9 @@ export function createStupa(textures?: ProceduralTextureSet): THREE.Group {
   pinnacle.position.y = 4.28;
   group.add(pinnacle);
 
-  return group;
+  markTreeShared(group);
+  _stupaProtoCache.set(cacheKey, group);
+  return group.clone(true);
 }
 
 interface HaystackCache {
@@ -6604,7 +6642,16 @@ export function createHimalayanMountainRange(textures?: ProceduralTextureSet): T
   return group;
 }
 
+const _phewaBoatProtoCache = new Map<number, THREE.Group>();
+_sharedCacheResetters.push(() => {
+  _phewaBoatProtoCache.clear();
+});
+
 export function createPhewaBoat(textures: ProceduralTextureSet, hullColor = 0x0284c7): THREE.Group {
+  const cached = _phewaBoatProtoCache.get(hullColor);
+  if (cached) {
+    return cached.clone(true);
+  }
   const group = new THREE.Group();
   const hullMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlankMap,
@@ -6659,7 +6706,9 @@ export function createPhewaBoat(textures: ProceduralTextureSet, hullColor = 0x02
   oar.position.set(-0.22, 0.39, 0.15);
   group.add(oar);
 
-  return group;
+  markTreeShared(group);
+  _phewaBoatProtoCache.set(hullColor, group);
+  return group.clone(true);
 }
 
 // Drooping curved bough frond plane for realistic conifer needles and maple foliage cards
@@ -6683,6 +6732,38 @@ const _pineFrondMid = markShared(makeCurvedFrondGeo(2.05, 1.85, 0.42));
 const _pineFrondTop = markShared(makeCurvedFrondGeo(1.42, 1.32, 0.28));
 const _leafCardGeo = markShared(makeCurvedFrondGeo(2.35, 2.2, 0.36));
 
+interface TreeSharedGeos {
+  roots: THREE.CylinderGeometry;
+  trunk: THREE.CylinderGeometry;
+  branch: THREE.CylinderGeometry;
+  upperBranch: THREE.CylinderGeometry;
+  lowerCore: THREE.ConeGeometry;
+  upperCore: THREE.ConeGeometry;
+  snowCap: THREE.ConeGeometry;
+  innerHeart: THREE.DodecahedronGeometry;
+  snowMat: THREE.MeshStandardMaterial;
+}
+let _treeSharedGeos: TreeSharedGeos | null = null;
+_sharedCacheResetters.push(() => {
+  _treeSharedGeos = null;
+});
+function getTreeSharedGeos(): TreeSharedGeos {
+  if (!_treeSharedGeos) {
+    _treeSharedGeos = {
+      roots: markShared(new THREE.CylinderGeometry(0.24, 0.48, 0.65, 8)),
+      trunk: markShared(new THREE.CylinderGeometry(0.11, 0.28, 4.2, 9)),
+      branch: markShared(new THREE.CylinderGeometry(0.055, 0.11, 1.35, 6)),
+      upperBranch: markShared(new THREE.CylinderGeometry(0.04, 0.085, 1.3, 6)),
+      lowerCore: markShared(new THREE.ConeGeometry(0.95, 2.8, 8)),
+      upperCore: markShared(new THREE.ConeGeometry(0.62, 2.15, 8)),
+      snowCap: markShared(new THREE.ConeGeometry(0.68, 1.35, 7)),
+      innerHeart: markShared(new THREE.DodecahedronGeometry(0.38, 0)),
+      snowMat: markShared(new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 })),
+    };
+  }
+  return _treeSharedGeos;
+}
+
 export function createDetailedTree(
   biome: string,
   barkMat: THREE.Material,
@@ -6691,20 +6772,21 @@ export function createDetailedTree(
   frondCardMat?: THREE.Material,
   useBroadleaf = false
 ): THREE.Group {
+  const tg = getTreeSharedGeos();
   const group = new THREE.Group();
 
   // Tapered root flare + textured bark trunk + gnarled lower & upper limbs
-  const roots = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.48, 0.65, 8), barkMat);
+  const roots = new THREE.Mesh(tg.roots, barkMat);
   roots.position.y = 0.32;
   group.add(roots);
 
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.28, 4.2, 9), barkMat);
+  const trunk = new THREE.Mesh(tg.trunk, barkMat);
   trunk.position.y = 2.2;
   trunk.castShadow = true;
   group.add(trunk);
 
   [-1, 1].forEach((side, bIdx) => {
-    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.11, 1.35, 6), barkMat);
+    const branch = new THREE.Mesh(tg.branch, barkMat);
     branch.position.set(side * 0.44, 2.1 + bIdx * 0.55, (bIdx === 0 ? 1 : -1) * 0.18);
     branch.rotation.z = -side * 0.78;
     group.add(branch);
@@ -6716,11 +6798,11 @@ export function createDetailedTree(
 
   if (isConifer) {
     // Rich double-cone dark evergreen core for lush inner leaf volume
-    const lowerCore = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.8, 8), foliageMat);
+    const lowerCore = new THREE.Mesh(tg.lowerCore, foliageMat);
     lowerCore.position.y = 2.85;
     group.add(lowerCore);
 
-    const upperCore = new THREE.Mesh(new THREE.ConeGeometry(0.62, 2.15, 8), foliageMat);
+    const upperCore = new THREE.Mesh(tg.upperCore, foliageMat);
     upperCore.position.y = 4.15;
     group.add(upperCore);
 
@@ -6759,22 +6841,21 @@ export function createDetailedTree(
     }
 
     if (biome === 'everest') {
-      const snowMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 });
-      const snowCap = new THREE.Mesh(new THREE.ConeGeometry(0.68, 1.35, 7), snowMat);
+      const snowCap = new THREE.Mesh(tg.snowCap, tg.snowMat);
       snowCap.position.y = 4.65;
       group.add(snowCap);
     }
   } else {
     // Extra upper forked branches reaching deep into broadleaf crown
     [-1, 1].forEach((side, uIdx) => {
-      const upperBranch = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.085, 1.3, 6), barkMat);
+      const upperBranch = new THREE.Mesh(tg.upperBranch, barkMat);
       upperBranch.position.set(uIdx === 0 ? 0.16 : -0.16, 3.1, side * 0.36);
       upperBranch.rotation.x = side * 0.72;
       group.add(upperBranch);
     });
 
     // Subtle dark inner branch-heart shadow core (small enough to stay completely hidden behind leaves)
-    const innerHeart = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 0), foliageMat);
+    const innerHeart = new THREE.Mesh(tg.innerHeart, foliageMat);
     innerHeart.position.set(0, 3.55, 0);
     group.add(innerHeart);
 
@@ -8285,6 +8366,29 @@ function getRiverWildlifeAssets(): SharedRiverWildlifeAssets {
     nostrilGeo: markShared(new THREE.SphereGeometry(0.018, 6, 6)),
   };
   return _riverWildlifeAssets;
+}
+
+/**
+ * Prewarms all shared fish & river wildlife geometries, materials, and high-res CanvasTextures
+ * before gameplay begins so unlocking new species at 120m/250m/420m/650m/900m never hitches.
+ */
+export function getPrewarmedRiverTextures(): THREE.Texture[] {
+  const textures: THREE.Texture[] = [];
+  const fishAssets = getFishSharedAssets();
+  for (let i = 0; i < fishAssets.variants.length; i++) {
+    const v = fishAssets.variants[i];
+    if (v.bodyMat.map) textures.push(v.bodyMat.map);
+  }
+  const wa = getRiverWildlifeAssets();
+  textures.push(wa.rippleTex);
+  if (wa.turtleShellMat.map) textures.push(wa.turtleShellMat.map);
+  if (wa.turtleSkinMat.map) textures.push(wa.turtleSkinMat.map);
+  if (wa.lilyPadMat.map) textures.push(wa.lilyPadMat.map);
+  if (wa.frogBackMat.map) textures.push(wa.frogBackMat.map);
+  if (wa.otterFurMat.map) textures.push(wa.otterFurMat.map);
+  if (wa.dolphinSkinMat.map) textures.push(wa.dolphinSkinMat.map);
+  if (wa.gharialSkinMat.map) textures.push(wa.gharialSkinMat.map);
+  return textures;
 }
 
 function makeWildlifeRippleMesh(assets: SharedRiverWildlifeAssets, scaleX = 1, scaleZ = 1): THREE.Mesh {

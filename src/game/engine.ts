@@ -63,6 +63,7 @@ import {
   createTownhouseBuilding,
   createWingsPickup,
   createYak,
+  getPrewarmedRiverTextures,
   invalidateModelTextureCaches,
   type CityTheme,
   type RabbitSledRig,
@@ -459,8 +460,11 @@ export class KharayoGameEngine {
   private lastTapY = 0;
   private resizeObserver: ResizeObserver;
   private disposed = false;
-  // Deferred segment GPU disposal queue so teardown never collides with spawning on the same frame
-  private pendingDisposeGroups: THREE.Group[] = [];
+  // Incremental GPU disposal queue so teardown spreads cleanly across frames with zero hitches
+  private pendingDisposeMeshes: THREE.Mesh[] = [];
+  private groundSlabGeo: THREE.BoxGeometry | null = null;
+  private curbSlabGeo: THREE.BoxGeometry | null = null;
+  private bankHillGeos = new Map<string, THREE.PlaneGeometry>();
 
   // Camera smooth tracking
   private camPos = new THREE.Vector3(0, 4.8, 9.5);
@@ -1267,8 +1271,9 @@ export class KharayoGameEngine {
     if (this.weatherMesh.instanceColor) this.weatherMesh.instanceColor.needsUpdate = true;
     this.scene.add(this.weatherMesh);
 
-    // 11. Build initial world ahead of spawn (defer shader compilation & first WebGL draw until gameplay starts)
+    // 11. Build initial world ahead of spawn & prewarm river wildlife GPU textures so unlocks never hitch
     this.resetWorld();
+    this.prewarmRiverTextures();
 
     // 12. ResizeObserver & Event Listeners
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -1282,6 +1287,20 @@ export class KharayoGameEngine {
     // Start frame loop
     this.lastTimeMs = performance.now();
     this.scheduleNextFrame();
+  }
+
+  private prewarmRiverTextures(): void {
+    if (this.disposed || this.isGlLost()) return;
+    try {
+      const textures = getPrewarmedRiverTextures();
+      if (typeof this.renderer.initTexture === 'function') {
+        for (let i = 0; i < textures.length; i++) {
+          this.renderer.initTexture(textures[i]);
+        }
+      }
+    } catch {
+      // Safe fallback if driver rejects early upload
+    }
   }
 
   private isGlLost(): boolean {
@@ -1345,6 +1364,7 @@ export class KharayoGameEngine {
     this.lumbiniWaterMat.needsUpdate = true;
     this.skyMat.needsUpdate = true;
     this.renderer.shadowMap.needsUpdate = true;
+    this.prewarmRiverTextures();
     if (this.gameState !== 'title') {
       this.safeRender();
     }
@@ -1843,26 +1863,65 @@ export class KharayoGameEngine {
     return this.audio.isMuted();
   }
 
+  private disposeSingleMesh(mesh: THREE.Mesh): void {
+    if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
+      (mesh as THREE.InstancedMesh).dispose();
+    }
+    const geo = mesh.geometry;
+    if (geo && !geo.userData?.shared && !this.sharedGeos.has(geo)) {
+      geo.dispose();
+    }
+    const mat = mesh.material;
+    if (Array.isArray(mat)) {
+      for (let i = 0; i < mat.length; i++) {
+        const m = mat[i];
+        if (m && !m.userData?.shared && !this.sharedMats.has(m)) m.dispose();
+      }
+    } else if (mat && !mat.userData?.shared && !this.sharedMats.has(mat)) {
+      mat.dispose();
+    }
+  }
+
+  private enqueueDisposeTree(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const isInstanced = Boolean((mesh as THREE.InstancedMesh).isInstancedMesh);
+      const geo = mesh.geometry;
+      const hasDisposableGeo = Boolean(geo && !geo.userData?.shared && !this.sharedGeos.has(geo));
+      const mat = mesh.material;
+      let hasDisposableMat = false;
+      if (Array.isArray(mat)) {
+        for (let i = 0; i < mat.length; i++) {
+          const m = mat[i];
+          if (m && !m.userData?.shared && !this.sharedMats.has(m)) {
+            hasDisposableMat = true;
+            break;
+          }
+        }
+      } else if (mat && !mat.userData?.shared && !this.sharedMats.has(mat)) {
+        hasDisposableMat = true;
+      }
+      if (isInstanced || hasDisposableGeo || hasDisposableMat) {
+        this.pendingDisposeMeshes.push(mesh);
+      }
+    });
+  }
+
+  private flushDisposeQueue(limit = Infinity): void {
+    let count = 0;
+    while (this.pendingDisposeMeshes.length > 0 && count < limit) {
+      const mesh = this.pendingDisposeMeshes.pop()!;
+      this.disposeSingleMesh(mesh);
+      count++;
+    }
+  }
+
   private disposeObjectTree(root: THREE.Object3D): void {
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.isMesh) {
-        if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
-          (mesh as THREE.InstancedMesh).dispose();
-        }
-        const geo = mesh.geometry;
-        if (geo && !geo.userData?.shared && !this.sharedGeos.has(geo)) {
-          geo.dispose();
-        }
-        const mat = mesh.material;
-        if (Array.isArray(mat)) {
-          for (let i = 0; i < mat.length; i++) {
-            const m = mat[i];
-            if (m && !m.userData?.shared && !this.sharedMats.has(m)) m.dispose();
-          }
-        } else if (mat && !mat.userData?.shared && !this.sharedMats.has(mat)) {
-          mat.dispose();
-        }
+        this.disposeSingleMesh(mesh);
       }
     });
   }
@@ -1874,10 +1933,7 @@ export class KharayoGameEngine {
       this.disposeObjectTree(seg.group);
     }
     this.builtSegments = [];
-    for (const g of this.pendingDisposeGroups) {
-      this.disposeObjectTree(g);
-    }
-    this.pendingDisposeGroups = [];
+    this.flushDisposeQueue();
     this.nextSegmentIndex = 0;
 
     this.px = 0;
@@ -2105,7 +2161,12 @@ export class KharayoGameEngine {
         group.add(bridgeGroup);
       }
     } else {
-      const ground = new THREE.Mesh(new THREE.BoxGeometry(trackWidth, 2, SEGMENT_LENGTH), groundMat);
+      if (!this.groundSlabGeo) {
+        this.groundSlabGeo = new THREE.BoxGeometry(trackWidth, 2, SEGMENT_LENGTH);
+        this.groundSlabGeo.userData.shared = true;
+        this.sharedGeos.add(this.groundSlabGeo);
+      }
+      const ground = new THREE.Mesh(this.groundSlabGeo, groundMat);
       ground.position.set(0, -1, zCenter);
       ground.receiveShadow = true;
       group.add(ground);
@@ -2114,72 +2175,85 @@ export class KharayoGameEngine {
     // Undulating Sculpted Hillsides + Natural Shorelines + Urban Concrete Sidewalk Curbs
     [-1, 1].forEach((side) => {
       if (isCityCorridor || biome === 'kathmandu' || biome === 'china' || biome === 'america' || biome === 'india') {
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.3, SEGMENT_LENGTH), this.stoneEdgeMat);
+        if (!this.curbSlabGeo) {
+          this.curbSlabGeo = new THREE.BoxGeometry(1.35, 0.3, SEGMENT_LENGTH);
+          this.curbSlabGeo.userData.shared = true;
+          this.sharedGeos.add(this.curbSlabGeo);
+        }
+        const curb = new THREE.Mesh(this.curbSlabGeo, this.stoneEdgeMat);
         curb.position.set(side * (TRACK_HALF_WIDTH + 1.55), 0.14, zCenter);
         curb.receiveShadow = true;
         group.add(curb);
       }
 
-      // Sculpted rolling hillside dipping naturally into damp pebble/earth bank at water edge
-      const hillGeo = new THREE.PlaneGeometry(26, SEGMENT_LENGTH, 8, 10);
-      hillGeo.rotateX(-Math.PI / 2);
-      const pos = hillGeo.attributes.position;
-      const useVertColors =
-        !isCityCorridor &&
-        (biome === 'lake' ||
-          biome === 'pokhara' ||
-          biome === 'everest' ||
-          biome === 'chitwan' ||
-          biome === 'lumbini' ||
-          biome === 'china' ||
-          biome === 'america' ||
-          biome === 'india');
-      const vCols = useVertColors ? new Float32Array(pos.count * 3) : null;
+      // Reuse sculpted rolling hillside geometries (4 undulating variants per biome & side) with zero runtime normal recomputation
+      const hillVariant = idx & 3;
+      const hillKey = `${isCityCorridor ? 'flat' : biome}_${side}_${hillVariant}`;
+      let hillGeo = this.bankHillGeos.get(hillKey);
+      if (!hillGeo) {
+        hillGeo = new THREE.PlaneGeometry(26, SEGMENT_LENGTH, 8, 10);
+        hillGeo.rotateX(-Math.PI / 2);
+        const pos = hillGeo.attributes.position;
+        const useVertColors =
+          !isCityCorridor &&
+          (biome === 'lake' ||
+            biome === 'pokhara' ||
+            biome === 'everest' ||
+            biome === 'chitwan' ||
+            biome === 'lumbini' ||
+            biome === 'china' ||
+            biome === 'america' ||
+            biome === 'india');
+        const vCols = useVertColors ? new Float32Array(pos.count * 3) : null;
 
-      for (let v = 0; v < pos.count; v++) {
-        const vx = pos.getX(v);
-        const vz = pos.getZ(v);
-        const distOut = Math.max(0, side * vx + 13) / 26;
-        const shoreDip = distOut < 0.06 ? -0.18 : 0;
-        const undulate =
-          Math.sin(vz * 0.18 + idx * 1.3 + side) * 0.95 * distOut +
-          Math.cos(vx * 0.25 - vz * 0.12) * 0.42 * distOut;
-        const slopeRise = isCityCorridor
-          ? 0.14
-          : shoreDip + Math.pow(distOut, 1.15) * 5.8 + undulate;
-        pos.setY(v, slopeRise);
+        for (let v = 0; v < pos.count; v++) {
+          const vx = pos.getX(v);
+          const vz = pos.getZ(v);
+          const distOut = Math.max(0, side * vx + 13) / 26;
+          const shoreDip = distOut < 0.06 ? -0.18 : 0;
+          const undulate =
+            Math.sin(vz * 0.18 + hillVariant * 1.3 + side) * 0.95 * distOut +
+            Math.cos(vx * 0.25 - vz * 0.12) * 0.42 * distOut;
+          const slopeRise = isCityCorridor
+            ? 0.14
+            : shoreDip + Math.pow(distOut, 1.15) * 5.8 + undulate;
+          pos.setY(v, slopeRise);
 
-        if (vCols) {
-          if (isCityCorridor) {
-            _colorTmp.setHex(0x64748b);
-          } else if (biome === 'lake') {
-            _colorTmp.copy(_bcDampMud);
-            _colorTmp.lerp(_bcMossTurf, THREE.MathUtils.clamp((distOut - 0.04) / 0.14, 0, 1));
-            _colorTmp.lerp(_bcSunlitHill, THREE.MathUtils.clamp((distOut - 0.18) / 0.55, 0, 1));
-          } else if (biome === 'everest') {
-            _colorTmp.copy(_bcIceBlue).lerp(_bcSnowWhite, THREE.MathUtils.clamp(distOut / 0.45, 0, 1));
-          } else if (biome === 'chitwan') {
-            _colorTmp.copy(_bcChitwanSand).lerp(_bcChitwanJungle, THREE.MathUtils.clamp((distOut - 0.08) / 0.3, 0, 1));
-          } else if (biome === 'lumbini') {
-            _colorTmp.copy(_bcDampMud).lerp(_bcLumbiniGrass, THREE.MathUtils.clamp(distOut / 0.28, 0, 1));
-          } else if (biome === 'china') {
-            _colorTmp.copy(_bcChinaJade).lerp(_bcChinaGold, THREE.MathUtils.clamp(distOut / 0.55, 0, 1));
-          } else if (biome === 'america') {
-            _colorTmp.copy(_bcAmericaSand).lerp(_bcAmericaMesa, THREE.MathUtils.clamp(distOut / 0.5, 0, 1));
-          } else if (biome === 'india') {
-            _colorTmp.copy(_bcIndiaEarth).lerp(_bcIndiaGarden, THREE.MathUtils.clamp(distOut / 0.42, 0, 1));
-          } else {
-            _colorTmp.copy(_bcPokharaBase).lerp(_bcPokharaTop, THREE.MathUtils.clamp(distOut / 0.35, 0, 1));
+          if (vCols) {
+            if (isCityCorridor) {
+              _colorTmp.setHex(0x64748b);
+            } else if (biome === 'lake') {
+              _colorTmp.copy(_bcDampMud);
+              _colorTmp.lerp(_bcMossTurf, THREE.MathUtils.clamp((distOut - 0.04) / 0.14, 0, 1));
+              _colorTmp.lerp(_bcSunlitHill, THREE.MathUtils.clamp((distOut - 0.18) / 0.55, 0, 1));
+            } else if (biome === 'everest') {
+              _colorTmp.copy(_bcIceBlue).lerp(_bcSnowWhite, THREE.MathUtils.clamp(distOut / 0.45, 0, 1));
+            } else if (biome === 'chitwan') {
+              _colorTmp.copy(_bcChitwanSand).lerp(_bcChitwanJungle, THREE.MathUtils.clamp((distOut - 0.08) / 0.3, 0, 1));
+            } else if (biome === 'lumbini') {
+              _colorTmp.copy(_bcDampMud).lerp(_bcLumbiniGrass, THREE.MathUtils.clamp(distOut / 0.28, 0, 1));
+            } else if (biome === 'china') {
+              _colorTmp.copy(_bcChinaJade).lerp(_bcChinaGold, THREE.MathUtils.clamp(distOut / 0.55, 0, 1));
+            } else if (biome === 'america') {
+              _colorTmp.copy(_bcAmericaSand).lerp(_bcAmericaMesa, THREE.MathUtils.clamp(distOut / 0.5, 0, 1));
+            } else if (biome === 'india') {
+              _colorTmp.copy(_bcIndiaEarth).lerp(_bcIndiaGarden, THREE.MathUtils.clamp(distOut / 0.42, 0, 1));
+            } else {
+              _colorTmp.copy(_bcPokharaBase).lerp(_bcPokharaTop, THREE.MathUtils.clamp(distOut / 0.35, 0, 1));
+            }
+            vCols[v * 3] = _colorTmp.r;
+            vCols[v * 3 + 1] = _colorTmp.g;
+            vCols[v * 3 + 2] = _colorTmp.b;
           }
-          vCols[v * 3] = _colorTmp.r;
-          vCols[v * 3 + 1] = _colorTmp.g;
-          vCols[v * 3 + 2] = _colorTmp.b;
         }
+        if (vCols) {
+          hillGeo.setAttribute('color', new THREE.BufferAttribute(vCols, 3));
+        }
+        hillGeo.computeVertexNormals();
+        hillGeo.userData.shared = true;
+        this.sharedGeos.add(hillGeo);
+        this.bankHillGeos.set(hillKey, hillGeo);
       }
-      if (vCols) {
-        hillGeo.setAttribute('color', new THREE.BufferAttribute(vCols, 3));
-      }
-      hillGeo.computeVertexNormals();
 
       const bank = new THREE.Mesh(hillGeo, isCityCorridor ? this.citySidewalkMat : this.bankMats[biome]);
       bank.position.set(side * (TRACK_HALF_WIDTH + 13.2), 0.02, zCenter);
@@ -5049,20 +5123,19 @@ export class KharayoGameEngine {
     this.warningMats.car.opacity = warnPulse * 0.9;
     this.warningMats.bike.opacity = warnPulse * 0.9;
 
-    // Stream endless segments & decouple GPU buffer disposal onto non-spawn frames to avoid hitches
+    // Stream endless segments & amortize GPU buffer disposal across frames (zero single-frame hitches)
     while (this.builtSegments.length > 0 && this.builtSegments[0].spec.zEnd > this.pz + 38) {
       const old = this.builtSegments.shift()!;
       this.scene.remove(old.group);
-      this.pendingDisposeGroups.push(old.group);
+      this.enqueueDisposeTree(old.group);
     }
     let spawnedThisFrame = false;
     while (this.builtSegments.length < 6) {
       this.spawnNextSegment();
       spawnedThisFrame = true;
     }
-    if (!spawnedThisFrame && this.pendingDisposeGroups.length > 0) {
-      const toDispose = this.pendingDisposeGroups.shift()!;
-      this.disposeObjectTree(toDispose);
+    if (!spawnedThisFrame && this.pendingDisposeMeshes.length > 0) {
+      this.flushDisposeQueue(16);
     }
 
     // Keep distant Himalayan range, sky dome & directional shadow box centered with player Z
@@ -5337,10 +5410,10 @@ export class KharayoGameEngine {
       this.disposeObjectTree(seg.group);
     }
     this.builtSegments = [];
-    for (const g of this.pendingDisposeGroups) {
-      this.disposeObjectTree(g);
-    }
-    this.pendingDisposeGroups = [];
+    this.flushDisposeQueue();
+    this.bankHillGeos.clear();
+    this.groundSlabGeo = null;
+    this.curbSlabGeo = null;
     this.disposeObjectTree(this.rabbitRig.root);
     invalidateModelTextureCaches();
     this.envRenderTarget?.dispose();
