@@ -141,6 +141,8 @@ export interface HazardWarningSpec {
   distanceM: number;
 }
 
+export type DemonChaseState = 'far' | 'close' | 'caught';
+
 export interface HudSnapshot {
   distance: number;
   bestDistance: number;
@@ -149,6 +151,10 @@ export interface HudSnapshot {
   combo: number;
   hearts: number;
   maxHearts: number;
+  demonState: DemonChaseState;
+  demonCloseSec: number;
+  demonCloseDurationSec: number;
+  demonIntroActive?: boolean;
   boostCharge: number; // 0 to 1
   isBoosting: boolean;
   boostRemainingSec: number;
@@ -188,7 +194,7 @@ export interface RunSummary {
   maxCombo: number;
   nearMissCount: number;
   isNewBest: boolean;
-  causeOfEnd: 'obstacles' | 'chasm';
+  causeOfEnd: 'obstacles' | 'chasm' | 'demon';
   lastHitObstacleKind?: ObstacleKind | null;
   lastHitSpeedKmh?: number;
   topSpeedKmh?: number;

@@ -2,6 +2,7 @@ import type {
   BiomeType,
   CharacterId,
   CollectibleSpec,
+  DemonChaseState,
   DiamondPackItem,
   EquipmentKind,
   GameSettings,
@@ -66,6 +67,89 @@ export const MAX_HEARTS = 3;
 export const HEART_FIRST_SEGMENT = 12; // first heart waits until ~575m into the run
 export const HEART_MIN_SEGMENT_GAP = 12; // minimum 12 full segments (~575m) between hearts
 export const HEART_SPAWN_CHANCE = 0.42; // only spawns occasionally when injured
+export const DEMON_CLOSE_DURATION_SEC = 5.2; // crisp chase window before the demon retreats back
+export const DEMON_INTRO_SEC = 2.4; // brief opening chase beat so players immediately spot the demon
+export const DEMON_EAT_DURATION_SEC = 2.35; // dramatic fire-breath roast & char beat before Game Over modal
+export const DEMON_FAR_OFFSET_Z = 11.2; // tucked behind camera while running cleanly
+export const DEMON_INTRO_OFFSET_Z = 3.15; // looming visibly at the start of every run
+export const DEMON_CLOSE_OFFSET_Z = 2.35; // right on the player's tail after 1 stumble
+
+export interface DragonFireState {
+  isBreathing: boolean;
+  intensity: number; // 0..1 flame jet power & length
+  charLevel: number; // 0..1 how blackened/charred the hero is
+  smokeIntensity: number; // 0..1 rising dark soot smoke off charred hero
+}
+
+/**
+ * Computes dragon mouth fire-breath intensity and hero charring progress.
+ * - During 'close' chase (when not slowed): pulsing menacing flame bursts from the dragon's mouth.
+ * - During 'caught' finale: brief inhale (0..0.18), roaring fire blast roasting hero black (0.18..0.68),
+ *   then smoking charred hero cooldown (0.68..1.0).
+ */
+export function computeDragonFireState(
+  state: DemonChaseState,
+  progress: number,
+  elapsedSec: number,
+  isSlowed: boolean
+): DragonFireState {
+  if (state === 'caught') {
+    const p = Math.min(1, Math.max(0, progress));
+    if (p < 0.16) {
+      // Deep inhale glow inside jaws before unleashing the torrent
+      const t = p / 0.16;
+      return {
+        isBreathing: t > 0.35,
+        intensity: t * 0.28,
+        charLevel: 0,
+        smokeIntensity: 0,
+      };
+    }
+    if (p < 0.72) {
+      const blastT = (p - 0.16) / 0.56;
+      const envelope =
+        blastT < 0.14
+          ? blastT / 0.14
+          : blastT > 0.84
+          ? Math.max(0.25, (1 - blastT) / 0.16)
+          : 1.0;
+      const charProgress = Math.min(1, Math.max(0, (blastT - 0.14) / 0.58));
+      return {
+        isBreathing: true,
+        intensity: Math.min(1, 0.25 + envelope * 0.75),
+        charLevel: charProgress,
+        smokeIntensity: Math.min(1, charProgress * 1.15),
+      };
+    }
+    // Smoldering finale: dragon eases off fire, hero stays completely charred black & smoking!
+    const coolT = (p - 0.72) / 0.28;
+    return {
+      isBreathing: coolT < 0.35,
+      intensity: Math.max(0, (1 - coolT * 2.6) * 0.28),
+      charLevel: 1,
+      smokeIntensity: 1,
+    };
+  }
+
+  if (state === 'close' && !isSlowed) {
+    // Rhythmic aggressive flame jets from the chasing dragon's roaring mouth
+    const wave = Math.sin(elapsedSec * 3.1);
+    const pulse = Math.max(0, (wave + 0.25) / 1.25);
+    return {
+      isBreathing: pulse > 0.18,
+      intensity: pulse * 0.68,
+      charLevel: 0,
+      smokeIntensity: 0,
+    };
+  }
+
+  return {
+    isBreathing: false,
+    intensity: 0,
+    charLevel: 0,
+    smokeIntensity: 0,
+  };
+}
 
 export const BIOME_LABELS: Record<BiomeType, string> = {
   lake: 'Nepal · Pokhara',
@@ -641,8 +725,8 @@ export const CHARACTER_POWER_PROFILES: Readonly<Record<CharacterId, CharacterPow
   dog: {
     id: 'dog',
     powerName: 'Guardian Spirit',
-    shortBadge: '4 HEARTS',
-    summary: '4 max hearts & +35% longer shield bubble',
+    shortBadge: 'FAST ESCAPE',
+    summary: 'Demon drops back 30% faster & +35% longer shield',
     accentHex: '#d97706',
     speedMultiplier: 1.0,
     jumpMultiplier: 1.0,
@@ -769,6 +853,161 @@ export function shouldSpawnHeartPickup(
     return false;
   }
   return rng() < HEART_SPAWN_CHANCE;
+}
+
+export interface DemonHitOutcome {
+  nextState: DemonChaseState;
+  shieldAbsorbed: boolean;
+  remainingShieldSec: number;
+  grantedInvulnSec: number;
+  closeTimerSec: number;
+  caught: boolean;
+}
+
+/**
+ * Pure Subway Surfers-style chase hit resolver:
+ * - Active shield absorbs the hit and keeps the demon at bay.
+ * - First unprotected hit brings the demon right behind the player ('close').
+ * - Second unprotected hit while 'close' catches & eats the player ('caught').
+ */
+export function evaluateDemonChaseOnHit(
+  currentState: DemonChaseState,
+  shieldTimerSec: number,
+  closeDurationSec = DEMON_CLOSE_DURATION_SEC
+): DemonHitOutcome {
+  if (shieldTimerSec > 0) {
+    return {
+      nextState: currentState,
+      shieldAbsorbed: true,
+      remainingShieldSec: 0,
+      grantedInvulnSec: 1.4,
+      closeTimerSec: 0,
+      caught: false,
+    };
+  }
+  if (currentState === 'close') {
+    return {
+      nextState: 'caught',
+      shieldAbsorbed: false,
+      remainingShieldSec: 0,
+      grantedInvulnSec: 0,
+      closeTimerSec: 0,
+      caught: true,
+    };
+  }
+  return {
+    nextState: 'close',
+    shieldAbsorbed: false,
+    remainingShieldSec: 0,
+    grantedInvulnSec: INVULNERABILITY_SEC,
+    closeTimerSec: Math.max(2, closeDurationSec),
+    caught: false,
+  };
+}
+
+/**
+ * Advances the close-chase timer while the player runs cleanly.
+ * When it reaches 0, the demon falls back behind the camera ('far').
+ */
+export function advanceDemonChaseTimer(
+  state: DemonChaseState,
+  timerSec: number,
+  dt: number
+): { nextState: DemonChaseState; nextTimerSec: number; escaped: boolean } {
+  if (state !== 'close') {
+    return { nextState: state, nextTimerSec: 0, escaped: false };
+  }
+  const nextTimer = Math.max(0, timerSec - Math.max(0, dt));
+  if (nextTimer <= 0) {
+    return { nextState: 'far', nextTimerSec: 0, escaped: true };
+  }
+  return { nextState: 'close', nextTimerSec: nextTimer, escaped: false };
+}
+
+/**
+ * Returns the desired world Z offset behind the player for the chaser demon.
+ */
+export function computeDemonTargetOffsetZ(
+  state: DemonChaseState,
+  introRemainingSec: number,
+  eatProgress = 0
+): number {
+  if (state === 'caught') {
+    const p = Math.max(0, Math.min(1, eatProgress));
+    return DEMON_CLOSE_OFFSET_Z * (1 - p) + 0.55 * p;
+  }
+  if (state === 'close') {
+    return DEMON_CLOSE_OFFSET_Z;
+  }
+  if (introRemainingSec > 0) {
+    return DEMON_INTRO_OFFSET_Z;
+  }
+  return DEMON_FAR_OFFSET_Z;
+}
+
+export type DemonHazardKind = 'boulder' | 'fish';
+
+export interface DemonHazardOutcome {
+  slowed: boolean;
+  kind: DemonHazardKind | null;
+  slowDurationSec: number;
+  cooldownSec: number;
+  pushBackZ: number;
+  nextCloseTimerSec: number;
+  stumbleTilt: number;
+}
+
+/**
+ * Pure check for when the chasing demon clips a rock (dhunga / boulder) or fish (macha).
+ * The demon stumbles, gets pushed further back, slows down, and retreats sooner.
+ */
+export function evaluateDemonHazardSlowdown(
+  state: DemonChaseState,
+  cooldownSec: number,
+  currentCloseTimerSec: number,
+  hazardKind: DemonHazardKind,
+  demonX: number,
+  demonZ: number,
+  hazardX: number,
+  hazardZ: number,
+  hitRadius: number
+): DemonHazardOutcome {
+  if (state === 'caught' || cooldownSec > 0) {
+    return {
+      slowed: false,
+      kind: null,
+      slowDurationSec: 0,
+      cooldownSec: Math.max(0, cooldownSec),
+      pushBackZ: 0,
+      nextCloseTimerSec: currentCloseTimerSec,
+      stumbleTilt: 0,
+    };
+  }
+  const dx = demonX - hazardX;
+  const dz = demonZ - hazardZ;
+  const r = Math.max(0.5, hitRadius);
+  if (dx * dx + dz * dz > r * r) {
+    return {
+      slowed: false,
+      kind: null,
+      slowDurationSec: 0,
+      cooldownSec: 0,
+      pushBackZ: 0,
+      nextCloseTimerSec: currentCloseTimerSec,
+      stumbleTilt: 0,
+    };
+  }
+  const isRock = hazardKind === 'boulder';
+  const bonusEscape = isRock ? 1.35 : 1.0;
+  return {
+    slowed: true,
+    kind: hazardKind,
+    slowDurationSec: isRock ? 1.55 : 1.25,
+    cooldownSec: isRock ? 0.95 : 0.85,
+    pushBackZ: isRock ? 2.4 : 1.9,
+    nextCloseTimerSec: state === 'close' ? Math.max(0.25, currentCloseTimerSec - bonusEscape) : currentCloseTimerSec,
+    stumbleTilt: isRock ? 0.48 : 0.36,
+  };
 }
 
 /**
@@ -1217,6 +1456,176 @@ export function resolveRoofWallCollision(
 
 function clampTrackX(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
+}
+
+export interface GatePillarSpec {
+  x: number;
+  z: number;
+  radius: number;
+  height: number;
+}
+
+export interface BridgeRailCollisionOutcome {
+  hitRail: boolean;
+  shouldTakeHit: boolean;
+  resolvedX: number;
+  bounceDir: number;
+  impactX: number;
+}
+
+/**
+ * Prevents the player from clipping sideways through suspension bridge (pul) railings and wooden pylons.
+ * - While on the bridge deck below handrail height, steering into left/right cables clamps the player
+ *   safely on the deck and reports a side collision bounce.
+ * - While outside the bridge below handrail height, steering sideways into the exterior pylons/cables
+ *   deflects the player outward and reports a collision bounce.
+ * - Jumping cleanly above the top handrail cable (py >= 1.55) clears it freely.
+ */
+export function resolveBridgeRailCollision(
+  prevPx: number,
+  px: number,
+  py: number,
+  pz: number,
+  playerRadius: number,
+  segments: readonly TrackSegmentSpec[],
+  invulnTimer: number
+): BridgeRailCollisionOutcome {
+  const railTopY = 1.55;
+  let resolvedX = px;
+  if (py >= railTopY) {
+    return { hitRail: false, shouldTakeHit: false, resolvedX, bounceDir: 0, impactX: px };
+  }
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (
+      !seg.hasChasm ||
+      seg.bridgeX === undefined ||
+      seg.bridgeWidth === undefined ||
+      seg.chasmZStart === undefined ||
+      seg.chasmZEnd === undefined
+    ) {
+      continue;
+    }
+
+    // Bridge deck & pylons extend ~1.3m beyond each chasm edge
+    if (pz > seg.chasmZStart + 1.15 || pz < seg.chasmZEnd - 1.15) continue;
+
+    const bridgeHalf = seg.bridgeWidth * 0.5;
+    const innerLimit = bridgeHalf - playerRadius * 0.55;
+    const outerLimit = bridgeHalf + playerRadius * 0.55;
+    const prevRelX = prevPx - seg.bridgeX;
+    const relX = resolvedX - seg.bridgeX;
+
+    // Case 1: Riding ON the bridge deck and steering sideways into left/right railing cable
+    if (Math.abs(prevRelX) <= innerLimit + 0.3) {
+      if (Math.abs(relX) > innerLimit) {
+        const side = relX >= 0 ? 1 : -1;
+        resolvedX = seg.bridgeX + side * innerLimit;
+        return {
+          hitRail: true,
+          shouldTakeHit: invulnTimer <= 0,
+          resolvedX,
+          bounceDir: -side,
+          impactX: seg.bridgeX + side * bridgeHalf,
+        };
+      }
+    } else if (Math.abs(relX) < outerLimit) {
+      // Case 2: Outside the bridge and steering sideways into exterior bridge pylon/cable
+      const side = prevRelX >= 0 ? 1 : -1;
+      resolvedX = seg.bridgeX + side * outerLimit;
+      return {
+        hitRail: true,
+        shouldTakeHit: invulnTimer <= 0,
+        resolvedX,
+        bounceDir: side,
+        impactX: seg.bridgeX + side * bridgeHalf,
+      };
+    }
+  }
+
+  return { hitRail: false, shouldTakeHit: false, resolvedX, bounceDir: 0, impactX: px };
+}
+
+export interface GatePillarCollisionOutcome {
+  hitPillar: GatePillarSpec | null;
+  shouldTakeHit: boolean;
+  resolvedX: number;
+  bounceDir: number;
+}
+
+/**
+ * Checks collision against solid stone/timber pillars on country archway gates so players cannot
+ * clip sideways through them when hugging the left or right edges of the corridor.
+ */
+export function resolveGatePillarCollision(
+  px: number,
+  py: number,
+  pz: number,
+  playerRadius: number,
+  pillars: readonly GatePillarSpec[],
+  invulnTimer: number
+): GatePillarCollisionOutcome {
+  let resolvedX = px;
+
+  for (let i = 0; i < pillars.length; i++) {
+    const p = pillars[i];
+    if (py >= p.height) continue;
+    const combinedR = playerRadius + p.radius;
+    const dz = Math.abs(pz - p.z);
+    if (dz >= combinedR) continue;
+    const dx = resolvedX - p.x;
+    if (Math.abs(dx) >= combinedR) continue;
+
+    // Push player cleanly toward center corridor
+    const bounceDir = p.x >= 0 ? -1 : 1;
+    resolvedX = clampTrackX(p.x + bounceDir * (combinedR + 0.08), -TRACK_HALF_WIDTH, TRACK_HALF_WIDTH);
+    return {
+      hitPillar: p,
+      shouldTakeHit: invulnTimer <= 0,
+      resolvedX,
+      bounceDir,
+    };
+  }
+
+  return { hitPillar: null, shouldTakeHit: false, resolvedX, bounceDir: 0 };
+}
+
+export interface TrackSideWallBounceOutcome {
+  resolvedX: number;
+  newVx: number;
+  bounced: boolean;
+  side: number;
+}
+
+/**
+ * Gives the outer corridor curbs/banks crisp physical bounce recoil instead of silent clamping
+ * when the player steers actively into the left or right edge wall.
+ */
+export function resolveTrackSideWallBounce(
+  rawPx: number,
+  vx: number,
+  halfWidth = TRACK_HALF_WIDTH
+): TrackSideWallBounceOutcome {
+  if (rawPx < -halfWidth) {
+    const pushingIntoWall = vx < -1.8;
+    return {
+      resolvedX: -halfWidth + (pushingIntoWall ? 0.14 : 0),
+      newVx: pushingIntoWall ? Math.max(3.4, Math.abs(vx) * 0.36) : vx,
+      bounced: pushingIntoWall,
+      side: -1,
+    };
+  }
+  if (rawPx > halfWidth) {
+    const pushingIntoWall = vx > 1.8;
+    return {
+      resolvedX: halfWidth - (pushingIntoWall ? 0.14 : 0),
+      newVx: pushingIntoWall ? -Math.max(3.4, Math.abs(vx) * 0.36) : vx,
+      bounced: pushingIntoWall,
+      side: 1,
+    };
+  }
+  return { resolvedX: rawPx, newVx: vx, bounced: false, side: 0 };
 }
 
 /**

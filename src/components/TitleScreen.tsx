@@ -3,10 +3,8 @@ import { CloudRain, LogIn, Play, Settings, ShoppingBag, Sun, Trophy, Volume2, Vo
 import { getCharacterPowerProfile, SHOP_CHARACTERS, SHOP_LOCATIONS, WEATHER_LABELS } from '../game/rules';
 import type { BiomeType, CharacterId, WeatherType } from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
-import heroDesktopImg from '../assets/images/title_hero_desktop_1797696936402.jpg';
-import heroMobileImg from '../assets/images/title_hero_mobile_1797696937440.jpg';
-import heroDesktopWebp from '../assets/images/title_hero_desktop.webp';
-import heroMobileWebp from '../assets/images/title_hero_mobile.webp';
+import heroDesktopImg from '../assets/images/dragon_menu_desktop_1798132292654.jpg';
+import heroMobileImg from '../assets/images/dragon_menu_mobile_1798132293631.jpg';
 
 interface TitleScreenProps {
   bestDistance: number;
@@ -74,17 +72,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden pointer-events-none bg-[#0c2d4d]"
       data-testid="title-screen"
     >
-      {/* Responsive Cover Key-Art Background (replaces live 3D scene while on Title Screen) */}
+      {/* Responsive Cover Key-Art Background featuring the Fierce Red Dragon */}
       <picture aria-hidden="true" className="pointer-events-none absolute inset-0 block h-full w-full">
-        <source media="(min-width: 640px)" srcSet={heroDesktopWebp} type="image/webp" />
         <source media="(min-width: 640px)" srcSet={heroDesktopImg} type="image/jpeg" />
-        <source srcSet={heroMobileWebp} type="image/webp" />
         <img
           src={heroMobileImg}
           alt=""
           decoding="sync"
           fetchPriority="high"
-          className="h-full w-full object-cover object-[50%_40%] sm:object-[50%_38%] select-none"
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover object-[50%_26%] sm:object-[50%_24%] select-none"
         />
       </picture>
 
@@ -242,42 +239,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
           </div>
 
-          {/* Centered Desktop Nepali Prayer-Flag Garland (kept compact so hero art stays unobstructed) */}
-          <div className="hidden sm:flex flex-col items-center absolute left-1/2 -translate-x-1/2 top-0 pointer-events-none">
-            <svg
-              viewBox="0 0 320 30"
-              className="w-[260px] h-auto -mt-1 drop-shadow-[0_3px_5px_rgba(15,23,42,0.35)]"
-              aria-hidden="true"
-            >
-              <path d="M4 4 Q160 18 316 4" fill="none" stroke="#1e293b" strokeWidth="2.2" />
-              {[
-                { x: 24, y: 7, c: '#2563eb', d: '0s' },
-                { x: 56, y: 10, c: '#f8fafc', d: '0.2s' },
-                { x: 88, y: 12, c: '#dc2626', d: '0.4s' },
-                { x: 120, y: 13, c: '#16a34a', d: '0.15s' },
-                { x: 152, y: 13.5, c: '#facc15', d: '0.35s' },
-                { x: 184, y: 13, c: '#2563eb', d: '0.5s' },
-                { x: 216, y: 12, c: '#f8fafc', d: '0.1s' },
-                { x: 248, y: 10, c: '#dc2626', d: '0.3s' },
-                { x: 280, y: 7, c: '#16a34a', d: '0.45s' },
-              ].map((f, i) => (
-                <rect
-                  key={i}
-                  x={f.x}
-                  y={f.y}
-                  width="18"
-                  height="13"
-                  rx="2"
-                  fill={f.c}
-                  stroke="#0f172a"
-                  strokeWidth="1.4"
-                  className="anim-ks-flag"
-                  style={{ animationDelay: f.d }}
-                />
-              ))}
-            </svg>
-          </div>
-
           {/* Top Right Leaderboard, Settings & Mute Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
@@ -321,38 +282,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </button>
           </div>
         </div>
-
-        {/* Mobile-only centered prayer flags + compact hero medallion row below top controls */}
-        <div className="flex sm:hidden flex-col items-center pointer-events-none">
-          <svg
-            viewBox="0 0 320 26"
-            className="w-[210px] h-auto drop-shadow-[0_2px_4px_rgba(15,23,42,0.35)]"
-            aria-hidden="true"
-          >
-            <path d="M4 3 Q160 15 316 3" fill="none" stroke="#1e293b" strokeWidth="2.2" />
-            {[
-              { x: 24, y: 6, c: '#2563eb' },
-              { x: 56, y: 9, c: '#f8fafc' },
-              { x: 88, y: 11, c: '#dc2626' },
-              { x: 120, y: 11.5, c: '#16a34a' },
-              { x: 152, y: 12, c: '#facc15' },
-              { x: 184, y: 11.5, c: '#2563eb' },
-              { x: 216, y: 11, c: '#f8fafc' },
-              { x: 248, y: 9, c: '#dc2626' },
-              { x: 280, y: 6, c: '#16a34a' },
-            ].map((f, i) => (
-              <rect key={i} x={f.x} y={f.y} width="18" height="12" rx="2" fill={f.c} stroke="#0f172a" strokeWidth="1.4" />
-            ))}
-          </svg>
-        </div>
       </div>
 
       {/* Bottom Launch Console */}
-      <div className="relative mt-auto flex flex-col items-center text-center px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-5">
+      <div className="relative mt-auto flex flex-col items-center text-center px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-3.5">
         <div className="relative flex items-center justify-center">
           <svg
             viewBox="0 0 520 228"
-            className="w-[248px] sm:w-[325px] md:w-[355px] h-auto drop-shadow-[0_10px_20px_rgba(15,23,42,0.65)]"
+            className="w-[218px] sm:w-[248px] md:w-[270px] h-auto drop-shadow-[0_10px_20px_rgba(15,23,42,0.65)]"
             role="img"
             aria-label={`Kharayo Surf — World Tour ${countryUpper}`}
           >

@@ -10,8 +10,8 @@ import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
-import heroDesktopWebp from './assets/images/title_hero_desktop.webp';
-import heroMobileWebp from './assets/images/title_hero_mobile.webp';
+import heroDesktopWebp from './assets/images/dragon_menu_desktop_1798132292654.jpg';
+import heroMobileWebp from './assets/images/dragon_menu_mobile_1798132293631.jpg';
 import type { MusicPlaybackStatus } from './game/audio';
 import { preloadCharacterImages } from './game/characterImages';
 import { KharayoGameEngine } from './game/engine';
@@ -30,6 +30,7 @@ import {
   addCoinsToBank,
   addDiamondsToBank,
   AUTO_WEATHER_INTERVAL_MS,
+  DEMON_CLOSE_DURATION_SEC,
   getDiamondPackById,
   getNextWeather,
   loadGameSettings,
@@ -83,8 +84,11 @@ const INITIAL_HUD: HudSnapshot = {
   coins: 0,
   diamonds: 0,
   combo: 1,
-  hearts: MAX_HEARTS,
-  maxHearts: MAX_HEARTS,
+  hearts: 2,
+  maxHearts: 2,
+  demonState: 'far',
+  demonCloseSec: 0,
+  demonCloseDurationSec: DEMON_CLOSE_DURATION_SEC,
   boostCharge: 0,
   isBoosting: false,
   boostRemainingSec: 0,
@@ -512,6 +516,12 @@ export default function App() {
         }
         if (params.get('diamond') === '1') {
           engine.spawnPreviewDiamond();
+        }
+        if (params.get('demon') === 'close') {
+          engine.triggerDemonClosePreview();
+        }
+        if (params.get('demon') === 'caught') {
+          engine.triggerDemonCaughtPreview();
         }
         setLoadingVisible(false);
         return;

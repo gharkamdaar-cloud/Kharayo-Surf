@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  advanceDemonChaseTimer,
   addCoinsToBank,
   addDiamondsToBank,
   BOOST_CHARGE_COIN,
@@ -8,6 +9,7 @@ import {
   checkWaterAnimalCollision,
   clampGameSettings,
   computeCoinPickupReward,
+  computeDemonTargetOffsetZ,
   computeMilestoneDiamonds,
   computeNewMilestoneDiamonds,
   computeScore,
@@ -15,12 +17,18 @@ import {
   createDefaultProgress,
   BIOME_ORDER,
   DEFAULT_GAME_SETTINGS,
+  DEMON_CLOSE_DURATION_SEC,
+  DEMON_CLOSE_OFFSET_Z,
+  DEMON_FAR_OFFSET_Z,
+  DEMON_INTRO_OFFSET_Z,
   detectUpcomingHazardWarning,
   DIAMOND_MILESTONE_INTERVAL_M,
   DIAMOND_SHOP_PACKS,
   EQUIPMENT_FIRST_SEGMENT,
   EQUIPMENT_MIN_SEGMENT_GAP,
   EQUIPMENT_ORDER,
+  evaluateDemonChaseOnHit,
+  evaluateDemonHazardSlowdown,
   evaluateJump,
   evaluateObstacleCollisions,
   formatNpr,
@@ -47,8 +55,11 @@ import {
   purchaseOrSelectCharacter,
   purchaseOrSelectLocation,
   purchaseOrSelectTube,
+  resolveBridgeRailCollision,
+  resolveGatePillarCollision,
   resolveRoofWallCollision,
   resolveSupportHeight,
+  resolveTrackSideWallBounce,
   resolveTrickyDiamondPlacement,
   RIVER_WILDLIFE_TIERS,
   ROCKET_FLIGHT_ALTITUDE,
@@ -912,6 +923,131 @@ test('resolveRoofWallCollision blocks head-on clipping, deflects side brushes, a
   const onRamp = resolveRoofWallCollision(2.4, 2.4, 1.2, zFront + 1.2, zFront + 0.1, r, [roof], true, 0);
   assert.equal(onRamp.hitRoof, null);
   assert.equal(onRamp.resolvedX, 2.4);
+});
+
+test('demon chase state machine handles shield absorb, 1st hit surge, 2nd hit catch, and clean retreat', () => {
+  // Shield absorbs hit and keeps demon state unchanged
+  const shieldFar = evaluateDemonChaseOnHit('far', 4.5, DEMON_CLOSE_DURATION_SEC);
+  assert.equal(shieldFar.shieldAbsorbed, true);
+  assert.equal(shieldFar.nextState, 'far');
+  assert.equal(shieldFar.caught, false);
+
+  const shieldClose = evaluateDemonChaseOnHit('close', 3.0, DEMON_CLOSE_DURATION_SEC);
+  assert.equal(shieldClose.shieldAbsorbed, true);
+  assert.equal(shieldClose.nextState, 'close');
+  assert.equal(shieldClose.caught, false);
+
+  // 1st unprotected hit surges demon close behind with countdown timer
+  const hit1 = evaluateDemonChaseOnHit('far', 0, DEMON_CLOSE_DURATION_SEC);
+  assert.equal(hit1.shieldAbsorbed, false);
+  assert.equal(hit1.nextState, 'close');
+  assert.equal(hit1.caught, false);
+  assert.equal(hit1.closeTimerSec, DEMON_CLOSE_DURATION_SEC);
+
+  // 2nd unprotected hit while close catches & eats the player
+  const hit2 = evaluateDemonChaseOnHit('close', 0, DEMON_CLOSE_DURATION_SEC);
+  assert.equal(hit2.shieldAbsorbed, false);
+  assert.equal(hit2.nextState, 'caught');
+  assert.equal(hit2.caught, true);
+
+  // Surviving cleanly causes the demon to drop back to 'far'
+  const midTick = advanceDemonChaseTimer('close', 4.0, 1.5);
+  assert.equal(midTick.nextState, 'close');
+  assert.equal(midTick.escaped, false);
+  assert.equal(midTick.nextTimerSec, 2.5);
+
+  const endTick = advanceDemonChaseTimer('close', 1.2, 1.5);
+  assert.equal(endTick.nextState, 'far');
+  assert.equal(endTick.escaped, true);
+  assert.equal(endTick.nextTimerSec, 0);
+
+  // Target Z offsets place demon visibly during intro, behind camera when far, tight when close, and lunging on catch
+  assert.equal(computeDemonTargetOffsetZ('far', 1.2, 0), DEMON_INTRO_OFFSET_Z);
+  assert.equal(computeDemonTargetOffsetZ('far', 0, 0), DEMON_FAR_OFFSET_Z);
+  assert.equal(computeDemonTargetOffsetZ('close', 0, 0), DEMON_CLOSE_OFFSET_Z);
+  assert.ok(computeDemonTargetOffsetZ('caught', 0, 1) < DEMON_CLOSE_OFFSET_Z);
+
+  // Shorter chase window so demon retreats cleanly instead of chasing endlessly
+  assert.ok(DEMON_CLOSE_DURATION_SEC <= 6.0);
+
+  // Demon slows down, stumbles, gets pushed back, and retreats sooner when hitting boulders or fish
+  const rockHit = evaluateDemonHazardSlowdown('close', 0, 4.0, 'boulder', 0.2, -20.0, 0.3, -20.2, 1.35);
+  assert.equal(rockHit.slowed, true);
+  assert.ok(rockHit.slowDurationSec > 1.0);
+  assert.ok(rockHit.pushBackZ > 1.5);
+  assert.ok(rockHit.nextCloseTimerSec < 4.0);
+
+  const blocked = evaluateDemonHazardSlowdown('close', 0.5, rockHit.nextCloseTimerSec, 'boulder', 0.2, -20.0, 0.3, -20.2, 1.35);
+  assert.equal(blocked.slowed, false);
+
+  const fishHit = evaluateDemonHazardSlowdown('close', 0, 3.5, 'fish', -1.0, -30.0, -0.8, -30.2, 1.25);
+  assert.equal(fishHit.slowed, true);
+  assert.ok(fishHit.pushBackZ > 1.0);
+  assert.ok(fishHit.nextCloseTimerSec < 3.5);
+
+  const miss = evaluateDemonHazardSlowdown('close', 0, 3.5, 'fish', -1.0, -30.0, 3.0, -40.0, 1.25);
+  assert.equal(miss.slowed, false);
+});
+
+test('bridge railings, gate pillars, and track side walls physically bounce side impacts without clipping', () => {
+  const seg: TrackSegmentSpec = {
+    id: 3,
+    length: 48,
+    biome: 'mustang',
+    zStart: -100,
+    zEnd: -148,
+    hasChasm: true,
+    chasmZStart: -120,
+    chasmZEnd: -134,
+    bridgeX: 2.0,
+    bridgeWidth: 3.5,
+  };
+  const r = 0.65;
+
+  // 1. On bridge deck, steering right into right railing cable stops player on deck & reports hit
+  const innerHit = resolveBridgeRailCollision(2.6, 3.8, 0.1, -127, r, [seg], 0);
+  assert.equal(innerHit.hitRail, true);
+  assert.equal(innerHit.shouldTakeHit, true);
+  assert.equal(innerHit.bounceDir, -1);
+  assert.ok(innerHit.resolvedX <= 2.0 + 1.75 - r * 0.55 + 1e-6);
+
+  // 2. Same rail hit during invuln frames -> STILL clamps inside deck, no duplicate hit
+  const innerInvuln = resolveBridgeRailCollision(2.6, 3.8, 0.1, -127, r, [seg], 0.8);
+  assert.equal(innerInvuln.hitRail, true);
+  assert.equal(innerInvuln.shouldTakeHit, false);
+
+  // 3. Outside bridge steering left into exterior pylon deflects outward left
+  const outerHit = resolveBridgeRailCollision(-1.0, 0.1, 0.1, -127, r, [seg], 0);
+  assert.equal(outerHit.hitRail, true);
+  assert.equal(outerHit.bounceDir, -1);
+  assert.ok(outerHit.resolvedX <= 2.0 - 1.75 - r * 0.55 + 1e-6);
+
+  // 4. Jumping above bridge top cable clears cleanly
+  const overRail = resolveBridgeRailCollision(2.6, 3.8, 1.85, -127, r, [seg], 0);
+  assert.equal(overRail.hitRail, false);
+
+  // 5. Gate pillar blocks side clipping and bounces inward
+  const pillars = [
+    { x: -8.78, z: -50, radius: 0.62, height: 5.6 },
+    { x: 8.78, z: -50, radius: 0.62, height: 5.6 },
+  ];
+  const leftGateHit = resolveGatePillarCollision(-8.5, 0.2, -50, r, pillars, 0);
+  assert.ok(leftGateHit.hitPillar !== null);
+  assert.equal(leftGateHit.bounceDir, 1);
+  assert.ok(leftGateHit.resolvedX > -8.5);
+  const centerPass = resolveGatePillarCollision(0, 0.2, -50, r, pillars, 0);
+  assert.equal(centerPass.hitPillar, null);
+
+  // 6. Track side wall gives physical recoil when steering hard into left/right edge
+  const rightBounce = resolveTrackSideWallBounce(9.9, 10.0, 9.5);
+  assert.equal(rightBounce.bounced, true);
+  assert.equal(rightBounce.side, 1);
+  assert.ok(rightBounce.newVx < 0);
+  assert.ok(rightBounce.resolvedX < 9.5);
+
+  const leftGentle = resolveTrackSideWallBounce(-9.6, 2.0, 9.5);
+  assert.equal(leftGentle.bounced, false);
+  assert.equal(leftGentle.resolvedX, -9.5);
 });
 
 

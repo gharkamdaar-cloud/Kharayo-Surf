@@ -158,37 +158,82 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          {/* 3 Heart Vitality Sockets */}
-          <div className="flex items-center gap-1.5" aria-label={`Hearts: ${hud.hearts} of ${hud.maxHearts}`}>
-            {Array.from({ length: hud.maxHearts }).map((_, idx) => {
-              const filled = idx < hud.hearts;
-              return (
-                <svg
-                  key={idx}
-                  viewBox="0 0 24 24"
-                  className="w-5 h-5 sm:w-6 sm:h-6 drop-shadow-[0_2px_3px_rgba(0,0,0,0.5)]"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M12 20.5s-7.5-4.7-9.2-9C1.6 8.3 3.8 5 7.1 5c1.9 0 3.7 1 4.9 2.6C13.2 6 15 5 16.9 5c3.3 0 5.5 3.3 4.3 6.5-1.7 4.3-9.2 9-9.2 9z"
-                    fill={filled ? '#f43f5e' : 'rgba(15, 23, 42, 0.55)'}
-                    stroke="#0f172a"
-                    strokeWidth="2.2"
-                    strokeLinejoin="round"
-                  />
-                  {filled && (
+          {/* Demon Chase Tension Indicator (Replaces Heart Vitality) */}
+          {(() => {
+            const isClose = hud.demonState === 'close';
+            const isCaught = hud.demonState === 'caught';
+            const closeRatio = Math.max(
+              0,
+              Math.min(1, hud.demonCloseSec / Math.max(0.1, hud.demonCloseDurationSec || 10))
+            );
+            return (
+              <div
+                data-testid="hud-demon-status"
+                aria-label={
+                  isCaught
+                    ? 'Caught by Demon'
+                    : isClose
+                    ? `Demon chasing right behind: ${hud.demonCloseSec.toFixed(1)} seconds left`
+                    : 'Demon far behind'
+                }
+                className={`inline-flex w-fit flex-col gap-1 rounded-xl px-2.5 py-1 border shadow-md transition-colors duration-200 ${
+                  isClose || isCaught
+                    ? 'bg-rose-950/90 border-rose-400/90 shadow-[0_0_16px_rgba(244,63,94,0.45)]'
+                    : 'bg-slate-950/70 border-white/15'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 whitespace-nowrap">
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={`w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0 ${isClose ? 'animate-pulse' : ''}`}
+                    aria-hidden="true"
+                  >
                     <path
-                      d="M7.2 7.8c-.9.4-1.5 1.3-1.4 2.4"
-                      stroke="#fecdd3"
+                      d="M5 3l3.5 4.2M19 3l-3.5 4.2"
+                      stroke="#fde68a"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M12 5.5c4.4 0 7.5 3.1 7.5 7.2 0 4.4-3.1 7.8-7.5 7.8s-7.5-3.4-7.5-7.8c0-4.1 3.1-7.2 7.5-7.2z"
+                      fill={isClose || isCaught ? '#ef4444' : '#991b1b'}
+                      stroke="#0f172a"
+                      strokeWidth="1.8"
+                    />
+                    <circle cx="9.2" cy="11.6" r="1.4" fill="#fef08a" />
+                    <circle cx="14.8" cy="11.6" r="1.4" fill="#fef08a" />
+                    <path
+                      d="M8.5 16.2l1.6-1.4 1.9 1.4 1.9-1.4 1.6 1.4"
+                      fill="none"
+                      stroke="#fffbeb"
                       strokeWidth="1.6"
                       strokeLinecap="round"
-                      fill="none"
+                      strokeLinejoin="round"
                     />
-                  )}
-                </svg>
-              );
-            })}
-          </div>
+                  </svg>
+                  <span
+                    className={`font-display text-[11px] sm:text-xs font-extrabold uppercase tracking-wide font-mono-num ${
+                      isClose || isCaught ? 'text-rose-200' : 'text-emerald-200'
+                    }`}
+                  >
+                    {isCaught
+                      ? 'DEMON CAUGHT YOU!'
+                      : isClose
+                      ? `DEMON CLOSE · ${hud.demonCloseSec.toFixed(1)}s`
+                      : 'SAFE · DEMON FAR'}
+                  </span>
+                </div>
+                {isClose && (
+                  <div className="h-1.5 w-36 sm:w-44 rounded-full bg-slate-950/90 overflow-hidden">
+                    <div
+                      className="h-full origin-left bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 transition-transform duration-75"
+                      style={{ transform: `scaleX(${closeRatio})` }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Timed Rocket Flight / Double-Tap Turbo Boost Meter */}
           <div className="flex flex-col gap-1">

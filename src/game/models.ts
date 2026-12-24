@@ -10902,6 +10902,1534 @@ export function createCityPlanterTree(
   return group;
 }
 
+export interface ChaserDemonRig {
+  root: THREE.Group;
+  bodyGroup: THREE.Group;
+  headGroup: THREE.Group;
+  jawGroup: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  capeGroup: THREE.Group;
+  tailGroup: THREE.Group;
+  tailSegments: THREE.Group[];
+  leftWing: THREE.Group;
+  rightWing: THREE.Group;
+  emberGroup: THREE.Group;
+}
+
+interface DragonTextureBundle {
+  scaleMap: THREE.CanvasTexture;
+  scaleBump: THREE.CanvasTexture;
+  scaleRough: THREE.CanvasTexture;
+  bellyMap: THREE.CanvasTexture;
+  bellyBump: THREE.CanvasTexture;
+  hornMap: THREE.CanvasTexture;
+  hornBump: THREE.CanvasTexture;
+  wingMap: THREE.CanvasTexture;
+  wingBump: THREE.CanvasTexture;
+}
+
+let cachedDragonTextures: DragonTextureBundle | null = null;
+
+function getDragonTextures(): DragonTextureBundle | null {
+  if (cachedDragonTextures) return cachedDragonTextures;
+  if (typeof document === 'undefined') return null;
+
+  // Deterministic pseudo-random for organic micro-detail without Math.random variance
+  const hash2 = (x: number, y: number): number => {
+    const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+    return n - Math.floor(n);
+  };
+
+  // =========================================================================
+  // 1. 512x512 HIGH-RELIEF CRIMSON REPTILE SCALES (albedo + bump + roughness)
+  // =========================================================================
+  const sSize = 512;
+  const scaleCanvas = document.createElement('canvas');
+  scaleCanvas.width = sSize;
+  scaleCanvas.height = sSize;
+  const sCtx = scaleCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = sSize;
+  bumpCanvas.height = sSize;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = sSize;
+  roughCanvas.height = sSize;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  sCtx.fillStyle = '#4c0507';
+  sCtx.fillRect(0, 0, sSize, sSize);
+  bCtx.fillStyle = '#181818';
+  bCtx.fillRect(0, 0, sSize, sSize);
+  rCtx.fillStyle = '#b8b8b8';
+  rCtx.fillRect(0, 0, sSize, sSize);
+
+  const cols = 10;
+  const rows = 12;
+  const cellW = sSize / cols;
+  const cellH = sSize / rows;
+  for (let r = -1; r <= rows + 1; r++) {
+    const offsetX = r % 2 === 0 ? 0 : cellW * 0.5;
+    for (let c = -1; c <= cols + 1; c++) {
+      const rnd = hash2(c + 13, r + 29);
+      const rnd2 = hash2(c * 2.1, r * 1.7);
+      const cx = c * cellW + offsetX + (rnd - 0.5) * 2.6;
+      const cy = r * cellH + (rnd2 - 0.5) * 2.0;
+      const rx = cellW * (0.52 + (rnd - 0.5) * 0.08);
+      const ry = cellH * (0.72 + (rnd2 - 0.5) * 0.08);
+
+      // Subtle organic crimson shade variation across scales
+      const tint = Math.round((rnd - 0.5) * 26);
+      const hiR = Math.min(255, Math.max(195, 244 + tint));
+      const midR = Math.min(230, Math.max(155, 198 + tint));
+      const darkR = Math.min(165, Math.max(95, 128 + tint));
+
+      // Drop shadow in crevice beneath every overlapping scale tip
+      sCtx.fillStyle = 'rgba(46,2,5,0.60)';
+      sCtx.beginPath();
+      sCtx.moveTo(cx, cy - ry * 0.85 + 3.0);
+      sCtx.quadraticCurveTo(cx + rx * 1.03, cy + 2.0, cx, cy + ry * 1.06 + 3.0);
+      sCtx.quadraticCurveTo(cx - rx * 1.03, cy + 2.0, cx, cy - ry * 0.85 + 3.0);
+      sCtx.fill();
+
+      // Albedo osteoderm scale with sculpted directional sunlight + rich crimson rim
+      const g = sCtx.createRadialGradient(cx - rx * 0.14, cy - ry * 0.28, rx * 0.08, cx, cy, ry * 1.05);
+      g.addColorStop(0, `rgb(${Math.min(255, hiR + 10)}, 58, 42)`);
+      g.addColorStop(0.38, `rgb(${Math.min(242, midR + 12)}, 22, 20)`);
+      g.addColorStop(0.80, `rgb(${Math.min(185, darkR + 24)}, 10, 12)`);
+      g.addColorStop(1, '#580508');
+      sCtx.fillStyle = g;
+      sCtx.beginPath();
+      sCtx.moveTo(cx, cy - ry);
+      sCtx.quadraticCurveTo(cx + rx * 1.02, cy - ry * 0.18, cx, cy + ry);
+      sCtx.quadraticCurveTo(cx - rx * 1.02, cy - ry * 0.18, cx, cy - ry);
+      sCtx.closePath();
+      sCtx.fill();
+
+      // Raised central dragon keel ridge + warm highlight
+      sCtx.strokeStyle = 'rgba(255,152,118,0.38)';
+      sCtx.lineWidth = 2.0;
+      sCtx.beginPath();
+      sCtx.moveTo(cx, cy - ry * 0.72);
+      sCtx.lineTo(cx, cy + ry * 0.56);
+      sCtx.stroke();
+
+      // Crisp specular rim near top edge of each scale
+      sCtx.strokeStyle = 'rgba(255,192,158,0.28)';
+      sCtx.lineWidth = 1.4;
+      sCtx.beginPath();
+      sCtx.moveTo(cx - rx * 0.45, cy - ry * 0.35);
+      sCtx.quadraticCurveTo(cx, cy - ry * 0.65, cx + rx * 0.45, cy - ry * 0.35);
+      sCtx.stroke();
+
+      // High-relief bump map
+      const bg = bCtx.createRadialGradient(cx, cy - ry * 0.14, 1, cx, cy, ry * 0.98);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(0.48, '#d4d4d4');
+      bg.addColorStop(0.86, '#646464');
+      bg.addColorStop(1, '#1c1c1c');
+      bCtx.fillStyle = bg;
+      bCtx.beginPath();
+      bCtx.moveTo(cx, cy - ry * 0.96);
+      bCtx.quadraticCurveTo(cx + rx * 0.96, cy - ry * 0.16, cx, cy + ry * 0.96);
+      bCtx.quadraticCurveTo(cx - rx * 0.96, cy - ry * 0.16, cx, cy - ry * 0.96);
+      bCtx.closePath();
+      bCtx.fill();
+
+      bCtx.strokeStyle = '#ffffff';
+      bCtx.lineWidth = 2.2;
+      bCtx.beginPath();
+      bCtx.moveTo(cx, cy - ry * 0.65);
+      bCtx.lineTo(cx, cy + ry * 0.55);
+      bCtx.stroke();
+
+      // Roughness map: satiny crimson crowns vs matte creases
+      const rg = rCtx.createRadialGradient(cx, cy - ry * 0.2, rx * 0.08, cx, cy, ry * 0.95);
+      rg.addColorStop(0, '#626262');
+      rg.addColorStop(0.55, '#8c8c8c');
+      rg.addColorStop(0.92, '#bcbcbc');
+      rg.addColorStop(1, '#d4d4d4');
+      rCtx.fillStyle = rg;
+      rCtx.beginPath();
+      rCtx.moveTo(cx, cy - ry * 0.94);
+      rCtx.quadraticCurveTo(cx + rx * 0.94, cy - ry * 0.16, cx, cy + ry * 0.94);
+      rCtx.quadraticCurveTo(cx - rx * 0.94, cy - ry * 0.16, cx, cy - ry * 0.94);
+      rCtx.closePath();
+      rCtx.fill();
+    }
+  }
+
+  // Fine organic leather grain speckle for macro realism
+  for (let i = 0; i < 420; i++) {
+    const gx = hash2(i, 3.1) * sSize;
+    const gy = hash2(i, 7.9) * sSize;
+    const gr = 1.0 + hash2(i, 1.3) * 1.4;
+    sCtx.fillStyle = i % 2 === 0 ? 'rgba(255,115,82,0.06)' : 'rgba(38,2,4,0.08)';
+    sCtx.fillRect(gx, gy, gr, gr);
+    bCtx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
+    bCtx.fillRect(gx, gy, gr, gr);
+  }
+
+  const scaleMap = new THREE.CanvasTexture(scaleCanvas);
+  scaleMap.colorSpace = THREE.SRGBColorSpace;
+  scaleMap.wrapS = scaleMap.wrapT = THREE.RepeatWrapping;
+  scaleMap.repeat.set(1.0, 1.0);
+  scaleMap.anisotropy = 4;
+
+  const scaleBump = new THREE.CanvasTexture(bumpCanvas);
+  scaleBump.wrapS = scaleBump.wrapT = THREE.RepeatWrapping;
+  scaleBump.repeat.set(1.0, 1.0);
+
+  const scaleRough = new THREE.CanvasTexture(roughCanvas);
+  scaleRough.wrapS = scaleRough.wrapT = THREE.RepeatWrapping;
+  scaleRough.repeat.set(1.0, 1.0);
+
+  // =========================================================================
+  // 2. 512x512 V-CRESTED CREAM/TAN BELLY SCUTE ARMOR (albedo + bump)
+  // =========================================================================
+  const bellyCanvas = document.createElement('canvas');
+  bellyCanvas.width = 512;
+  bellyCanvas.height = 512;
+  const blCtx = bellyCanvas.getContext('2d')!;
+
+  const bBumpCanvas = document.createElement('canvas');
+  bBumpCanvas.width = 512;
+  bBumpCanvas.height = 512;
+  const bbCtx = bBumpCanvas.getContext('2d')!;
+
+  blCtx.fillStyle = '#3b2110';
+  blCtx.fillRect(0, 0, 512, 512);
+  bbCtx.fillStyle = '#181818';
+  bbCtx.fillRect(0, 0, 512, 512);
+
+  const bands = 13;
+  const bandH = 512 / bands;
+  for (let i = 0; i < bands; i++) {
+    const y = i * bandH;
+    const jitter = (hash2(i, 9.2) - 0.5) * 8;
+    // Left bevelled scute wing
+    const gradL = blCtx.createLinearGradient(0, y, 256, y + bandH);
+    gradL.addColorStop(0, '#5a321a');
+    gradL.addColorStop(0.22, '#c08b5d');
+    gradL.addColorStop(0.75, '#f2d3aa');
+    gradL.addColorStop(1, '#ddb081');
+    blCtx.fillStyle = gradL;
+    blCtx.beginPath();
+    blCtx.moveTo(8, y + 2);
+    blCtx.lineTo(256, y + 14 + jitter * 0.15);
+    blCtx.lineTo(256, y + bandH - 1);
+    blCtx.lineTo(8, y + bandH - 10);
+    blCtx.closePath();
+    blCtx.fill();
+
+    // Right bevelled scute wing
+    const gradR = blCtx.createLinearGradient(256, y, 512, y + bandH);
+    gradR.addColorStop(0, '#d8a677');
+    gradR.addColorStop(0.25, '#ebc293');
+    gradR.addColorStop(0.76, '#b17b4c');
+    gradR.addColorStop(1, '#522c17');
+    blCtx.fillStyle = gradR;
+    blCtx.beginPath();
+    blCtx.moveTo(256, y + 14 + jitter * 0.15);
+    blCtx.lineTo(504, y + 2);
+    blCtx.lineTo(504, y + bandH - 10);
+    blCtx.lineTo(256, y + bandH - 1);
+    blCtx.closePath();
+    blCtx.fill();
+
+    // Raised scute bump plate
+    const bbg = bbCtx.createLinearGradient(0, y, 0, y + bandH);
+    bbg.addColorStop(0, '#2a2a2a');
+    bbg.addColorStop(0.25, '#e8e8e8');
+    bbg.addColorStop(0.75, '#cfcfcf');
+    bbg.addColorStop(1, '#1a1a1a');
+    bbCtx.fillStyle = bbg;
+    bbCtx.beginPath();
+    bbCtx.moveTo(10, y + 3);
+    bbCtx.lineTo(256, y + 14);
+    bbCtx.lineTo(502, y + 3);
+    bbCtx.lineTo(502, y + bandH - 9);
+    bbCtx.lineTo(256, y + bandH - 1);
+    bbCtx.lineTo(10, y + bandH - 9);
+    bbCtx.closePath();
+    bbCtx.fill();
+
+    // Fine leathery vertical striations across each bone scute
+    blCtx.strokeStyle = 'rgba(72,38,16,0.20)';
+    blCtx.lineWidth = 1.4;
+    for (let sx = 24; sx < 490; sx += 18) {
+      const syTop = y + (sx < 256 ? 2 + (sx / 256) * 12 : 14 - ((sx - 256) / 256) * 12);
+      blCtx.beginPath();
+      blCtx.moveTo(sx, syTop + 2);
+      blCtx.lineTo(sx + (hash2(i, sx) - 0.5) * 4, syTop + bandH - 12);
+      blCtx.stroke();
+    }
+
+    // Center keel shadow groove
+    blCtx.strokeStyle = 'rgba(62,31,14,0.58)';
+    blCtx.lineWidth = 3.2;
+    blCtx.beginPath();
+    blCtx.moveTo(256, y + 12);
+    blCtx.lineTo(256, y + bandH - 1);
+    blCtx.stroke();
+  }
+  const bellyMap = new THREE.CanvasTexture(bellyCanvas);
+  bellyMap.colorSpace = THREE.SRGBColorSpace;
+  bellyMap.wrapS = bellyMap.wrapT = THREE.RepeatWrapping;
+  bellyMap.repeat.set(1, 1.8);
+
+  const bellyBump = new THREE.CanvasTexture(bBumpCanvas);
+  bellyBump.wrapS = bellyBump.wrapT = THREE.RepeatWrapping;
+  bellyBump.repeat.set(1, 1.8);
+
+  // =========================================================================
+  // 3. 256x256 WEATHERED RINGED DRAGON HORN (albedo + bump)
+  // =========================================================================
+  const hornCanvas = document.createElement('canvas');
+  hornCanvas.width = 256;
+  hornCanvas.height = 256;
+  const hCtx = hornCanvas.getContext('2d')!;
+  const hBumpCanvas = document.createElement('canvas');
+  hBumpCanvas.width = 256;
+  hBumpCanvas.height = 256;
+  const hbCtx = hBumpCanvas.getContext('2d')!;
+
+  const hg = hCtx.createLinearGradient(0, 0, 0, 256);
+  hg.addColorStop(0, '#c2a788');
+  hg.addColorStop(0.45, '#8c7258');
+  hg.addColorStop(0.78, '#4a3b30');
+  hg.addColorStop(1, '#1e1714');
+  hCtx.fillStyle = hg;
+  hCtx.fillRect(0, 0, 256, 256);
+
+  hbCtx.fillStyle = '#808080';
+  hbCtx.fillRect(0, 0, 256, 256);
+
+  // Authentic horizontal horn growth ridges + dark grooves
+  for (let y = 6; y < 248; y += 11) {
+    const alpha = 0.25 + (1 - y / 256) * 0.42;
+    hCtx.fillStyle = `rgba(32,22,16,${alpha})`;
+    hCtx.fillRect(0, y, 256, 4);
+    hCtx.fillStyle = `rgba(225,205,178,${alpha * 0.45})`;
+    hCtx.fillRect(0, y + 4, 256, 2.5);
+
+    hbCtx.fillStyle = '#202020';
+    hbCtx.fillRect(0, y, 256, 4);
+    hbCtx.fillStyle = '#e8e8e8';
+    hbCtx.fillRect(0, y + 4, 256, 3.5);
+  }
+  const hornMap = new THREE.CanvasTexture(hornCanvas);
+  hornMap.colorSpace = THREE.SRGBColorSpace;
+  hornMap.wrapS = hornMap.wrapT = THREE.RepeatWrapping;
+
+  const hornBump = new THREE.CanvasTexture(hBumpCanvas);
+  hornBump.wrapS = hornBump.wrapT = THREE.RepeatWrapping;
+
+  // =========================================================================
+  // 4. 512x512 BACKLIT TRANSLUCENT CRIMSON VEINED WING MEMBRANE (albedo + bump)
+  // =========================================================================
+  const wingCanvas = document.createElement('canvas');
+  wingCanvas.width = 512;
+  wingCanvas.height = 512;
+  const wCtx = wingCanvas.getContext('2d')!;
+
+  const wBumpCanvas = document.createElement('canvas');
+  wBumpCanvas.width = 512;
+  wBumpCanvas.height = 512;
+  const wbCtx = wBumpCanvas.getContext('2d')!;
+
+  const wGrad = wCtx.createRadialGradient(230, 180, 28, 256, 290, 390);
+  wGrad.addColorStop(0, '#ff4824');
+  wGrad.addColorStop(0.45, '#d81310');
+  wGrad.addColorStop(0.82, '#91070a');
+  wGrad.addColorStop(1, '#580306');
+  wCtx.fillStyle = wGrad;
+  wCtx.fillRect(0, 0, 512, 512);
+
+  wbCtx.fillStyle = '#808080';
+  wbCtx.fillRect(0, 0, 512, 512);
+
+  // Translucent backlit cellular mottling
+  for (let i = 0; i < 95; i++) {
+    const px = hash2(i, 4.1) * 512;
+    const py = hash2(i, 8.3) * 512;
+    const rad = 18 + hash2(i, 2.7) * 34;
+    const blotch = wCtx.createRadialGradient(px, py, 2, px, py, rad);
+    blotch.addColorStop(0, i % 3 === 0 ? 'rgba(255,112,52,0.28)' : 'rgba(62,2,5,0.34)');
+    blotch.addColorStop(1, 'rgba(0,0,0,0)');
+    wCtx.fillStyle = blotch;
+    wCtx.beginPath();
+    wCtx.arc(px, py, rad, 0, Math.PI * 2);
+    wCtx.fill();
+  }
+
+  // Rich organic branching vascular veins radiating out like real bat/dragon skin
+  for (let v = 0; v < 22; v++) {
+    const x0 = 12 + v * 23;
+    const c1x = x0 + Math.sin(v * 1.3) * 58;
+    const c2x = x0 - Math.cos(v * 1.7) * 52;
+    const endX = x0 + Math.sin(v * 2.1) * 70;
+    wCtx.strokeStyle = 'rgba(66,2,5,0.68)';
+    wCtx.lineWidth = 3.0 + (v % 3) * 1.1;
+    wCtx.beginPath();
+    wCtx.moveTo(x0, 0);
+    wCtx.bezierCurveTo(c1x, 165, c2x, 330, endX, 512);
+    wCtx.stroke();
+
+    wbCtx.strokeStyle = '#ececec';
+    wbCtx.lineWidth = 3.4;
+    wbCtx.beginPath();
+    wbCtx.moveTo(x0, 0);
+    wbCtx.bezierCurveTo(c1x, 165, c2x, 330, endX, 512);
+    wbCtx.stroke();
+
+    // Fine branching secondary capillaries
+    for (let b = 0; b < 3; b++) {
+      const t = 0.25 + b * 0.26;
+      const bx = x0 + (c1x - x0) * t * 1.2;
+      const by = t * 512;
+      const dir = (v + b) % 2 === 0 ? 1 : -1;
+      wCtx.strokeStyle = 'rgba(84,3,7,0.44)';
+      wCtx.lineWidth = 1.5;
+      wCtx.beginPath();
+      wCtx.moveTo(bx, by);
+      wCtx.quadraticCurveTo(bx + dir * 28, by + 26, bx + dir * 56, by + 58);
+      wCtx.stroke();
+    }
+  }
+
+  // Subtle curved leathery stretch ripples across wing panels
+  for (let h = 1; h <= 9; h++) {
+    const hy = h * 50;
+    wCtx.strokeStyle = 'rgba(72,2,6,0.28)';
+    wCtx.lineWidth = 1.6;
+    wCtx.beginPath();
+    wCtx.moveTo(0, hy);
+    wCtx.quadraticCurveTo(256, hy + (h % 2 === 0 ? 28 : -24), 512, hy + 6);
+    wCtx.stroke();
+
+    wbCtx.strokeStyle = '#404040';
+    wbCtx.lineWidth = 2.0;
+    wbCtx.beginPath();
+    wbCtx.moveTo(0, hy);
+    wbCtx.quadraticCurveTo(256, hy + (h % 2 === 0 ? 28 : -24), 512, hy + 6);
+    wbCtx.stroke();
+  }
+
+  const wingMap = new THREE.CanvasTexture(wingCanvas);
+  wingMap.colorSpace = THREE.SRGBColorSpace;
+  wingMap.anisotropy = 4;
+
+  const wingBump = new THREE.CanvasTexture(wBumpCanvas);
+
+  cachedDragonTextures = {
+    scaleMap,
+    scaleBump,
+    scaleRough,
+    bellyMap,
+    bellyBump,
+    hornMap,
+    hornBump,
+    wingMap,
+    wingBump,
+  };
+  return cachedDragonTextures;
+}
+
+export function createChaserDemonRig(): ChaserDemonRig {
+  const root = new THREE.Group();
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
+  const tex = getDragonTextures();
+
+  // Physical PBR materials with bump relief + roughness glints + warm reptile clearcoat!
+  const scaleMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: tex?.scaleMap ?? null,
+    bumpMap: tex?.scaleBump ?? null,
+    bumpScale: 0.055,
+    roughnessMap: tex?.scaleRough ?? null,
+    roughness: 0.68,
+    metalness: 0.08,
+    clearcoat: 0.24,
+    clearcoatRoughness: 0.44,
+    emissive: 0x3b0404,
+    emissiveIntensity: 0.16,
+  });
+  if (!tex) {
+    scaleMat.color.setHex(0xd41114);
+    scaleMat.roughness = 0.4;
+  }
+
+  const scaleDarkMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd01818,
+    map: tex?.scaleMap ?? null,
+    bumpMap: tex?.scaleBump ?? null,
+    bumpScale: 0.050,
+    roughnessMap: tex?.scaleRough ?? null,
+    roughness: 0.72,
+    metalness: 0.08,
+    clearcoat: 0.20,
+    clearcoatRoughness: 0.48,
+    emissive: 0x260204,
+    emissiveIntensity: 0.12,
+  });
+
+  const spineMat = new THREE.MeshPhysicalMaterial({
+    color: 0x8e080d,
+    roughness: 0.32,
+    metalness: 0.18,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.28,
+    emissive: 0x350204,
+    emissiveIntensity: 0.14,
+  });
+
+  const spineTipMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe61c1a,
+    roughness: 0.26,
+    metalness: 0.16,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.24,
+    emissive: 0x4f0404,
+    emissiveIntensity: 0.18,
+  });
+
+  const bellyMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: tex?.bellyMap ?? null,
+    bumpMap: tex?.bellyBump ?? null,
+    bumpScale: 0.075,
+    roughness: 0.56,
+    metalness: 0.04,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.55,
+  });
+  if (!tex) {
+    bellyMat.color.setHex(0xdcb185);
+  }
+
+  const hornMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: tex?.hornMap ?? null,
+    bumpMap: tex?.hornBump ?? null,
+    bumpScale: 0.065,
+    roughness: 0.44,
+    metalness: 0.14,
+  });
+  if (!tex) {
+    hornMat.color.setHex(0x7c6652);
+  }
+
+  const clawMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1d1714,
+    roughness: 0.24,
+    metalness: 0.42,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.22,
+  });
+
+  const mouthInsideMat = new THREE.MeshStandardMaterial({
+    color: 0x260205,
+    roughness: 0.72,
+  });
+
+  const tongueMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe11d48,
+    emissive: 0x881337,
+    emissiveIntensity: 0.30,
+    roughness: 0.18,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
+  });
+
+  const fangMat = new THREE.MeshPhysicalMaterial({
+    color: 0xfffaf0,
+    roughness: 0.14,
+    metalness: 0.05,
+    clearcoat: 0.65,
+    clearcoatRoughness: 0.18,
+  });
+
+  const eyeGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+  });
+  const eyeIrisMat = new THREE.MeshBasicMaterial({
+    color: 0xf97316,
+  });
+
+  const wingMembraneMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: tex?.wingMap ?? null,
+    bumpMap: tex?.wingBump ?? null,
+    bumpScale: 0.055,
+    emissive: 0x8b1010,
+    emissiveIntensity: 0.20,
+    roughness: 0.54,
+    metalness: 0.04,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.52,
+    side: THREE.DoubleSide,
+  });
+  if (!tex) {
+    wingMembraneMat.color.setHex(0xe01b16);
+  }
+
+  // =========================================================================
+  // ORGANIC CURVED GEOMETRY HELPERS (Bishop parallel-transport — ZERO twist!)
+  // =========================================================================
+  const buildTaperedTube = (
+    curve: THREE.CatmullRomCurve3,
+    segments: number,
+    radiusAt: (t: number) => number,
+    radialSegs: number,
+    mat: THREE.Material,
+    opts?: {
+      scaleX?: (t: number) => number;
+      scaleY?: (t: number) => number;
+      uvU?: number;
+      uvV?: number;
+      capStart?: boolean;
+      capEnd?: boolean;
+    }
+  ): THREE.Mesh => {
+    const uvU = opts?.uvU ?? 1;
+    const uvV = opts?.uvV ?? 1;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    const pts = curve.getPoints(segments);
+    const tangents: THREE.Vector3[] = [];
+    for (let i = 0; i <= segments; i++) {
+      tangents.push(curve.getTangent(i / segments).normalize());
+    }
+
+    // Bishop parallel-transport frame avoids Frenet flips on S-curves
+    const normals: THREE.Vector3[] = [];
+    const binormals: THREE.Vector3[] = [];
+    const ref = Math.abs(tangents[0].z) < 0.85 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+    const n0 = new THREE.Vector3().crossVectors(tangents[0], ref).normalize();
+    const b0 = new THREE.Vector3().crossVectors(tangents[0], n0).normalize();
+    normals.push(n0);
+    binormals.push(b0);
+
+    const rotQ = new THREE.Quaternion();
+    for (let i = 1; i <= segments; i++) {
+      rotQ.setFromUnitVectors(tangents[i - 1], tangents[i]);
+      const ni = normals[i - 1].clone().applyQuaternion(rotQ).normalize();
+      const bi = new THREE.Vector3().crossVectors(tangents[i], ni).normalize();
+      normals.push(ni);
+      binormals.push(bi);
+    }
+
+    const rowLen = radialSegs + 1;
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const p = pts[i];
+      const baseR = Math.max(0.004, radiusAt(t));
+      const sx = opts?.scaleX ? opts.scaleX(t) : 1;
+      const sy = opts?.scaleY ? opts.scaleY(t) : 1;
+      const n = normals[i];
+      const b = binormals[i];
+      for (let j = 0; j <= radialSegs; j++) {
+        const ang = (j / radialSegs) * Math.PI * 2;
+        const ca = Math.cos(ang) * baseR * sx;
+        const sa = Math.sin(ang) * baseR * sy;
+        positions.push(
+          p.x + n.x * ca + b.x * sa,
+          p.y + n.y * ca + b.y * sa,
+          p.z + n.z * ca + b.z * sa
+        );
+        uvs.push((j / radialSegs) * uvU, t * uvV);
+      }
+    }
+
+    // CRITICAL: Bishop basis (n, b, T) is left-handed, so (a, bIdx, c) faces OUTWARD!
+    for (let i = 0; i < segments; i++) {
+      for (let j = 0; j < radialSegs; j++) {
+        const a = i * rowLen + j;
+        const bIdx = a + 1;
+        const c = (i + 1) * rowLen + j;
+        const d = c + 1;
+        indices.push(a, bIdx, c, bIdx, d, c);
+      }
+    }
+
+    if (opts?.capStart !== false) {
+      const startCenter = positions.length / 3;
+      positions.push(pts[0].x, pts[0].y, pts[0].z);
+      uvs.push(0.5, 0);
+      for (let j = 0; j < radialSegs; j++) {
+        indices.push(startCenter, j + 1, j);
+      }
+    }
+    if (opts?.capEnd !== false) {
+      const endCenter = positions.length / 3;
+      const pe = pts[segments];
+      positions.push(pe.x, pe.y, pe.z);
+      uvs.push(0.5, uvV);
+      const base = segments * rowLen;
+      for (let j = 0; j < radialSegs; j++) {
+        indices.push(endCenter, base + j, base + j + 1);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  };
+
+  // Helper: smoothly curved sharp dragon spine/horn/fang/claw blade
+  const addCurvedBlade = (
+    parent: THREE.Object3D,
+    pts: THREE.Vector3[],
+    rBase: number,
+    rTip: number,
+    mat: THREE.Material,
+    segs = 8,
+    radial = 7,
+    flattenX = 1.0
+  ): THREE.Mesh => {
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const mesh = buildTaperedTube(
+      curve,
+      segs,
+      (t) => THREE.MathUtils.lerp(rBase, rTip, Math.pow(t, 0.85)),
+      radial,
+      mat,
+      { scaleX: () => flattenX, uvU: 1, uvV: 1 }
+    );
+    parent.add(mesh);
+    return mesh;
+  };
+
+  // Helper: razor-sharp swept curved dorsal dragon spine blade
+  const addDorsalSpine = (
+    parent: THREE.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    height: number,
+    tiltBack = 0.72,
+    tiltZ = 0,
+    bright = false
+  ) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.x = tiltBack;
+    g.rotation.z = tiltZ;
+    addCurvedBlade(
+      g,
+      [
+        new THREE.Vector3(0, -height * 0.14, 0),
+        new THREE.Vector3(0, height * 0.42, height * 0.08),
+        new THREE.Vector3(0, height * 0.92, height * 0.34),
+      ],
+      radius,
+      0.008,
+      bright ? spineTipMat : spineMat,
+      6,
+      6,
+      0.56
+    );
+    parent.add(g);
+  };
+
+  // Helper: place a curved tapered tube connecting a simple 2-point span cleanly
+  const addTaperedSpan = (
+    parent: THREE.Object3D,
+    p1: THREE.Vector3,
+    p2: THREE.Vector3,
+    rTop: number,
+    rBot: number,
+    mat: THREE.Material,
+    radialSegs = 9
+  ): THREE.Mesh => {
+    const dir = new THREE.Vector3().subVectors(p2, p1);
+    const len = dir.length();
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(rTop, rBot, Math.max(0.01, len), radialSegs),
+      mat
+    );
+    mesh.position.copy(p1).add(p2).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    mesh.castShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+
+  // Helper: sculpted V-ridge cream belly plate ribbon wrapping seamlessly along a spine curve
+  const buildBellyRibbon = (
+    curve: THREE.CatmullRomCurve3,
+    segments: number,
+    widthAt: (t: number) => number,
+    thickAt: (t: number) => number,
+    offsetZAt: (t: number) => number,
+    uvV = 1.6
+  ): THREE.Mesh => {
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const pts = curve.getPoints(segments);
+    // 5 cross-section points across front width forming a crisp beveled V-keel ridge!
+    const prof = [
+      { u: 0.0, px: -1.0, pz: 0.25 },
+      { u: 0.26, px: -0.52, pz: -0.55 },
+      { u: 0.5, px: 0.0, pz: -1.0 },
+      { u: 0.74, px: 0.52, pz: -0.55 },
+      { u: 1.0, px: 1.0, pz: 0.25 },
+    ];
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const p = pts[i];
+      const w = widthAt(t);
+      const th = thickAt(t);
+      const oz = offsetZAt(t);
+      for (const s of prof) {
+        positions.push(p.x + s.px * w, p.y, p.z + oz + s.pz * th);
+        uvs.push(s.u, t * uvV);
+      }
+    }
+    // CRITICAL: Front-facing winding toward -Z so cream V-keel armor shows proudly on chest & neck!
+    for (let i = 0; i < segments; i++) {
+      for (let j = 0; j < prof.length - 1; j++) {
+        const a = i * prof.length + j;
+        const b = a + 1;
+        const c = (i + 1) * prof.length + j;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, bellyMat);
+    mesh.castShadow = true;
+    return mesh;
+  };
+
+  // Empty capeGroup kept for Rig interface compatibility (back spines stay 100% unobstructed!)
+  const capeGroup = new THREE.Group();
+  bodyGroup.add(capeGroup);
+
+  // =========================================================================
+  // 1. CONTINUOUS ORGANIC MUSCULAR TORSO + S-NECK (ZERO cylinder seam rings!)
+  // =========================================================================
+  const spineCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.90, 0.58),  // pelvis/tail root
+    new THREE.Vector3(0, 1.16, 0.20),  // muscular waist
+    new THREE.Vector3(0, 1.48, -0.18), // deep barrel chest
+    new THREE.Vector3(0, 1.76, -0.36), // neck base
+    new THREE.Vector3(0, 2.08, -0.46), // sweeping S-neck mid
+    new THREE.Vector3(0, 2.38, -0.44), // graceful neck arch
+    new THREE.Vector3(0, 2.62, -0.60), // skull base
+  ]);
+
+  const torsoNeckMesh = buildTaperedTube(
+    spineCurve,
+    26,
+    (t) => {
+      if (t < 0.18) return THREE.MathUtils.lerp(0.37, 0.44, t / 0.18);
+      if (t < 0.42) return THREE.MathUtils.lerp(0.44, 0.54, (t - 0.18) / 0.24);
+      if (t < 0.62) return THREE.MathUtils.lerp(0.54, 0.34, (t - 0.42) / 0.20);
+      return THREE.MathUtils.lerp(0.34, 0.23, (t - 0.62) / 0.38);
+    },
+    18,
+    scaleMat,
+    {
+      scaleX: (t) => (t > 0.2 && t < 0.5 ? 1.06 : 0.96),
+      scaleY: (t) => (t > 0.15 && t < 0.48 ? 1.16 : 1.0),
+      uvU: 1.5,
+      uvV: 2.2,
+    }
+  );
+  bodyGroup.add(torsoNeckMesh);
+
+  // Continuous sculpted V-KEEL cream/tan armored belly + throat plate ribbon!
+  const bellyRibbon = buildBellyRibbon(
+    spineCurve,
+    24,
+    (t) => {
+      if (t < 0.18) return THREE.MathUtils.lerp(0.18, 0.25, t / 0.18);
+      if (t < 0.44) return THREE.MathUtils.lerp(0.25, 0.36, (t - 0.18) / 0.26);
+      if (t < 0.68) return THREE.MathUtils.lerp(0.36, 0.23, (t - 0.44) / 0.24);
+      return THREE.MathUtils.lerp(0.23, 0.16, (t - 0.68) / 0.32);
+    },
+    (t) => (t > 0.2 && t < 0.5 ? 0.22 : 0.15),
+    (t) => {
+      if (t < 0.2) return -0.34;
+      if (t < 0.45) return -0.47;
+      if (t < 0.68) return -0.32;
+      return -0.20;
+    },
+    2.4
+  );
+  bodyGroup.add(bellyRibbon);
+
+  // Sculpted pectoral & shoulder muscle caps blending organically into wings/forelegs
+  for (const side of [-1, 1]) {
+    addCurvedBlade(
+      bodyGroup,
+      [
+        new THREE.Vector3(side * 0.20, 1.50, -0.30),
+        new THREE.Vector3(side * 0.46, 1.54, -0.26),
+        new THREE.Vector3(side * 0.68, 1.48, -0.22),
+      ],
+      0.30,
+      0.19,
+      scaleMat,
+      8,
+      11,
+      1.0
+    );
+    // Double curved shoulder bone spur spikes (exact front reference silhouette!)
+    addDorsalSpine(bodyGroup, side * 0.56, 1.78, -0.14, 0.068, 0.32, 0.85, -side * 0.52, true);
+    addDorsalSpine(bodyGroup, side * 0.70, 1.66, -0.04, 0.052, 0.24, 0.96, -side * 0.68, false);
+  }
+
+  // Dense tiered razor-sharp crimson dorsal spine ridge running continuously from pelvis -> neck!
+  const numSpines = 12;
+  for (let i = 0; i < numSpines; i++) {
+    const t = 0.06 + (i / (numSpines - 1)) * 0.88;
+    const sp = spineCurve.getPoint(t);
+    const radiusBack = t < 0.48 ? 0.46 : THREE.MathUtils.lerp(0.46, 0.22, (t - 0.48) / 0.46);
+    const spineH = t < 0.2 ? 0.34 : t < 0.55 ? 0.48 : 0.34;
+    addDorsalSpine(bodyGroup, 0, sp.y + 0.05, sp.z + radiusBack * 0.88, 0.11 - t * 0.025, spineH, 1.02, 0, true);
+    // Flanking lateral dragon armor crests for dramatic layered width from behind!
+    if (i > 0 && i < numSpines - 1) {
+      for (const side of [-1, 1]) {
+        addDorsalSpine(
+          bodyGroup,
+          side * (t < 0.5 ? 0.21 : 0.15),
+          sp.y - 0.02,
+          sp.z + radiusBack * 0.62,
+          0.065 - t * 0.014,
+          spineH * 0.58,
+          1.12,
+          -side * 0.60,
+          false
+        );
+      }
+    }
+  }
+
+  // =========================================================================
+  // 2. HYPER-DETAILED SCULPTED FIERCE RED DRAGON HEAD
+  // =========================================================================
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 2.66, -0.60);
+  bodyGroup.add(headGroup);
+
+  // Seamless curved skull -> armored snout bridge -> flared nostril tip
+  const snoutCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.06, 0.18),
+    new THREE.Vector3(0, 0.05, -0.06),
+    new THREE.Vector3(0, 0.02, -0.46),
+    new THREE.Vector3(0, 0.00, -0.84),
+  ]);
+  const headShell = buildTaperedTube(
+    snoutCurve,
+    14,
+    (t) => {
+      if (t < 0.3) return THREE.MathUtils.lerp(0.28, 0.31, t / 0.3);
+      if (t < 0.82) return THREE.MathUtils.lerp(0.31, 0.15, (t - 0.3) / 0.52);
+      return THREE.MathUtils.lerp(0.15, 0.16, (t - 0.82) / 0.18);
+    },
+    14,
+    scaleMat,
+    {
+      scaleX: (t) => (t > 0.3 ? 0.96 : 1.06),
+      scaleY: (t) => (t > 0.35 ? 0.68 : 0.88),
+      uvU: 1.0,
+      uvV: 1.2,
+    }
+  );
+  headGroup.add(headShell);
+
+  // Sculpted flaring dragon nostrils + tiny curved nasal horn crest
+  addCurvedBlade(
+    headGroup,
+    [
+      new THREE.Vector3(0, 0.08, -0.74),
+      new THREE.Vector3(0, 0.17, -0.70),
+      new THREE.Vector3(0, 0.23, -0.62),
+    ],
+    0.044,
+    0.008,
+    spineTipMat,
+    6,
+    6,
+    0.58
+  );
+  for (const side of [-1, 1]) {
+    const nostrilRim = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 7), scaleDarkMat);
+    nostrilRim.scale.set(0.85, 0.72, 1.32);
+    nostrilRim.position.set(side * 0.095, 0.05, -0.79);
+    headGroup.add(nostrilRim);
+
+    const nostrilHole = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 5), mouthInsideMat);
+    nostrilHole.position.set(side * 0.105, 0.048, -0.845);
+    headGroup.add(nostrilHole);
+  }
+
+  // Crown dorsal spikes continuing cleanly up the back of the skull
+  addDorsalSpine(headGroup, 0, 0.32, 0.20, 0.078, 0.36, 0.86, 0, true);
+  addDorsalSpine(headGroup, 0, 0.26, -0.02, 0.065, 0.28, 0.96, 0, true);
+  addDorsalSpine(headGroup, 0, 0.18, -0.22, 0.048, 0.18, 1.08, 0, false);
+
+  // Iconic curved starburst cheek frill horns + curved dark-ringed bull horns!
+  for (const side of [-1, 1]) {
+    // 3 bold swept-back curved crimson cheek frill blades per side (matches back & front photos!)
+    addCurvedBlade(
+      headGroup,
+      [
+        new THREE.Vector3(side * 0.20, 0.14, 0.12),
+        new THREE.Vector3(side * 0.46, 0.26, 0.38),
+        new THREE.Vector3(side * 0.68, 0.38, 0.66),
+      ],
+      0.118,
+      0.012,
+      spineTipMat,
+      9,
+      8,
+      0.66
+    );
+    addCurvedBlade(
+      headGroup,
+      [
+        new THREE.Vector3(side * 0.22, 0.01, 0.14),
+        new THREE.Vector3(side * 0.50, -0.01, 0.34),
+        new THREE.Vector3(side * 0.72, -0.05, 0.56),
+      ],
+      0.108,
+      0.012,
+      spineTipMat,
+      9,
+      8,
+      0.66
+    );
+    addCurvedBlade(
+      headGroup,
+      [
+        new THREE.Vector3(side * 0.20, -0.11, 0.10),
+        new THREE.Vector3(side * 0.42, -0.20, 0.28),
+        new THREE.Vector3(side * 0.62, -0.32, 0.46),
+      ],
+      0.088,
+      0.012,
+      spineMat,
+      8,
+      7,
+      0.66
+    );
+
+    // Sweeping weathered bone-to-obsidian curved main horn (seamless CatmullRomCurve3 + real growth rings!)
+    addCurvedBlade(
+      headGroup,
+      [
+        new THREE.Vector3(side * 0.18, 0.22, 0.08),
+        new THREE.Vector3(side * 0.38, 0.36, 0.28),
+        new THREE.Vector3(side * 0.56, 0.58, 0.52),
+        new THREE.Vector3(side * 0.68, 0.90, 0.72),
+      ],
+      0.098,
+      0.008,
+      hornMat,
+      14,
+      10
+    );
+    // Secondary sharp curved horn tine
+    addCurvedBlade(
+      headGroup,
+      [
+        new THREE.Vector3(side * 0.34, 0.34, 0.24),
+        new THREE.Vector3(side * 0.42, 0.52, 0.40),
+        new THREE.Vector3(side * 0.46, 0.68, 0.54),
+      ],
+      0.040,
+      0.008,
+      hornMat,
+      8,
+      7
+    );
+
+    // Fierce swept crimson brow crest framing glowing amber-yellow vertical-slit eye
+    addCurvedBlade(
+      headGroup,
+      [
+        new THREE.Vector3(side * 0.10, 0.14, -0.44),
+        new THREE.Vector3(side * 0.24, 0.18, -0.26),
+        new THREE.Vector3(side * 0.30, 0.22, -0.02),
+      ],
+      0.068,
+      0.018,
+      scaleDarkMat,
+      7,
+      7,
+      0.72
+    );
+
+    // Recessed dark socket + blazing amber iris + yellow vertical slit pupil
+    const eyeSocket = new THREE.Mesh(new THREE.SphereGeometry(0.086, 10, 8), mouthInsideMat);
+    eyeSocket.position.set(side * 0.195, 0.082, -0.27);
+    headGroup.add(eyeSocket);
+
+    const eyeIris = new THREE.Mesh(new THREE.SphereGeometry(0.068, 9, 8), eyeIrisMat);
+    eyeIris.position.set(side * 0.226, 0.082, -0.312);
+    headGroup.add(eyeIris);
+
+    const eyeCore = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), eyeGlowMat);
+    eyeCore.position.set(side * 0.244, 0.082, -0.335);
+    headGroup.add(eyeCore);
+
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.082, 0.016), clawMat);
+    slit.position.set(side * 0.262, 0.082, -0.352);
+    headGroup.add(slit);
+  }
+
+  // Recessed rounded dark upper palate (never pokes flat box edge past curved snout!)
+  const upperPalate = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.58, 10), mouthInsideMat);
+  upperPalate.rotation.x = Math.PI / 2;
+  upperPalate.scale.set(0.95, 1.0, 0.34);
+  upperPalate.position.set(0, -0.055, -0.44);
+  headGroup.add(upperPalate);
+
+  for (let i = 0; i < 5; i++) {
+    const zPos = -0.26 - i * 0.135;
+    const isCanine = i === 4 || i === 2;
+    for (const side of [-1, 1]) {
+      const fLen = i === 4 ? 0.19 : i === 2 ? 0.14 : 0.095;
+      addCurvedBlade(
+        headGroup,
+        [
+          new THREE.Vector3(side * (0.145 - i * 0.01), -0.075, zPos),
+          new THREE.Vector3(side * (0.140 - i * 0.01), -0.075 - fLen * 0.55, zPos + 0.012),
+          new THREE.Vector3(side * (0.135 - i * 0.01), -0.075 - fLen, zPos + 0.028),
+        ],
+        isCanine ? 0.032 : 0.021,
+        0.004,
+        fangMat,
+        5,
+        6
+      );
+    }
+  }
+
+  // Articulated curved lower roaring jaw (negative rotation.x opens DOWNWARD!)
+  const jawGroup = new THREE.Group();
+  jawGroup.position.set(0, -0.10, -0.08);
+  headGroup.add(jawGroup);
+
+  const jawCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.02, 0.02),
+    new THREE.Vector3(0, -0.04, -0.34),
+    new THREE.Vector3(0, -0.03, -0.70),
+  ]);
+  const lowerJaw = buildTaperedTube(
+    jawCurve,
+    10,
+    (t) => THREE.MathUtils.lerp(0.185, 0.10, t),
+    10,
+    scaleMat,
+    { scaleX: () => 0.98, scaleY: () => 0.52 }
+  );
+  jawGroup.add(lowerJaw);
+
+  for (const side of [-1, 1]) {
+    addCurvedBlade(
+      jawGroup,
+      [
+        new THREE.Vector3(side * 0.15, 0.02, -0.02),
+        new THREE.Vector3(side * 0.13, 0.00, -0.34),
+        new THREE.Vector3(side * 0.08, 0.00, -0.68),
+      ],
+      0.068,
+      0.036,
+      scaleDarkMat,
+      7,
+      7
+    );
+  }
+
+  const lowerMouth = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.05, 0.56), mouthInsideMat);
+  lowerMouth.position.set(0, 0.015, -0.35);
+  jawGroup.add(lowerMouth);
+
+  // Glossy curved muscular red dragon tongue arching out while roaring!
+  addCurvedBlade(
+    jawGroup,
+    [
+      new THREE.Vector3(0, 0.03, -0.12),
+      new THREE.Vector3(0, 0.08, -0.34),
+      new THREE.Vector3(0, 0.09, -0.56),
+      new THREE.Vector3(0, 0.05, -0.68),
+    ],
+    0.088,
+    0.016,
+    tongueMat,
+    10,
+    8,
+    0.92
+  );
+
+  // Curved chin beard spikes along underside of roaring jaw
+  for (let c = 0; c < 4; c++) {
+    const zBase = -0.18 - c * 0.15;
+    addCurvedBlade(
+      jawGroup,
+      [
+        new THREE.Vector3(0, -0.06, zBase),
+        new THREE.Vector3(0, -0.16 + c * 0.015, zBase + 0.08),
+        new THREE.Vector3(0, -0.25 + c * 0.02, zBase + 0.17),
+      ],
+      0.044 - c * 0.006,
+      0.006,
+      spineTipMat,
+      5,
+      5,
+      0.62
+    );
+  }
+
+  for (let i = 0; i < 4; i++) {
+    const zPos = -0.24 - i * 0.14;
+    const isCanine = i === 3;
+    for (const side of [-1, 1]) {
+      const fLen = isCanine ? 0.16 : 0.095;
+      addCurvedBlade(
+        jawGroup,
+        [
+          new THREE.Vector3(side * (0.125 - i * 0.01), 0.02, zPos),
+          new THREE.Vector3(side * (0.12 - i * 0.01), 0.02 + fLen, zPos - 0.015),
+        ],
+        isCanine ? 0.030 : 0.020,
+        0.004,
+        fangMat,
+        4,
+        5
+      );
+    }
+  }
+
+  // =========================================================================
+  // 3. ENORMOUS SCULPTED M-ARCH DRAGON WINGS (curved bones + 3D billowed veined sails!)
+  // =========================================================================
+  const buildDragonWing = (side: -1 | 1): THREE.Group => {
+    const wing = new THREE.Group();
+    wing.position.set(side * 0.36, 1.68, 0.10);
+
+    const wz = 0.22;
+    const pRoot = new THREE.Vector3(0, 0, wz);
+    const pElbow = new THREE.Vector3(side * 0.80, 0.14, wz);
+    const pWrist = new THREE.Vector3(side * 1.56, 1.72, wz);
+    const pTip1 = new THREE.Vector3(side * 2.74, 0.78, wz);
+    const pTip2 = new THREE.Vector3(side * 2.52, -0.66, wz);
+    const pTip3 = new THREE.Vector3(side * 1.70, -1.16, wz);
+    const pTip4 = new THREE.Vector3(side * 0.82, -1.04, wz);
+    const pFlank = new THREE.Vector3(side * -0.06, -0.58, wz);
+
+    // Single continuous seamless muscular wing arm sweeping shoulder -> elbow -> wrist (NO ball-joint spheres!)
+    addCurvedBlade(
+      wing,
+      [
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(side * 0.36, 0.04, wz * 0.85),
+        pElbow,
+        new THREE.Vector3(side * 1.18, 0.88, wz - 0.02),
+        pWrist,
+      ],
+      0.155,
+      0.105,
+      scaleMat,
+      18,
+      11
+    );
+
+    // Curved arching wing finger bones (matches graceful sweep in reference images!)
+    const f1Mid = new THREE.Vector3(side * 2.24, 1.38, wz + 0.02);
+    const f2Mid = new THREE.Vector3(side * 2.22, 0.56, wz + 0.02);
+    const f3Mid = new THREE.Vector3(side * 1.78, 0.24, wz + 0.02);
+    const f4Mid = new THREE.Vector3(side * 1.24, 0.28, wz + 0.02);
+
+    const fingerSpecs = [
+      { mid: f1Mid, tip: pTip1, rB: 0.082, rT: 0.036 },
+      { mid: f2Mid, tip: pTip2, rB: 0.064, rT: 0.028 },
+      { mid: f3Mid, tip: pTip3, rB: 0.056, rT: 0.024 },
+      { mid: f4Mid, tip: pTip4, rB: 0.050, rT: 0.020 },
+    ];
+    for (const f of fingerSpecs) {
+      addCurvedBlade(wing, [pWrist, f.mid, f.tip], f.rB, f.rT, scaleMat, 9, 8);
+      // Curved obsidian talon hooking down from every wingtip
+      addCurvedBlade(
+        wing,
+        [
+          f.tip,
+          f.tip.clone().add(new THREE.Vector3(side * 0.09, -0.14, -0.02)),
+          f.tip.clone().add(new THREE.Vector3(side * 0.05, -0.34, -0.06)),
+        ],
+        0.040,
+        0.005,
+        clawMat,
+        6,
+        6
+      );
+    }
+
+    // Subtle scaly elbow bone spur instead of visible ball-joint sphere
+    addDorsalSpine(wing, pElbow.x, pElbow.y - 0.08, pElbow.z + 0.06, 0.048, 0.20, 1.5, -side * 0.65, false);
+
+    // Iconic curved hooked bone-and-obsidian thumb claw crowning the wrist crest!
+    addCurvedBlade(
+      wing,
+      [
+        pWrist.clone().add(new THREE.Vector3(0, 0.04, -0.02)),
+        pWrist.clone().add(new THREE.Vector3(side * 0.14, 0.22, -0.06)),
+        pWrist.clone().add(new THREE.Vector3(side * 0.34, 0.22, -0.14)),
+        pWrist.clone().add(new THREE.Vector3(side * 0.38, 0.06, -0.20)),
+      ],
+      0.068,
+      0.006,
+      hornMat,
+      9,
+      7
+    );
+
+    // Scalloped translucent crimson veined membrane with slight 3D billowing camber
+    const memShape = new THREE.Shape();
+    memShape.moveTo(pRoot.x, pRoot.y);
+    memShape.quadraticCurveTo(side * 0.42, 0.02, pElbow.x, pElbow.y);
+    memShape.quadraticCurveTo(side * 1.18, 0.88, pWrist.x, pWrist.y);
+    memShape.quadraticCurveTo(f1Mid.x, f1Mid.y, pTip1.x, pTip1.y);
+    memShape.quadraticCurveTo(side * 2.24, 0.10, pTip2.x, pTip2.y);
+    memShape.quadraticCurveTo(side * 1.86, -0.48, pTip3.x, pTip3.y);
+    memShape.quadraticCurveTo(side * 1.16, -0.56, pTip4.x, pTip4.y);
+    memShape.quadraticCurveTo(side * 0.44, -0.50, pFlank.x, pFlank.y);
+    memShape.closePath();
+
+    const memGeo = new THREE.ShapeGeometry(memShape, 16);
+    const posAttr = memGeo.attributes.position;
+    const uvAttr = memGeo.attributes.uv;
+    for (let i = 0; i < posAttr.count; i++) {
+      const px = posAttr.getX(i);
+      const py = posAttr.getY(i);
+      const vx = Math.abs(px) / 2.75;
+      const vy = (py + 1.2) / 3.0;
+      uvAttr.setXY(i, Math.min(1, Math.max(0, vx)), Math.min(1, Math.max(0, vy)));
+      // Subtle aerodynamic billowing camber so sunlight sweeps across the crimson membranes!
+      const billow = Math.sin(Math.min(1, vx) * Math.PI) * 0.10;
+      posAttr.setZ(i, billow);
+    }
+    posAttr.needsUpdate = true;
+    uvAttr.needsUpdate = true;
+    memGeo.computeVertexNormals();
+
+    const memMesh = new THREE.Mesh(memGeo, wingMembraneMat);
+    memMesh.position.set(0, 0, wz);
+    memMesh.castShadow = true;
+    wing.add(memMesh);
+
+    return wing;
+  };
+
+  const leftWing = buildDragonWing(-1);
+  const rightWing = buildDragonWing(1);
+  bodyGroup.add(leftWing, rightWing);
+
+  // =========================================================================
+  // 4. SEAMLESS S-CURVING 7-SEGMENT TAPERING RED DRAGON TAIL
+  // =========================================================================
+  const tailGroup = new THREE.Group();
+  tailGroup.position.set(0, 0.90, 0.58);
+  bodyGroup.add(tailGroup);
+
+  const tailSegments: THREE.Group[] = [];
+  let parentTail: THREE.Object3D = tailGroup;
+  const tailConfigs = [
+    { len: 0.58, rTop: 0.29, rBot: 0.365, rotX: 0.24, rotY: 0.08, spineH: 0.38 },
+    { len: 0.56, rTop: 0.23, rBot: 0.29, rotX: 0.14, rotY: 0.14, spineH: 0.33 },
+    { len: 0.54, rTop: 0.18, rBot: 0.23, rotX: 0.00, rotY: 0.18, spineH: 0.28 },
+    { len: 0.52, rTop: 0.135, rBot: 0.18, rotX: -0.10, rotY: 0.14, spineH: 0.23 },
+    { len: 0.50, rTop: 0.095, rBot: 0.135, rotX: -0.18, rotY: 0.06, spineH: 0.18 },
+    { len: 0.48, rTop: 0.056, rBot: 0.095, rotX: -0.22, rotY: -0.08, spineH: 0.14 },
+    { len: 0.50, rTop: 0.008, rBot: 0.056, rotX: -0.20, rotY: -0.16, spineH: 0.10 },
+  ];
+
+  tailConfigs.forEach((cfg, idx) => {
+    const segGroup = new THREE.Group();
+    segGroup.position.set(0, 0, idx === 0 ? 0 : tailConfigs[idx - 1].len * 0.86);
+    segGroup.rotation.set(cfg.rotX, cfg.rotY, 0);
+
+    // Unified crimson dragon scales across every tail segment (zero zebra striping!)
+    const joint = new THREE.Mesh(
+      new THREE.SphereGeometry(cfg.rBot * 0.99, 12, 10),
+      scaleMat
+    );
+    segGroup.add(joint);
+
+    const segMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(cfg.rTop, cfg.rBot, cfg.len * 1.06, 12),
+      scaleMat
+    );
+    segMesh.rotation.x = Math.PI / 2;
+    segMesh.position.set(0, 0, cfg.len * 0.48);
+    segMesh.castShadow = true;
+    segGroup.add(segMesh);
+
+    if (idx < 6) {
+      const under = new THREE.Mesh(
+        new THREE.CylinderGeometry(cfg.rTop * 0.65, cfg.rBot * 0.68, cfg.len * 0.96, 8),
+        bellyMat
+      );
+      under.rotation.x = Math.PI / 2;
+      under.scale.set(0.92, 1.0, 0.52);
+      under.position.set(0, -cfg.rBot * 0.60, cfg.len * 0.48);
+      segGroup.add(under);
+    }
+
+    // Double curved crimson dorsal spine ridge along every segment
+    addDorsalSpine(segGroup, 0, cfg.rBot * 0.92 + cfg.spineH * 0.28, cfg.len * 0.26, cfg.rBot * 0.30, cfg.spineH, 1.04, 0, true);
+    if (idx < 6) {
+      addDorsalSpine(segGroup, 0, cfg.rTop * 0.92 + cfg.spineH * 0.25, cfg.len * 0.72, cfg.rTop * 0.28, cfg.spineH * 0.88, 1.06, 0, true);
+    }
+
+    parentTail.add(segGroup);
+    tailSegments.push(segGroup);
+    parentTail = segGroup;
+  });
+
+  // =========================================================================
+  // 5. POWERFUL CURVED CLAWED FORELEGS (4 curved dark talons each!)
+  // =========================================================================
+  const buildDragonForeleg = (side: -1 | 1): THREE.Group => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.58, 1.46, -0.30);
+
+    const p0 = new THREE.Vector3(0, 0, 0);
+    const p1 = new THREE.Vector3(side * 0.14, -0.44, 0.08);
+    const p2 = new THREE.Vector3(side * 0.06, -0.78, -0.40);
+
+    addCurvedBlade(arm, [p0, new THREE.Vector3(side * 0.12, -0.22, 0.02), p1, p2], 0.215, 0.138, scaleMat, 12, 11);
+    // Sharp curved forearm elbow spur
+    addDorsalSpine(arm, p1.x + side * 0.12, p1.y + 0.04, p1.z + 0.14, 0.052, 0.24, 1.25, -side * 0.4, true);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.165, 11, 9), scaleMat);
+    hand.scale.set(1.24, 0.72, 1.26);
+    hand.position.copy(p2);
+    arm.add(hand);
+
+    for (let c = 0; c < 4; c++) {
+      const ang = -0.64 + (c / 3) * 1.28;
+      const toeStart = p2.clone().add(new THREE.Vector3(Math.sin(ang) * 0.15, -0.04, -Math.cos(ang) * 0.12));
+      const toeMid = toeStart.clone().add(new THREE.Vector3(Math.sin(ang) * 0.14, -0.06, -Math.cos(ang) * 0.16));
+      const clawEnd = toeMid.clone().add(new THREE.Vector3(Math.sin(ang) * 0.06, -0.20, -Math.cos(ang) * 0.10));
+      addTaperedSpan(arm, toeStart, toeMid, 0.040, 0.056, scaleDarkMat, 7);
+      addCurvedBlade(arm, [toeMid, toeMid.clone().lerp(clawEnd, 0.5).add(new THREE.Vector3(0, 0.02, -0.03)), clawEnd], 0.042, 0.005, clawMat, 6, 6);
+    }
+
+    return arm;
+  };
+
+  const leftArm = buildDragonForeleg(-1);
+  const rightArm = buildDragonForeleg(1);
+  bodyGroup.add(leftArm, rightArm);
+
+  // =========================================================================
+  // 6. POWERFUL CURVED HIND LEGS (muscular bent thighs, hocks, 4 curved talons!)
+  // =========================================================================
+  const buildDragonHindLeg = (side: -1 | 1): THREE.Group => {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.40, 0.94, 0.46);
+
+    const p0 = new THREE.Vector3(0, 0, 0);
+    const pKnee = new THREE.Vector3(side * 0.16, -0.34, -0.22);
+    const pAnkle = new THREE.Vector3(side * 0.12, -0.66, 0.14);
+    const pFoot = new THREE.Vector3(side * 0.10, -0.92, -0.12);
+
+    const thigh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), scaleMat);
+    thigh.scale.set(0.84, 1.24, 1.16);
+    thigh.position.set(side * 0.08, -0.16, -0.08);
+    thigh.castShadow = true;
+    leg.add(thigh);
+
+    addCurvedBlade(leg, [p0, pKnee, pAnkle, pFoot], 0.225, 0.115, scaleMat, 14, 10);
+    addDorsalSpine(leg, pAnkle.x + side * 0.06, pAnkle.y + 0.06, pAnkle.z + 0.14, 0.045, 0.18, 1.28, -side * 0.35, false);
+
+    const footPad = new THREE.Mesh(new THREE.SphereGeometry(0.155, 10, 8), scaleMat);
+    footPad.scale.set(1.26, 0.66, 1.28);
+    footPad.position.copy(pFoot);
+    leg.add(footPad);
+
+    for (let c = 0; c < 4; c++) {
+      const ang = -0.64 + (c / 3) * 1.28;
+      const toeStart = pFoot.clone().add(new THREE.Vector3(Math.sin(ang) * 0.14, -0.04, -Math.cos(ang) * 0.10));
+      const toeMid = toeStart.clone().add(new THREE.Vector3(Math.sin(ang) * 0.13, -0.04, -Math.cos(ang) * 0.16));
+      const clawEnd = toeMid.clone().add(new THREE.Vector3(Math.sin(ang) * 0.05, -0.18, -Math.cos(ang) * 0.10));
+      addTaperedSpan(leg, toeStart, toeMid, 0.040, 0.056, scaleDarkMat, 7);
+      addCurvedBlade(leg, [toeMid, toeMid.clone().lerp(clawEnd, 0.5).add(new THREE.Vector3(0, 0.02, -0.03)), clawEnd], 0.042, 0.005, clawMat, 6, 6);
+    }
+
+    return leg;
+  };
+
+  const leftLeg = buildDragonHindLeg(-1);
+  const rightLeg = buildDragonHindLeg(1);
+  root.add(leftLeg, rightLeg);
+
+  // Subtle floating fiery embers orbiting the red dragon in flight
+  const emberGroup = new THREE.Group();
+  emberGroup.position.set(0, 1.95, 0);
+  root.add(emberGroup);
+  const emberGlowMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+  const emberPositions: Array<[number, number, number, number]> = [
+    [1.76, 0.74, -0.35, 0.056],
+    [-1.78, 0.46, 0.42, 0.052],
+    [1.04, 1.28, 1.05, 0.048],
+    [-1.10, -0.12, -0.82, 0.046],
+  ];
+  for (const [ex, ey, ez, er] of emberPositions) {
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(er, 6, 5), emberGlowMat);
+    orb.position.set(ex, ey, ez);
+    emberGroup.add(orb);
+  }
+
+  root.visible = false;
+  markTreeShared(root);
+
+  return {
+    root,
+    bodyGroup,
+    headGroup,
+    jawGroup,
+    leftArm,
+    rightArm,
+    leftLeg,
+    rightLeg,
+    capeGroup,
+    tailGroup,
+    tailSegments,
+    leftWing,
+    rightWing,
+    emberGroup,
+  };
+}
+
 
 
 

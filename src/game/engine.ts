@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SledAudioEngine, type MusicPlaybackStatus } from './audio';
+import { computeStereoPan, type SoundImpactKind } from './audioProfiles';
 import {
   createAmericaLandmark,
   createAmericaRouteGate,
@@ -8,6 +9,7 @@ import {
   createBoulder,
   createBoostRamp,
   createCar,
+  createChaserDemonRig,
   createChicken,
   createChinaPaifangGate,
   createChinaPalaceDeck,
@@ -65,10 +67,12 @@ import {
   createYak,
   getPrewarmedRiverTextures,
   invalidateModelTextureCaches,
+  type ChaserDemonRig,
   type CityTheme,
   type RabbitSledRig,
 } from './models';
 import {
+  advanceDemonChaseTimer,
   BASE_FORWARD_SPEED,
   BIOME_LABELS,
   BOOST_CHARGE_COIN,
@@ -79,13 +83,21 @@ import {
   checkCollectiblePickup,
   checkWaterAnimalCollision,
   computeCoinPickupReward,
+  computeDemonTargetOffsetZ,
   computeScore,
   consumeShieldOnHit,
   COYOTE_TIME_SEC,
   DEFAULT_GAME_SETTINGS,
+  DEMON_CLOSE_DURATION_SEC,
+  DEMON_CLOSE_OFFSET_Z,
+  DEMON_EAT_DURATION_SEC,
+  DEMON_FAR_OFFSET_Z,
+  DEMON_INTRO_SEC,
   detectUpcomingHazardWarning,
   DIAMOND_MILESTONE_INTERVAL_M,
   DOUBLE_TAP_WINDOW_MS,
+  evaluateDemonChaseOnHit,
+  evaluateDemonHazardSlowdown,
   evaluateJump,
   evaluateObstacleCollisions,
   getBiomeForSegmentIndex,
@@ -110,8 +122,11 @@ import {
   pickNextEquipmentSpawn,
   PLAYER_RADIUS,
   RAMP_LAUNCH_MIN_VY,
+  resolveBridgeRailCollision,
+  resolveGatePillarCollision,
   resolveRoofWallCollision,
   resolveSupportHeight,
+  resolveTrackSideWallBounce,
   resolveTrickyDiamondPlacement,
   ROCKET_FLIGHT_ALTITUDE,
   ROCKET_FLIGHT_DURATION_SEC,
@@ -128,6 +143,7 @@ import {
   WINGS_DURATION_SEC,
   WINGS_GLIDE_GRAVITY_SCALE,
   WINGS_SPEED_BONUS,
+  type GatePillarSpec,
   type WaterAnimalCollisionKind,
 } from './rules';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures';
@@ -135,6 +151,7 @@ import type {
   BiomeType,
   CharacterId,
   CollectibleSpec,
+  DemonChaseState,
   EquipmentKind,
   GamePromptEvent,
   GamePromptTone,
@@ -157,6 +174,7 @@ interface BuiltSegment {
   group: THREE.Group;
   ramps: RampSpec[];
   roofs: RoofPlatformSpec[];
+  gatePillars: GatePillarSpec[];
   obstacles: Array<{ spec: ObstacleSpec; mesh: THREE.Group; warningMesh?: THREE.Mesh }>;
   collectibles: Array<{ spec: CollectibleSpec; mesh: THREE.Group }>;
   animatedTrains: Array<{ mesh: THREE.Group; speed: number; minX: number; maxX: number }>;
@@ -378,6 +396,7 @@ export class KharayoGameEngine {
   private scratchSegs: TrackSegmentSpec[] = [];
   private scratchRamps: RampSpec[] = [];
   private scratchRoofs: RoofPlatformSpec[] = [];
+  private scratchGatePillars: GatePillarSpec[] = [];
   private scratchObstacles: ObstacleSpec[] = [];
   private particleHadActive = false;
   private lastWeatherColorMode: WeatherType | null = null;
@@ -423,7 +442,21 @@ export class KharayoGameEngine {
   private rollAngle = 0;
   private airFlipAngle = 0;
 
-  // Score & run stats
+  // Score & run stats + Lakhey Demon Chaser (Subway Surfers-style 2-hit chase)
+  private demonRig!: ChaserDemonRig;
+  private demonState: DemonChaseState = 'far';
+  private demonCloseTimer = 0;
+  private demonCloseDuration = DEMON_CLOSE_DURATION_SEC;
+  private demonIntroTimer = 0;
+  private demonOffsetZ = DEMON_FAR_OFFSET_Z;
+  private demonX = 0;
+  private demonEatElapsed = 0;
+  private demonSlowTimer = 0;
+  private demonObstacleCooldown = 0;
+  private demonStumbleTilt = 0;
+  private demonPushBackZ = 0;
+  private demonChompBurst1 = false;
+  private demonChompBurst2 = false;
   private hearts = MAX_HEARTS;
   private coins = 0;
   private bankedCoinsThisRun = 0;
@@ -1156,9 +1189,11 @@ export class KharayoGameEngine {
     this.mountainRange = createHimalayanMountainRange(this.textures);
     this.scene.add(this.mountainRange);
 
-    // 8. Hero Character & Inflatable Sled + Contact Shadow
+    // 8. Hero Character & Inflatable Sled + Chasing Lakhey Demon + Contact Shadow
     this.rabbitRig = createCuteHeroRig(this.textures, this.selectedCharacter, this.selectedTube);
     this.scene.add(this.rabbitRig.root);
+    this.demonRig = createChaserDemonRig();
+    this.scene.add(this.demonRig.root);
 
     this.contactShadow = new THREE.Mesh(
       new THREE.CircleGeometry(1.05, 20),
@@ -1711,6 +1746,9 @@ export class KharayoGameEngine {
     this.resetWorld();
     this.gameState = 'playing';
     this.lastTimeMs = performance.now();
+    this.demonRig.root.visible = true;
+    this.audio.playDemonRoar('intro');
+    this.audio.playDemonLaugh('intro');
     document.body.dataset.state = 'playing';
     this.renderer.domElement.focus();
     this.emitHud();
@@ -1790,6 +1828,33 @@ export class KharayoGameEngine {
     this.emitHud();
   }
 
+  public triggerDemonClosePreview(): void {
+    if (this.gameState !== 'playing') return;
+    this.demonState = 'close';
+    this.demonCloseTimer = this.demonCloseDuration;
+    this.demonIntroTimer = 0;
+    this.demonOffsetZ = DEMON_CLOSE_OFFSET_Z + 0.55;
+    this.demonX = this.px + 1.18;
+    this.demonRig.root.visible = true;
+    this.audio.playDemonRoar('chase');
+    this.audio.playDemonLaugh('chase');
+    this.updateDemonChaser(0.016);
+    this.emitHud();
+  }
+
+  public triggerDemonCaughtPreview(): void {
+    if (this.gameState !== 'playing') return;
+    this.demonState = 'caught';
+    this.demonEatElapsed = 0.72;
+    this.demonOffsetZ = 1.15;
+    this.demonX = this.px;
+    this.demonRig.root.visible = true;
+    this.endBeatTimer = 99;
+    this.updateDemonChaser(0.016);
+    this.applyCameraTransform(1.0);
+    this.emitHud();
+  }
+
   public spawnPreviewDiamond(): void {
     if (this.gameState !== 'playing' || this.builtSegments.length === 0) return;
     const seg = this.builtSegments[0];
@@ -1801,6 +1866,7 @@ export class KharayoGameEngine {
     this.keysHeld.clear();
     this.steerPointerId = null;
     this.resetWorld();
+    this.demonRig.root.visible = false;
     this.gameState = 'title';
     this.snapTitleCamera();
     document.body.dataset.state = 'title';
@@ -1981,6 +2047,27 @@ export class KharayoGameEngine {
     this.airFlipAngle = 0;
 
     this.hearts = MAX_HEARTS + charPower.bonusMaxHearts;
+    this.demonState = 'far';
+    this.demonCloseDuration = charPower.bonusMaxHearts > 0 ? DEMON_CLOSE_DURATION_SEC * 0.7 : DEMON_CLOSE_DURATION_SEC;
+    this.demonCloseTimer = 0;
+    this.demonIntroTimer = DEMON_INTRO_SEC;
+    this.demonOffsetZ = 3.6;
+    this.demonX = 0;
+    this.demonEatElapsed = 0;
+    this.demonSlowTimer = 0;
+    this.demonObstacleCooldown = 0;
+    this.demonStumbleTilt = 0;
+    this.demonPushBackZ = 0;
+    this.demonChompBurst1 = false;
+    this.demonChompBurst2 = false;
+    if (this.demonRig) {
+      this.demonRig.root.visible = false;
+      this.demonRig.root.position.set(0, 0, 3.6);
+      this.demonRig.root.rotation.set(0, 0, 0);
+      this.demonRig.jawGroup.rotation.x = -0.25;
+      this.demonRig.leftArm.rotation.set(0, 0, 0);
+      this.demonRig.rightArm.rotation.set(0, 0, 0);
+    }
     this.coins = 0;
     this.bankedCoinsThisRun = 0;
     this.diamonds = 0;
@@ -2644,6 +2731,7 @@ export class KharayoGameEngine {
       });
     }
 
+    const gatePillars: GatePillarSpec[] = [];
     // Iconic Country Gate & Neon Metro Overpass Arch framed visibly along the perspective corridor
     if (idx === 0 || idx % 2 === 0) {
       const gateWidth = TRACK_HALF_WIDTH * 1.85;
@@ -2652,6 +2740,7 @@ export class KharayoGameEngine {
         portal.position.set(0, 0, idx === 0 ? zStart - 19 : zStart - 10);
         group.add(portal);
       } else {
+        const gateZ = idx === 0 ? zStart - 28 : zStart - 10;
         const gate =
           biome === 'china'
             ? createChinaPaifangGate(this.textures, gateWidth)
@@ -2660,8 +2749,15 @@ export class KharayoGameEngine {
             : biome === 'india'
             ? createIndiaToranaGate(this.textures, gateWidth)
             : createNepaliGate(this.textures, gateWidth);
-        gate.position.set(0, 0, idx === 0 ? zStart - 28 : zStart - 10);
+        gate.position.set(0, 0, gateZ);
         group.add(gate);
+        const pillarHalfX = gateWidth * 0.5;
+        if (pillarHalfX < TRACK_HALF_WIDTH + 0.5) {
+          gatePillars.push(
+            { x: -pillarHalfX, z: gateZ, radius: 0.62, height: 5.6 },
+            { x: pillarHalfX, z: gateZ, radius: 0.62, height: 5.6 }
+          );
+        }
       }
     }
 
@@ -2798,7 +2894,7 @@ export class KharayoGameEngine {
 
         if (biome === 'lake' && !isCityCorridor) {
           kind = Math.random() < 0.78 ? 'boulder' : 'fence';
-          radius = kind === 'fence' ? 1.2 : 1.02;
+          radius = kind === 'fence' ? 1.48 : 1.02;
           height = 1.3;
         } else if (
           biome === 'city' ||
@@ -2851,7 +2947,7 @@ export class KharayoGameEngine {
             }
           } else {
             kind = Math.random() < 0.52 ? 'fence' : 'car';
-            radius = kind === 'car' ? 1.52 : 1.22;
+            radius = kind === 'car' ? 1.52 : 1.48;
             height = kind === 'car' ? 1.8 : 1.3;
           }
         } else if (biome === 'pokhara' || biome === 'chitwan' || biome === 'lumbini') {
@@ -2888,7 +2984,7 @@ export class KharayoGameEngine {
               height = 1.55;
             } else if (roll < 0.75) {
               kind = 'fence';
-              radius = 1.25;
+              radius = 1.48;
               height = 1.3;
             } else {
               kind = 'boulder';
@@ -2918,7 +3014,7 @@ export class KharayoGameEngine {
             }
           } else {
             kind = Math.random() < 0.65 ? 'boulder' : 'fence';
-            radius = kind === 'fence' ? 1.22 : 1.02;
+            radius = kind === 'fence' ? 1.48 : 1.02;
             height = 1.35;
           }
         } else {
@@ -3007,14 +3103,12 @@ export class KharayoGameEngine {
         obstacles.push({ spec: obsSpec, mesh: obsMesh, warningMesh });
       }
 
-      // Coin trails tuned per country; health hearts are rare & only appear when injured after wide cooldown
-      const charPower = getCharacterPowerProfile(this.selectedCharacter);
-      const maxHearts = MAX_HEARTS + charPower.bonusMaxHearts;
+      // Rare recovery charm only spawns while the demon is actively chasing right behind!
       const allowHeartInSeg = shouldSpawnHeartPickup(
         idx,
         this.lastHeartSegment,
-        this.hearts,
-        maxHearts
+        this.demonState === 'close' ? 0 : 1,
+        1
       );
       if (allowHeartInSeg) {
         this.lastHeartSegment = idx;
@@ -3387,6 +3481,7 @@ export class KharayoGameEngine {
       group,
       ramps,
       roofs,
+      gatePillars,
       obstacles,
       collectibles,
       animatedTrains,
@@ -4210,71 +4305,355 @@ export class KharayoGameEngine {
     const animalLabel = WATER_ANIMAL_LABELS[hitEntry.kind];
     const impactKmh = Math.round(this.forwardSpeed * 3.1);
 
-    const shieldOutcome = consumeShieldOnHit(this.shieldTimer);
-    if (shieldOutcome.absorbed) {
-      this.shieldTimer = shieldOutcome.remainingShieldSec;
+    const hitCaught = this.handleDemonChaseHit(
+      animalLabel,
+      'Jump over swimming animals!',
+      impactKmh,
+      hitEntry.kind,
+      computeStereoPan(this.px, hitEntry.x, 0.72),
+      charPower,
+      { x: hitEntry.x, y: hitEntry.y, z: hitEntry.z }
+    );
+    return hitCaught;
+  }
+
+  private handleDemonChaseHit(
+    hitLabel: string,
+    counterTip: string,
+    impactKmh: number,
+    soundKind: SoundImpactKind,
+    pan: number,
+    charPower: ReturnType<typeof getCharacterPowerProfile>,
+    extraSplash?: { x: number; y: number; z: number }
+  ): boolean {
+    const outcome = evaluateDemonChaseOnHit(
+      this.demonState,
+      this.shieldTimer,
+      this.demonCloseDuration
+    );
+
+    if (outcome.shieldAbsorbed) {
+      this.shieldTimer = outcome.remainingShieldSec;
       this.rabbitRig.shieldBubble.visible = false;
-      this.invulnTimer = Math.max(this.invulnTimer, shieldOutcome.grantedInvulnSec + charPower.invulnerabilityBonusSec);
+      this.invulnTimer = Math.max(
+        this.invulnTimer,
+        outcome.grantedInvulnSec + charPower.invulnerabilityBonusSec
+      );
       this.hitstopTimer = 0.035;
       this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.45);
       this.audio.playShieldBreak();
       this.spawnBurst(this.px, this.py + 0.75, this.pz, 26, 0x22d3ee, 9.0);
       this.emitPrompt(
         'info',
-        'SHIELD SAVED YOUR LIFE!',
-        `Blocked ${animalLabel} at ${impactKmh} km/h — Shield shattered.`,
+        'SHIELD BLOCKED THE HIT!',
+        `Stopped ${hitLabel} at ${impactKmh} km/h — Demon kept back.`,
         2500
       );
       this.emitHud();
       return false;
     }
 
-    this.hearts = Math.max(0, this.hearts - 1);
     this.lastHitSpeedKmh = impactKmh;
     this.combo = 1;
-    this.invulnTimer = INVULNERABILITY_SEC + charPower.invulnerabilityBonusSec;
     this.hitstopTimer = 0.055;
-    this.cameraTrauma = 0.88;
+    this.cameraTrauma = 0.92;
     this.squashX = 1.32;
     this.squashY = 0.72;
-    this.vy = Math.max(this.vy, 6.5);
-    this.forwardSpeed = Math.max(16, this.forwardSpeed * 0.78);
-    this.audio.playHit();
+    this.audio.playHit({
+      kind: soundKind,
+      pan,
+      speedNorm: Math.min(1, Math.max(0, (impactKmh / 3.1 - 16) / 30)),
+    });
     this.spawnBurst(this.px, this.py + 0.5, this.pz, 20, 0xef4444, 7.5);
-    this.spawnBurst(hitEntry.x, hitEntry.y + 0.35, hitEntry.z, 12, 0x38bdf8, 6.0);
+    if (extraSplash) {
+      this.spawnBurst(extraSplash.x, extraSplash.y + 0.35, extraSplash.z, 12, 0x38bdf8, 6.0);
+    }
 
-    if (this.hearts <= 0) {
+    if (outcome.caught) {
+      this.demonState = 'caught';
+      this.demonCloseTimer = 0;
+      this.demonIntroTimer = 0;
+      this.demonEatElapsed = 0;
+      this.demonChompBurst1 = false;
+      this.demonChompBurst2 = false;
+      this.demonRig.root.visible = true;
+      this.rabbitRig.root.visible = true;
+      this.invulnTimer = 0;
+      this.vy = 0;
       this.emitPrompt(
         'danger',
-        `HIT ${animalLabel.toUpperCase()} · NO LIVES LEFT!`,
-        `Splash crash at ${impactKmh} km/h · Jump over swimming animals!`,
-        2800
+        'DEMON CAUGHT YOU!',
+        `2nd hit on ${hitLabel} at ${impactKmh} km/h — Chomped!`,
+        2900
       );
       this.emitHud();
-      this.triggerGameOver('obstacles');
+      this.triggerGameOver('demon');
       return true;
     }
 
-    const maxHeartsCount = MAX_HEARTS + charPower.bonusMaxHearts;
-    const remainingLabel =
-      this.hearts === 1
-        ? 'LAST HEART LEFT! One more hit ends your run!'
-        : `${this.hearts} of ${maxHeartsCount} hearts left · Jump over swimming animals!`;
+    // 1st hit: stumble + demon lunges RIGHT behind the bunny!
+    this.demonState = 'close';
+    this.demonCloseTimer = outcome.closeTimerSec;
+    this.demonIntroTimer = 0;
+    this.demonRig.root.visible = true;
+    this.invulnTimer = INVULNERABILITY_SEC + charPower.invulnerabilityBonusSec;
+    this.vy = Math.max(this.vy, 6.5);
+    this.forwardSpeed = Math.max(16, this.forwardSpeed * 0.78);
+    this.audio.playDemonRoar('chase');
+    this.audio.playDemonLaugh('chase');
+    this.spawnBurst(this.px, this.py + 0.9, this.pz + 1.8, 16, 0xf97316, 6.8);
     this.emitPrompt(
       'danger',
-      `HIT ${animalLabel.toUpperCase()}! −1 LIFE`,
-      remainingLabel,
-      2600
+      'DEMON ON YOUR TAIL!',
+      `Hit ${hitLabel}! One more hit & the demon eats you · ${counterTip}`,
+      2800
     );
     this.emitHud();
     return false;
   }
 
+  private updateDemonChaser(dt: number): void {
+    if (!this.demonRig || !this.demonRig.root.visible) return;
+
+    if (this.demonState === 'caught') {
+      this.demonEatElapsed += dt;
+      const p = Math.min(1, this.demonEatElapsed / DEMON_EAT_DURATION_SEC);
+      const targetZOff = computeDemonTargetOffsetZ('caught', 0, p);
+      this.demonOffsetZ = THREE.MathUtils.damp(this.demonOffsetZ, targetZOff, 10, dt);
+      this.demonX = THREE.MathUtils.damp(this.demonX, this.px, 12, dt);
+
+      const demonBaseY = Math.max(0, this.py * 0.35);
+      this.demonRig.root.scale.setScalar(1.0);
+      this.demonRig.root.position.set(this.demonX, demonBaseY, this.pz + this.demonOffsetZ);
+      this.demonRig.root.rotation.set(0, 0, 0);
+      this.demonRig.bodyGroup.position.set(0, 0.14, 0);
+
+      // Phase 1 (0..0.32): lunge & grab bunny in both clawed arms
+      // Phase 2 (0.32..0.68): lift bunny high up into wide-open roaring mouth
+      // Phase 3 (0.68..1.0): double CHOMP & shrink bunny away inside jaw!
+      if (p < 0.32) {
+        const t = p / 0.32;
+        this.demonRig.leftArm.rotation.set(-0.45 * t, -0.22 * t, -0.22 * t);
+        this.demonRig.rightArm.rotation.set(-0.45 * t, 0.22 * t, 0.22 * t);
+        this.demonRig.jawGroup.rotation.x = -(0.32 + 0.35 * t);
+        this.demonRig.headGroup.rotation.x = 0.08 * t;
+        this.demonRig.bodyGroup.rotation.x = -0.18 * t;
+        this.rabbitRig.root.position.set(this.px, this.py + t * 0.30, this.pz);
+        this.rabbitRig.root.rotation.z = Math.sin(p * 42) * 0.28;
+      } else if (p < 0.68) {
+        const t = (p - 0.32) / 0.36;
+        const ease = 1 - Math.pow(1 - t, 2);
+        this.demonRig.leftArm.rotation.set(-0.45 - 0.55 * ease, -0.22 - 0.16 * ease, -0.16);
+        this.demonRig.rightArm.rotation.set(-0.45 - 0.55 * ease, 0.22 + 0.16 * ease, 0.16);
+        this.demonRig.jawGroup.rotation.x = -(0.58 + 0.24 * ease);
+        this.demonRig.headGroup.rotation.x = 0.08 - 0.02 * ease;
+        this.demonRig.bodyGroup.rotation.x = -0.18 + 0.16 * ease;
+        const liftY = demonBaseY + 0.36 + ease * 0.56;
+        const pullZ = this.pz + this.demonOffsetZ - 0.96 + ease * 0.10;
+        this.rabbitRig.root.position.set(this.demonX, liftY, pullZ);
+        this.rabbitRig.root.rotation.set(0.38 * ease, Math.sin(p * 30) * 0.35, Math.sin(p * 46) * 0.42);
+        this.rabbitRig.root.scale.setScalar(0.84 - ease * 0.22);
+      } else {
+        const t = (p - 0.68) / 0.32;
+        // Double visceral chomp snap (negative rotation opens -Z jaw downward!)
+        const chompWave = Math.abs(Math.sin(t * Math.PI * 2));
+        this.demonRig.jawGroup.rotation.x = -(0.08 + chompWave * 0.72);
+        this.demonRig.headGroup.rotation.x = 0.06 - (1 - chompWave) * 0.18;
+        this.demonRig.leftArm.rotation.set(-0.95 + chompWave * 0.18, -0.38, -0.15);
+        this.demonRig.rightArm.rotation.set(-0.95 + chompWave * 0.18, 0.38, 0.15);
+        this.demonRig.bodyGroup.rotation.x = 0.05 + (1 - chompWave) * 0.16;
+
+        if (!this.demonChompBurst1 && t >= 0.2) {
+          this.demonChompBurst1 = true;
+          this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.55);
+          this.spawnBurst(this.demonX, demonBaseY + 2.05, this.pz + this.demonOffsetZ - 0.45, 22, 0xf97316, 7.5);
+          this.spawnBurst(this.demonX, demonBaseY + 2.05, this.pz + this.demonOffsetZ - 0.45, 16, 0xef4444, 6.2);
+        }
+        if (!this.demonChompBurst2 && t >= 0.62) {
+          this.demonChompBurst2 = true;
+          this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.65);
+          this.spawnBurst(this.demonX, demonBaseY + 2.05, this.pz + this.demonOffsetZ - 0.45, 24, 0xfbbf24, 8.2);
+          this.spawnBurst(this.demonX, demonBaseY + 2.05, this.pz + this.demonOffsetZ - 0.45, 18, 0xdc2626, 6.8);
+        }
+
+        const shrink = Math.max(0, 0.72 * (1 - t * 1.45));
+        this.rabbitRig.root.visible = shrink > 0.05;
+        this.rabbitRig.root.scale.setScalar(Math.max(0.01, shrink));
+        this.rabbitRig.root.position.set(
+          this.demonX,
+          demonBaseY + 1.98 - t * 0.12,
+          this.pz + this.demonOffsetZ - 0.45
+        );
+      }
+
+      this.demonRig.capeGroup.rotation.x = Math.sin(this.elapsedTime * 16) * 0.14 - 0.18;
+      const catchFlap = Math.sin(this.elapsedTime * 13) * 0.24;
+      this.demonRig.leftWing.rotation.set(0.18, -0.22, -0.35 + catchFlap);
+      this.demonRig.rightWing.rotation.set(0.18, 0.22, 0.35 - catchFlap);
+      this.demonRig.tailSegments.forEach((seg, idx) => {
+        seg.rotation.y = Math.sin(this.elapsedTime * 14 - idx * 0.65) * (0.16 + idx * 0.05);
+      });
+      this.demonRig.emberGroup.rotation.y += dt * 3.8;
+      this.demonRig.emberGroup.position.y = 1.98 + Math.sin(this.elapsedTime * 8) * 0.18;
+      return;
+    }
+
+    if (this.demonSlowTimer > 0) this.demonSlowTimer = Math.max(0, this.demonSlowTimer - dt);
+    if (this.demonObstacleCooldown > 0) this.demonObstacleCooldown = Math.max(0, this.demonObstacleCooldown - dt);
+    if (this.demonStumbleTilt > 0) this.demonStumbleTilt = Math.max(0, this.demonStumbleTilt - dt * 1.15);
+    this.demonPushBackZ = THREE.MathUtils.damp(this.demonPushBackZ, 0, this.demonSlowTimer > 0 ? 1.8 : 4.2, dt);
+
+    // Chasing dragon-demon slows down & drops back when bumping into rocks (boulder) or fish!
+    const demonWorldZ = this.pz + this.demonOffsetZ;
+    if ((this.demonState === 'close' || this.demonIntroTimer > 0) && this.demonObstacleCooldown <= 0) {
+      let hazardTriggered = false;
+      for (let i = 0; i < this.builtSegments.length && !hazardTriggered; i++) {
+        const bs = this.builtSegments[i];
+        if (bs.spec.zEnd > demonWorldZ + 5 || bs.spec.zStart < demonWorldZ - 5) continue;
+
+        for (let o = 0; o < bs.obstacles.length; o++) {
+          const obs = bs.obstacles[o].spec;
+          if (obs.kind !== 'boulder') continue;
+          const res = evaluateDemonHazardSlowdown(
+            this.demonState,
+            this.demonObstacleCooldown,
+            this.demonCloseTimer,
+            'boulder',
+            this.demonX,
+            demonWorldZ,
+            obs.x,
+            obs.z,
+            Math.max(1.25, obs.radius + 0.55)
+          );
+          if (res.slowed) {
+            this.demonSlowTimer = res.slowDurationSec;
+            this.demonObstacleCooldown = res.cooldownSec;
+            this.demonPushBackZ = Math.min(3.8, this.demonPushBackZ + res.pushBackZ);
+            this.demonCloseTimer = res.nextCloseTimerSec;
+            this.demonStumbleTilt = res.stumbleTilt;
+            this.spawnBurst(this.demonX, 0.9, demonWorldZ, 12, 0xfbbf24, 5.5);
+            this.spawnBurst(this.demonX, 0.7, demonWorldZ, 8, 0x94a3b8, 4.2);
+            this.emitPrompt('powerup', 'DEMON HIT ROCK!', 'The demon stumbled & slowed down!', 1500);
+            this.emitHud();
+            hazardTriggered = true;
+            break;
+          }
+        }
+        if (hazardTriggered) break;
+
+        for (let f = 0; f < bs.animatedFish.length; f++) {
+          const fish = bs.animatedFish[f];
+          const pos = fish.group.position;
+          const res = evaluateDemonHazardSlowdown(
+            this.demonState,
+            this.demonObstacleCooldown,
+            this.demonCloseTimer,
+            'fish',
+            this.demonX,
+            demonWorldZ,
+            pos.x,
+            pos.z,
+            Math.max(1.15, 0.9 * fish.scale + 0.45)
+          );
+          if (res.slowed) {
+            this.demonSlowTimer = res.slowDurationSec;
+            this.demonObstacleCooldown = res.cooldownSec;
+            this.demonPushBackZ = Math.min(3.4, this.demonPushBackZ + res.pushBackZ);
+            this.demonCloseTimer = res.nextCloseTimerSec;
+            this.demonStumbleTilt = res.stumbleTilt;
+            this.spawnBurst(this.demonX, 0.65, demonWorldZ, 12, 0x38bdf8, 5.2);
+            this.spawnBurst(this.demonX, 0.55, demonWorldZ, 6, 0xe0f2fe, 3.8);
+            this.emitPrompt('powerup', 'DEMON HIT FISH!', 'Splashed & slowed down behind you!', 1500);
+            this.emitHud();
+            hazardTriggered = true;
+            break;
+          }
+        }
+      }
+    }
+
+    // Active FLYING DRAGON chase pose (flapping wings, swept-back legs, undulating long tail)
+    const isSlowed = this.demonSlowTimer > 0;
+    const targetZOff =
+      computeDemonTargetOffsetZ(this.demonState, this.demonIntroTimer, 0) +
+      (this.demonState === 'close' ? 0.65 : 0.85) +
+      this.demonPushBackZ;
+    const shoulderSide = this.px > 1.2 ? -1 : 1;
+    const lateralOffset = this.demonState === 'close' ? shoulderSide * 2.28 : shoulderSide * 2.42;
+    const zLerpRate = isSlowed ? 3.2 : this.demonState === 'close' ? 6.2 : 2.8;
+    this.demonOffsetZ = THREE.MathUtils.damp(this.demonOffsetZ, targetZOff, zLerpRate, dt);
+    this.demonX = THREE.MathUtils.damp(
+      this.demonX,
+      this.px + lateralOffset,
+      isSlowed ? 3.0 : this.demonState === 'close' ? 6.2 : 3.6,
+      dt
+    );
+
+    const wingFreq = isSlowed ? 4.4 : this.demonState === 'close' ? 8.8 : 6.6;
+    const wingPhase = this.elapsedTime * wingFreq;
+    const flapSin = Math.sin(wingPhase);
+    const hoverBase = isSlowed ? 0.52 : this.demonState === 'close' ? 1.18 : 1.32;
+    const demonY = Math.max(0.32, this.py * 0.22 + hoverBase + flapSin * (isSlowed ? 0.14 : 0.22));
+
+    this.demonRig.root.scale.setScalar(0.84);
+    this.demonRig.root.position.set(this.demonX, demonY, this.pz + this.demonOffsetZ);
+    const aimYaw = Math.atan2(this.px - this.demonX, Math.max(1.2, this.demonOffsetZ)) * -0.52;
+    const stumbleRoll = isSlowed ? Math.sin(this.elapsedTime * 18) * this.demonStumbleTilt : 0;
+    this.demonRig.root.rotation.set(0, aimYaw, -this.vx * 0.018 + stumbleRoll);
+
+    const leanForward = isSlowed ? -0.06 : this.demonState === 'close' ? -0.34 : -0.22;
+    this.demonRig.bodyGroup.rotation.x = leanForward + Math.cos(wingPhase) * 0.06;
+    this.demonRig.bodyGroup.position.set(0, 0, 0);
+
+    this.demonRig.headGroup.rotation.x = isSlowed ? -0.04 : 0.14;
+    this.demonRig.headGroup.rotation.y = Math.sin(wingPhase * 0.5) * 0.10;
+    this.demonRig.jawGroup.rotation.x =
+      this.demonState === 'close' && !isSlowed
+        ? -(0.36 + Math.abs(Math.sin(this.elapsedTime * 7.2)) * 0.32)
+        : -(0.18 + Math.abs(Math.sin(this.elapsedTime * 3.8)) * 0.14);
+
+    this.demonRig.leftArm.rotation.set(-0.68 + flapSin * 0.12, 0.12, -0.28);
+    this.demonRig.rightArm.rotation.set(-0.68 - flapSin * 0.12, -0.12, 0.28);
+
+    this.demonRig.leftLeg.rotation.set(0.72 + Math.sin(wingPhase + 0.5) * 0.12, 0, -0.12);
+    this.demonRig.rightLeg.rotation.set(0.58 + Math.sin(wingPhase + 1.1) * 0.12, 0, 0.12);
+
+    const flapAmp = isSlowed ? 0.32 : 0.58;
+    const sweepBack = isSlowed ? -0.36 : -0.22 - flapSin * 0.16;
+    this.demonRig.leftWing.rotation.set(0.14, sweepBack, -0.10 + flapSin * flapAmp);
+    this.demonRig.rightWing.rotation.set(0.14, -sweepBack, 0.10 - flapSin * flapAmp);
+
+    this.demonRig.capeGroup.rotation.x = -0.38 + Math.sin(this.elapsedTime * 15) * 0.11;
+
+    const tailWaveSpeed = isSlowed ? 5.0 : 9.5;
+    this.demonRig.tailSegments.forEach((seg, idx) => {
+      seg.rotation.y = Math.sin(this.elapsedTime * tailWaveSpeed - idx * 0.72) * (0.14 + idx * 0.055);
+    });
+
+    this.demonRig.emberGroup.rotation.y += dt * (isSlowed ? 0.8 : this.demonState === 'close' ? 2.4 : 1.1);
+    this.demonRig.emberGroup.position.y = 1.95 + Math.sin(this.elapsedTime * 5.2) * 0.14;
+
+    if (this.demonState === 'close' && !isSlowed && Math.random() < 0.25) {
+      this.spawnBurst(
+        this.demonX + (Math.random() - 0.5) * 0.85,
+        demonY + 1.15,
+        this.pz + this.demonOffsetZ + 0.2,
+        1,
+        Math.random() < 0.5 ? 0xf97316 : 0xef4444,
+        3.2
+      );
+    }
+  }
+
   private updatePlaying(dt: number): void {
-    // Game Over final dramatic beat before modal
+    // Game Over final dramatic beat before modal (runs Demon grab-lift-chomp animation!)
     if (this.endBeatTimer > 0) {
       this.endBeatTimer -= dt;
-      this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 1.6);
+      this.elapsedTime += dt;
+      this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 1.4);
+      if (this.demonState === 'caught') {
+        this.updateDemonChaser(dt);
+      }
       this.updateParticles(dt);
       this.applyCameraTransform(dt);
       if (this.endBeatTimer <= 0 && this.pendingSummary) {
@@ -4329,6 +4708,17 @@ export class KharayoGameEngine {
     if (this.wingsTimer > 0) this.wingsTimer = Math.max(0, this.wingsTimer - dt);
     if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    if (this.demonIntroTimer > 0) this.demonIntroTimer = Math.max(0, this.demonIntroTimer - dt);
+    if (this.demonState === 'close') {
+      const demonTick = advanceDemonChaseTimer(this.demonState, this.demonCloseTimer, dt);
+      this.demonCloseTimer = demonTick.nextTimerSec;
+      if (demonTick.escaped) {
+        this.demonState = 'far';
+        this.audio.playDemonRoar('retreat');
+        this.emitPrompt('powerup', 'ESCAPED THE DEMON!', 'Clean run! The demon dropped back behind you.', 2200);
+        this.emitHud();
+      }
+    }
 
     // Animate active rider Magnet, Shield Bubble, Golden Wings & Thunder Overdrive auras
     this.rabbitRig.magnetAura.visible = this.magnetTimer > 0;
@@ -4396,23 +4786,43 @@ export class KharayoGameEngine {
         ? Math.sin(this.elapsedTime * 1.15) * biomeProfile.crosswindX
         : 0;
     const prevPx = this.px;
-    this.px = THREE.MathUtils.clamp(
-      this.px + (this.vx + canyonWind) * dt,
-      -TRACK_HALF_WIDTH,
-      TRACK_HALF_WIDTH
-    );
+    const rawPx = this.px + (this.vx + canyonWind) * dt;
+    const wallBounce = resolveTrackSideWallBounce(rawPx, this.vx, TRACK_HALF_WIDTH);
+    this.px = wallBounce.resolvedX;
+    if (wallBounce.bounced && this.rocketTimer <= 0) {
+      this.vx = wallBounce.newVx;
+      this.forwardSpeed = Math.max(15, this.forwardSpeed * 0.94);
+      this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.16);
+      this.squashX = 0.86;
+      this.squashY = 1.12;
+      this.audio.playHit({
+        kind: 'wall',
+        pan: wallBounce.side * 0.82,
+        speedNorm: 0.25,
+      });
+      this.spawnBurst(
+        wallBounce.side * (TRACK_HALF_WIDTH + 0.1),
+        this.py + 0.45,
+        this.pz,
+        8,
+        this.currentBiome === 'lake' || this.currentBiome === 'pokhara' ? 0x7dd3fc : 0xfbbf24,
+        5.0
+      );
+    }
     const prevPz = this.pz;
     this.pz -= this.forwardSpeed * dt;
     this.topSpeedKmh = Math.max(this.topSpeedKmh, Math.round(this.forwardSpeed * 3.1));
 
-    // Gather active segments, ramps, roofs, obstacles (zero per-frame array allocations)
+    // Gather active segments, ramps, roofs, gate pillars, obstacles (zero per-frame array allocations)
     const allSegs = this.scratchSegs;
     const allRamps = this.scratchRamps;
     const allRoofs = this.scratchRoofs;
+    const allGatePillars = this.scratchGatePillars;
     const allObstacles = this.scratchObstacles;
     allSegs.length = 0;
     allRamps.length = 0;
     allRoofs.length = 0;
+    allGatePillars.length = 0;
     allObstacles.length = 0;
 
     for (let i = 0; i < this.builtSegments.length; i++) {
@@ -4420,6 +4830,7 @@ export class KharayoGameEngine {
       allSegs.push(bs.spec);
       for (let r = 0; r < bs.ramps.length; r++) allRamps.push(bs.ramps[r]);
       for (let rf = 0; rf < bs.roofs.length; rf++) allRoofs.push(bs.roofs[rf]);
+      for (let gp = 0; gp < bs.gatePillars.length; gp++) allGatePillars.push(bs.gatePillars[gp]);
       for (let o = 0; o < bs.obstacles.length; o++) allObstacles.push(bs.obstacles[o].spec);
     }
 
@@ -4433,6 +4844,71 @@ export class KharayoGameEngine {
           this.emitHud();
         }
         break;
+      }
+    }
+
+    // Solid Bridge (Pul) Side Railing & Pylon Collision — keeps player bouncing off wooden guard rails!
+    if (this.rocketTimer <= 0) {
+      const bridgeOutcome = resolveBridgeRailCollision(
+        prevPx,
+        this.px,
+        this.py,
+        this.pz,
+        PLAYER_RADIUS,
+        allSegs,
+        this.invulnTimer
+      );
+      if (bridgeOutcome.hitRail) {
+        this.px = bridgeOutcome.resolvedX;
+        this.vx = bridgeOutcome.bounceDir * Math.max(4.2, Math.abs(this.vx) * 0.45);
+        this.squashX = 0.84;
+        this.squashY = 1.14;
+        this.spawnBurst(bridgeOutcome.impactX, this.py + 0.75, this.pz, 12, 0xd97706, 5.8);
+        if (bridgeOutcome.shouldTakeHit && this.overdriveTimer <= 0) {
+          const impactKmh = Math.round(this.forwardSpeed * 3.1);
+          this.lastHitObstacleKind = 'fence';
+          const caught = this.handleDemonChaseHit(
+            'Bridge Railing',
+            'Stay centered on the bridge or jump over the rail.',
+            impactKmh,
+            'fence',
+            computeStereoPan(this.px, bridgeOutcome.impactX, 0.75),
+            charPower
+          );
+          if (caught) return;
+        }
+      }
+    }
+
+    // Solid Country Gate Pillar Collision — deflects inward & counts as a bump when clipping edge posts!
+    if (this.rocketTimer <= 0 && allGatePillars.length > 0) {
+      const gateOutcome = resolveGatePillarCollision(
+        this.px,
+        this.py,
+        this.pz,
+        PLAYER_RADIUS,
+        allGatePillars,
+        this.invulnTimer
+      );
+      if (gateOutcome.hitPillar) {
+        this.px = gateOutcome.resolvedX;
+        this.vx = gateOutcome.bounceDir * Math.max(4.6, Math.abs(this.vx) * 0.5);
+        this.squashX = 0.82;
+        this.squashY = 1.16;
+        this.spawnBurst(gateOutcome.hitPillar.x, this.py + 0.85, gateOutcome.hitPillar.z, 14, 0xfbbf24, 6.2);
+        if (gateOutcome.shouldTakeHit && this.overdriveTimer <= 0) {
+          const impactKmh = Math.round(this.forwardSpeed * 3.1);
+          this.lastHitObstacleKind = 'stupa_pillar';
+          const caught = this.handleDemonChaseHit(
+            'Gate Pillar',
+            'Stay inside the archway lane away from edge posts.',
+            impactKmh,
+            'stupa_pillar',
+            computeStereoPan(this.px, gateOutcome.hitPillar.x, 0.85),
+            charPower
+          );
+          if (caught) return;
+        }
       }
     }
 
@@ -4466,40 +4942,16 @@ export class KharayoGameEngine {
           this.vy = Math.max(this.vy, 7.2);
           this.spawnBurst(this.px, this.py + 0.7, this.pz, 14, 0xfacc15, 7.0);
         } else {
-          const shieldOutcome = consumeShieldOnHit(this.shieldTimer);
-          if (shieldOutcome.absorbed) {
-            this.shieldTimer = shieldOutcome.remainingShieldSec;
-            this.rabbitRig.shieldBubble.visible = false;
-            this.invulnTimer = Math.max(this.invulnTimer, shieldOutcome.grantedInvulnSec + charPower.invulnerabilityBonusSec);
-            this.hitstopTimer = 0.035;
-            this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.45);
-            this.audio.playShieldBreak();
-            this.spawnBurst(this.px, this.py + 0.75, this.pz, 22, 0x22d3ee, 8.5);
-            this.emitPrompt('info', 'SHIELD SAVED YOUR LIFE!', `Blocked building wall at ${impactKmh} km/h.`, 2200);
-            this.emitHud();
-          } else {
-            this.hearts = Math.max(0, this.hearts - 1);
-            this.lastHitObstacleKind = 'stupa_pillar';
-            this.lastHitSpeedKmh = impactKmh;
-            this.combo = 1;
-            this.invulnTimer = INVULNERABILITY_SEC + charPower.invulnerabilityBonusSec;
-            this.hitstopTimer = 0.055;
-            this.cameraTrauma = 0.88;
-            this.squashX = 1.32;
-            this.squashY = 0.72;
-            this.vy = Math.max(this.vy, 6.2);
-            this.forwardSpeed = Math.max(16, this.forwardSpeed * 0.78);
-            this.audio.playHit();
-            this.spawnBurst(this.px, this.py + 0.5, this.pz, 18, 0xef4444, 7.2);
-            if (this.hearts <= 0) {
-              this.emitPrompt('danger', 'HIT BUILDING WALL!', `Crashed at ${impactKmh} km/h.`, 2600);
-              this.emitHud();
-              this.triggerGameOver('obstacles');
-              return;
-            }
-            this.emitPrompt('danger', 'HIT BUILDING WALL! −1 LIFE', 'Use the boost ramp or steer around.', 2400);
-            this.emitHud();
-          }
+          this.lastHitObstacleKind = 'stupa_pillar';
+          const caught = this.handleDemonChaseHit(
+            'Building Wall',
+            'Use the boost ramp or steer around.',
+            impactKmh,
+            'wall',
+            0,
+            charPower
+          );
+          if (caught) return;
         }
       }
     }
@@ -4880,10 +5332,12 @@ export class KharayoGameEngine {
             this.emitPrompt('powerup', `OVERDRIVE 2× · ${dur.toFixed(1)}s`, 'Smash through obstacles safely & earn double coins!', 2500);
             this.emitHud();
           } else if (col.spec.kind === 'heart') {
-            this.hearts = Math.min(maxHearts, this.hearts + 1);
+            this.demonState = 'far';
+            this.demonCloseTimer = 0;
             this.audio.playHeart();
-            this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 12, 0xf43f5e, 5.5);
-            this.emitPrompt('powerup', `HEART RESTORED · ${this.hearts}/${maxHearts}`, 'Rare recovery heart picked up — stay sharp!', 2500);
+            this.audio.playDemonRoar('retreat');
+            this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 14, 0xf43f5e, 5.8);
+            this.emitPrompt('powerup', 'DEMON REPELLED!', 'Charm pushed the chasing demon far back!', 2500);
             this.emitHud();
           } else if (col.spec.kind === 'diamond') {
             this.diamonds += 1;
@@ -4919,7 +5373,10 @@ export class KharayoGameEngine {
             this.combo = Math.min(5, this.combo + (this.comboDecayTimer > 0 ? 1 : 0));
             this.maxCombo = Math.max(this.maxCombo, this.combo);
             this.comboDecayTimer = 2.6 * biomeProfile.comboDecayMultiplier * charPower.comboDecayMultiplier;
-            this.audio.playCoin(this.combo);
+            this.audio.playCoin(this.combo, {
+              pan: computeStereoPan(this.px, col.spec.x, 0.62),
+              isBonus: this.coinPickupCounter % 10 === 0,
+            });
             this.spawnBurst(col.spec.x, col.spec.y, col.spec.z, 7, 0xfbbf24, 4.2);
           }
         }
@@ -4973,62 +5430,25 @@ export class KharayoGameEngine {
         this.comboDecayTimer = 3.0;
         this.hitstopTimer = 0.025;
         this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.35);
-        this.audio.playObstacleSmash();
+        this.audio.playObstacleSmash({
+          kind: hitSpec.kind,
+          pan: computeStereoPan(this.px, hitSpec.x, 0.72),
+          speedNorm: Math.min(1, Math.max(0, (this.forwardSpeed - 16) / 30)),
+        });
         this.spawnBurst(hitSpec.x, hitSpec.y + 0.8, hitSpec.z, 22, 0xfacc15, 9.2);
         this.spawnBurst(hitSpec.x, hitSpec.y + 0.8, hitSpec.z, 14, 0xa855f7, 7.8);
         this.emitPrompt('powerup', `SMASHED ${obsLabel.toUpperCase()}!`, `Overdrive protected you · Combo x${this.combo}`, 1800);
       } else {
-        const shieldOutcome = consumeShieldOnHit(this.shieldTimer);
-        if (shieldOutcome.absorbed) {
-          this.shieldTimer = shieldOutcome.remainingShieldSec;
-          this.rabbitRig.shieldBubble.visible = false;
-          this.invulnTimer = Math.max(this.invulnTimer, shieldOutcome.grantedInvulnSec + charPower.invulnerabilityBonusSec);
-          this.hitstopTimer = 0.035;
-          this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.45);
-          this.audio.playShieldBreak();
-          this.spawnBurst(this.px, this.py + 0.75, this.pz, 26, 0x22d3ee, 9.0);
-          this.emitPrompt('info', `SHIELD SAVED YOUR LIFE!`, `Blocked ${obsLabel} at ${impactKmh} km/h — Shield shattered.`, 2500);
-          this.emitHud();
-        } else {
-          this.hearts = Math.max(0, this.hearts - 1);
-          this.lastHitObstacleKind = hitSpec.kind;
-          this.lastHitSpeedKmh = impactKmh;
-          this.combo = 1;
-          this.invulnTimer = INVULNERABILITY_SEC + charPower.invulnerabilityBonusSec;
-          this.hitstopTimer = 0.055;
-          this.cameraTrauma = 0.88;
-          this.squashX = 1.32;
-          this.squashY = 0.72;
-          this.vy = Math.max(this.vy, 6.5);
-          this.forwardSpeed = Math.max(16, this.forwardSpeed * 0.78);
-          this.audio.playHit();
-          this.spawnBurst(this.px, this.py + 0.5, this.pz, 20, 0xef4444, 7.5);
-
-          if (this.hearts <= 0) {
-            this.emitPrompt(
-              'danger',
-              `HIT ${obsLabel.toUpperCase()} · NO LIVES LEFT!`,
-              `Crashed at ${impactKmh} km/h · ${obsTip}`,
-              2800
-            );
-            this.emitHud();
-            this.triggerGameOver('obstacles');
-            return;
-          }
-
-          const maxHeartsCount = MAX_HEARTS + charPower.bonusMaxHearts;
-          const remainingLabel =
-            this.hearts === 1
-              ? 'LAST HEART LEFT! One more hit ends your run!'
-              : `${this.hearts} of ${maxHeartsCount} hearts left · ${obsTip}`;
-          this.emitPrompt(
-            'danger',
-            `HIT ${obsLabel.toUpperCase()}! −1 LIFE`,
-            remainingLabel,
-            2600
-          );
-          this.emitHud();
-        }
+        this.lastHitObstacleKind = hitSpec.kind;
+        const caught = this.handleDemonChaseHit(
+          obsLabel,
+          obsTip,
+          impactKmh,
+          hitSpec.kind,
+          computeStereoPan(this.px, hitSpec.x, 0.72),
+          charPower
+        );
+        if (caught) return;
       }
     } else if (colOutcome.nearMissObstacle) {
       const dodgedLabel = getObstacleDisplayName(colOutcome.nearMissObstacle.kind);
@@ -5042,7 +5462,13 @@ export class KharayoGameEngine {
       this.combo = Math.min(5, this.combo + 1);
       this.maxCombo = Math.max(this.maxCombo, this.combo);
       this.comboDecayTimer = 3.0 * biomeProfile.comboDecayMultiplier * charPower.comboDecayMultiplier;
-      this.audio.playNearMiss();
+      this.audio.playNearMiss({
+        playerX: this.px,
+        obstacleX: colOutcome.nearMissObstacle.x,
+        speedNorm: Math.min(1, Math.max(0, (this.forwardSpeed - 16) / 30)),
+        combo: this.combo,
+        obstacleKind: colOutcome.nearMissObstacle.kind,
+      });
       this.spawnBurst(this.px, this.py + 0.4, this.pz, 6, 0x38bdf8, 4.5);
       this.emitPrompt('info', `CLOSE SHAVE! +NITRO`, `Dodged ${dodgedLabel} · Combo x${this.combo}`, 1600);
     }
@@ -5096,6 +5522,7 @@ export class KharayoGameEngine {
       this.rocketTimer > 0 || this.invulnTimer <= 0 || Math.floor(this.invulnTimer * 18) % 2 === 0;
 
     this.animateRabbitLimbs(dt, this.forwardSpeed, this.isGrounded);
+    this.updateDemonChaser(dt);
 
     // Contact shadow tracks surface height beneath rabbit
     this.contactShadow.position.set(this.px, Math.max(0.02, support.groundY + 0.02), this.pz);
@@ -5263,18 +5690,34 @@ export class KharayoGameEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    const camY = isPortrait ? 5.15 : 4.7;
-    const camZOffset = isPortrait ? 8.9 : 8.6;
-    const altitudeLift = this.rocketTimer > 0 ? this.py * 0.92 : Math.max(0, this.py * 0.55);
-    _v3A.set(this.px * 0.65, camY + altitudeLift, this.pz + camZOffset);
-    this.camPos.lerp(_v3A, 1 - Math.exp(-9 * dt));
+    if (this.demonState === 'caught') {
+      const p = Math.min(1, this.demonEatElapsed / DEMON_EAT_DURATION_SEC);
+      const easeOrbit = 1 - Math.pow(1 - Math.min(1, p * 1.45), 3);
+      const orbitAngle = THREE.MathUtils.lerp(0.65, Math.PI - 0.42, easeOrbit);
+      const dist = isPortrait ? 6.8 - p * 0.8 : 6.1 - p * 0.6;
+      const demonZ = this.pz + this.demonOffsetZ;
+      _v3A.set(
+        this.demonX + Math.sin(orbitAngle) * dist,
+        2.95 - easeOrbit * 0.42,
+        demonZ + Math.cos(orbitAngle) * dist
+      );
+      this.camPos.lerp(_v3A, 1 - Math.exp(-9 * dt));
+      _v3B.set(this.demonX, 1.98 + Math.max(0, this.py * 0.22), demonZ - 0.22);
+      this.camLook.lerp(_v3B, 1 - Math.exp(-11 * dt));
+    } else {
+      const camY = isPortrait ? 5.15 : 4.7;
+      const camZOffset = isPortrait ? 8.9 : 8.6;
+      const altitudeLift = this.rocketTimer > 0 ? this.py * 0.92 : Math.max(0, this.py * 0.55);
+      _v3A.set(this.px * 0.65, camY + altitudeLift, this.pz + camZOffset);
+      this.camPos.lerp(_v3A, 1 - Math.exp(-9 * dt));
 
-    _v3B.set(
-      this.px * 0.45,
-      1.45 + (this.rocketTimer > 0 ? this.py * 0.78 : this.py * 0.45),
-      this.pz - (isPortrait ? 15.5 : 14)
-    );
-    this.camLook.lerp(_v3B, 1 - Math.exp(-12 * dt));
+      _v3B.set(
+        this.px * 0.45,
+        1.45 + (this.rocketTimer > 0 ? this.py * 0.78 : this.py * 0.45),
+        this.pz - (isPortrait ? 15.5 : 14)
+      );
+      this.camLook.lerp(_v3B, 1 - Math.exp(-12 * dt));
+    }
 
     this.camera.position.copy(this.camPos);
     if (this.settings.cameraShake && this.cameraTrauma > 0) {
@@ -5297,7 +5740,7 @@ export class KharayoGameEngine {
     });
   }
 
-  private triggerGameOver(cause: 'obstacles' | 'chasm'): void {
+  private triggerGameOver(cause: 'obstacles' | 'chasm' | 'demon'): void {
     if (cause === 'chasm') {
       const impactKmh = Math.round(this.forwardSpeed * 3.1);
       this.lastHitSpeedKmh = impactKmh;
@@ -5327,15 +5770,22 @@ export class KharayoGameEngine {
       nearMissCount: this.nearMissCount,
       isNewBest: dist > prevBestDist && dist > 0,
       causeOfEnd: cause,
-      lastHitObstacleKind: cause === 'obstacles' ? this.lastHitObstacleKind : null,
+      lastHitObstacleKind: cause === 'obstacles' || cause === 'demon' ? this.lastHitObstacleKind : null,
       lastHitSpeedKmh: this.lastHitSpeedKmh || Math.round(this.forwardSpeed * 3.1),
       topSpeedKmh: Math.max(this.topSpeedKmh, Math.round(this.forwardSpeed * 3.1)),
     };
 
-    this.endBeatTimer = 0.48;
-    this.cameraTrauma = 0.9;
-    this.audio.setMusicMode('gameover');
-    this.audio.playGameOver();
+    if (cause === 'demon') {
+      this.endBeatTimer = DEMON_EAT_DURATION_SEC;
+      this.cameraTrauma = 1.0;
+      this.audio.setMusicMode('gameover');
+      this.audio.playDemonCatchEat();
+    } else {
+      this.endBeatTimer = 0.48;
+      this.cameraTrauma = 0.9;
+      this.audio.setMusicMode('gameover');
+      this.audio.playGameOver();
+    }
     this.emitHud();
   }
 
@@ -5362,8 +5812,12 @@ export class KharayoGameEngine {
       coins: this.coins,
       diamonds: this.diamonds,
       combo: this.combo,
-      hearts: this.hearts,
-      maxHearts: MAX_HEARTS + charPower.bonusMaxHearts,
+      hearts: this.demonState === 'close' ? 1 : this.demonState === 'caught' ? 0 : 2,
+      maxHearts: 2,
+      demonState: this.demonState,
+      demonCloseSec: this.demonCloseTimer,
+      demonCloseDurationSec: this.demonCloseDuration,
+      demonIntroActive: this.demonIntroTimer > 0,
       boostCharge: this.boostCharge,
       isBoosting: this.boostTimer > 0,
       boostRemainingSec: this.boostTimer,
