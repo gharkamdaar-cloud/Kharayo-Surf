@@ -6459,17 +6459,17 @@ export function createHimalayanMountainRange(textures?: ProceduralTextureSet): T
   // 1. Continuous High Himalayan Range (Annapurna & Machhapuchhre Fishtail Massif with Slope-Based Snow & Rock Arêtes)
   const highW = 720;
   const highD = 220;
-  const highGeo = new THREE.PlaneGeometry(highW, highD, 132, 44);
+  const highGeo = new THREE.PlaneGeometry(highW, highD, 152, 50);
   highGeo.rotateX(-Math.PI / 2);
   const hPos = highGeo.attributes.position;
 
   const peakCenters = [
     { x: -245, z: 10, w: 105, h: 108 },
-    { x: -115, z: -8, w: 120, h: 136 }, // Annapurna massif
-    { x: 16, z: 4, w: 92, h: 124 }, // Machhapuchhre main spire
-    { x: 52, z: 14, w: 68, h: 104 }, // Fishtail twin spire
-    { x: 165, z: -4, w: 118, h: 122 },
-    { x: 285, z: 15, w: 105, h: 98 },
+    { x: -115, z: -8, w: 120, h: 138 }, // Annapurna massif
+    { x: 16, z: 4, w: 92, h: 128 }, // Machhapuchhre main spire
+    { x: 52, z: 14, w: 68, h: 108 }, // Fishtail twin spire
+    { x: 165, z: -4, w: 118, h: 124 },
+    { x: 285, z: 15, w: 105, h: 102 },
   ];
 
   for (let i = 0; i < hPos.count; i++) {
@@ -6484,24 +6484,25 @@ export function createHimalayanMountainRange(textures?: ProceduralTextureSet): T
       const dz = (z - pk.z) / 72;
       const d = Math.sqrt(dx * dx + dz * dz);
       const tent = Math.max(0, 1 - d * 0.85);
-      peakMassif = Math.max(peakMassif, Math.pow(tent, 1.35) * pk.h);
+      peakMassif = Math.max(peakMassif, Math.pow(tent, 1.32) * pk.h);
     }
 
-    const crag = mountainNoise2(x, z);
+    const crag = mountainNoise2(x * 1.15, z * 1.15);
+    const ridgeDetail = Math.abs(Math.sin(x * 0.095 + crag * 2.4)) * 0.16;
     const saddle = ridgeBase * 34 * (0.45 + crag * 0.55);
-    const y = Math.max(peakMassif * (0.64 + crag * 0.52), saddle) - 10;
+    const y = Math.max(peakMassif * (0.60 + crag * 0.56 + ridgeDetail), saddle) - 10;
     hPos.setY(i, y);
   }
   highGeo.computeVertexNormals();
 
   const hNorm = highGeo.attributes.normal;
   const hColors = new Float32Array(hPos.count * 3);
-  const snowBright = new THREE.Color(0xf8fbff);
-  const snowShadow = new THREE.Color(0xaec8e6);
-  const graniteDark = new THREE.Color(0x27313d);
-  const graniteLight = new THREE.Color(0x526174);
-  const screeTint = new THREE.Color(0x3f4c59);
-  const hazeCol = new THREE.Color(0xb8dcf2);
+  const snowBright = new THREE.Color(0xfffaf0);
+  const snowShadow = new THREE.Color(0x6c96c8);
+  const graniteDark = new THREE.Color(0x1e2836);
+  const graniteLight = new THREE.Color(0x4b5d73);
+  const screeTint = new THREE.Color(0x31404f);
+  const hazeCol = new THREE.Color(0x7cb9e8);
   const tmpC = new THREE.Color();
 
   for (let i = 0; i < hPos.count; i++) {
@@ -6574,9 +6575,9 @@ export function createHimalayanMountainRange(textures?: ProceduralTextureSet): T
 
   const fNorm = footGeo.attributes.normal;
   const fColors = new Float32Array(fPos.count * 3);
-  const forestDeep = new THREE.Color(0x1b3a29);
-  const forestSun = new THREE.Color(0x3b693c);
-  const ridgeStone = new THREE.Color(0x4b5752);
+  const forestDeep = new THREE.Color(0x102b1c);
+  const forestSun = new THREE.Color(0x2d6930);
+  const ridgeStone = new THREE.Color(0x3f4d4a);
 
   for (let i = 0; i < fPos.count; i++) {
     const x = fPos.getX(i);
@@ -6617,9 +6618,9 @@ export function createHimalayanMountainRange(textures?: ProceduralTextureSet): T
 
   // 3. Soft Layered Valley Mist Veil & Drifting Cloud Wisps
   const mistMat = new THREE.MeshBasicMaterial({
-    color: 0xe6f2fb,
+    color: 0xdff0ff,
     transparent: true,
-    opacity: 0.2,
+    opacity: 0.14,
     depthWrite: false,
     fog: false,
   });
@@ -10917,6 +10918,30 @@ export interface ChaserDemonRig {
   leftWing: THREE.Group;
   rightWing: THREE.Group;
   emberGroup: THREE.Group;
+  fireGroup: THREE.Group;
+  mouthGlow: THREE.Sprite;
+  throatGlow: THREE.Sprite;
+  fireLight: THREE.PointLight;
+  fireWaterGlow: THREE.Mesh;
+  fireUniforms: {
+    uTime: { value: number };
+    uIntensity: { value: number };
+  };
+  fireCoreUniforms: {
+    uTime: { value: number };
+    uIntensity: { value: number };
+  };
+  fireFlameSprites: THREE.Sprite[];
+  fireSmokeSprites: THREE.Sprite[];
+  fireEmberSprites: THREE.Sprite[];
+  fireImpactSprites: THREE.Sprite[];
+  jawFlameSprites: THREE.Sprite[];
+  fireSteamSprites: THREE.Sprite[];
+  nostrilSmokeSprites: THREE.Sprite[];
+  wingDownwashRing: THREE.Mesh;
+  wingDownwashRing2: THREE.Mesh;
+  wingAirStreaks: THREE.Sprite[];
+  wingSpraySprites: THREE.Sprite[];
 }
 
 interface DragonTextureBundle {
@@ -12129,44 +12154,65 @@ export function createChaserDemonRig(): ChaserDemonRig {
   }
 
   // =========================================================================
-  // 3. ENORMOUS SCULPTED M-ARCH DRAGON WINGS (curved bones + 3D billowed veined sails!)
+  // 3. ENORMOUS SCULPTED M-ARCH DRAGON WINGS (seamlessly anchored inside back!)
   // =========================================================================
   const buildDragonWing = (side: -1 | 1): THREE.Group => {
     const wing = new THREE.Group();
-    wing.position.set(side * 0.36, 1.68, 0.10);
+    // Anchor pivot deep inside the dragon's muscular upper-back shoulder ridge
+    // so the wing root stays 100% locked inside the torso across every flap angle!
+    wing.position.set(side * 0.20, 1.64, -0.02);
 
-    const wz = 0.22;
-    const pRoot = new THREE.Vector3(0, 0, wz);
-    const pElbow = new THREE.Vector3(side * 0.80, 0.14, wz);
-    const pWrist = new THREE.Vector3(side * 1.56, 1.72, wz);
-    const pTip1 = new THREE.Vector3(side * 2.74, 0.78, wz);
-    const pTip2 = new THREE.Vector3(side * 2.52, -0.66, wz);
-    const pTip3 = new THREE.Vector3(side * 1.70, -1.16, wz);
-    const pTip4 = new THREE.Vector3(side * 0.82, -1.04, wz);
-    const pFlank = new THREE.Vector3(side * -0.06, -0.58, wz);
+    // Subtle organic scapular muscle socket on bodyGroup wrapping the wing root cleanly
+    addCurvedBlade(
+      bodyGroup,
+      [
+        new THREE.Vector3(side * 0.08, 1.66, -0.10),
+        new THREE.Vector3(side * 0.24, 1.64, -0.02),
+        new THREE.Vector3(side * 0.40, 1.56, 0.04),
+      ],
+      0.24,
+      0.16,
+      scaleMat,
+      10,
+      10,
+      0.95
+    );
 
-    // Single continuous seamless muscular wing arm sweeping shoulder -> elbow -> wrist (NO ball-joint spheres!)
+    // All wing bones & membrane share ONE centered plane (z ≈ 0) so the bone arm
+    // never floats behind the back or detaches/pops through the membrane during flaps.
+    const pRoot = new THREE.Vector3(side * -0.12, 0.04, 0.0);
+    const pElbow = new THREE.Vector3(side * 0.90, 0.16, 0.02);
+    const pWrist = new THREE.Vector3(side * 1.68, 1.70, 0.02);
+    const pTip1 = new THREE.Vector3(side * 2.84, 0.80, 0.02);
+    const pTip2 = new THREE.Vector3(side * 2.58, -0.52, 0.02);
+    const pTip3 = new THREE.Vector3(side * 1.76, -0.88, 0.02);
+    const pTip4 = new THREE.Vector3(side * 0.92, -0.78, 0.02);
+    // Keep inner flank tucked close to the pivot so rotating ±flap never pokes out
+    // the opposite side of the waist or leaves a gap on the near side!
+    const pFlank = new THREE.Vector3(side * -0.10, -0.38, 0.0);
+
+    // Continuous seamless muscular wing arm embedded right along the leading edge of the sail
     addCurvedBlade(
       wing,
       [
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(side * 0.36, 0.04, wz * 0.85),
+        new THREE.Vector3(side * -0.14, -0.02, -0.02),
+        new THREE.Vector3(side * 0.38, 0.06, 0.01),
         pElbow,
-        new THREE.Vector3(side * 1.18, 0.88, wz - 0.02),
+        new THREE.Vector3(side * 1.28, 0.90, 0.02),
         pWrist,
       ],
-      0.155,
-      0.105,
+      0.175,
+      0.10,
       scaleMat,
       18,
       11
     );
 
-    // Curved arching wing finger bones (matches graceful sweep in reference images!)
-    const f1Mid = new THREE.Vector3(side * 2.24, 1.38, wz + 0.02);
-    const f2Mid = new THREE.Vector3(side * 2.22, 0.56, wz + 0.02);
-    const f3Mid = new THREE.Vector3(side * 1.78, 0.24, wz + 0.02);
-    const f4Mid = new THREE.Vector3(side * 1.24, 0.28, wz + 0.02);
+    // Curved arching wing finger bones ribbing cleanly through both front & back of the sail
+    const f1Mid = new THREE.Vector3(side * 2.34, 1.38, 0.02);
+    const f2Mid = new THREE.Vector3(side * 2.30, 0.58, 0.02);
+    const f3Mid = new THREE.Vector3(side * 1.86, 0.28, 0.02);
+    const f4Mid = new THREE.Vector3(side * 1.32, 0.28, 0.02);
 
     const fingerSpecs = [
       { mid: f1Mid, tip: pTip1, rB: 0.082, rT: 0.036 },
@@ -12176,15 +12222,15 @@ export function createChaserDemonRig(): ChaserDemonRig {
     ];
     for (const f of fingerSpecs) {
       addCurvedBlade(wing, [pWrist, f.mid, f.tip], f.rB, f.rT, scaleMat, 9, 8);
-      // Curved obsidian talon hooking down from every wingtip
+      // Curved obsidian talon hooking smoothly downward from every wingtip
       addCurvedBlade(
         wing,
         [
           f.tip,
-          f.tip.clone().add(new THREE.Vector3(side * 0.09, -0.14, -0.02)),
-          f.tip.clone().add(new THREE.Vector3(side * 0.05, -0.34, -0.06)),
+          f.tip.clone().add(new THREE.Vector3(side * 0.08, -0.12, 0.0)),
+          f.tip.clone().add(new THREE.Vector3(side * 0.04, -0.26, -0.02)),
         ],
-        0.040,
+        0.038,
         0.005,
         clawMat,
         6,
@@ -12192,35 +12238,35 @@ export function createChaserDemonRig(): ChaserDemonRig {
       );
     }
 
-    // Subtle scaly elbow bone spur instead of visible ball-joint sphere
-    addDorsalSpine(wing, pElbow.x, pElbow.y - 0.08, pElbow.z + 0.06, 0.048, 0.20, 1.5, -side * 0.65, false);
+    // Subtle scaly elbow bone spur seamlessly integrated at the elbow bend
+    addDorsalSpine(wing, pElbow.x, pElbow.y - 0.06, pElbow.z + 0.04, 0.046, 0.18, 1.4, -side * 0.65, false);
 
-    // Iconic curved hooked bone-and-obsidian thumb claw crowning the wrist crest!
+    // Sleek hooked wing-wrist thumb claw crowning the arch crest
     addCurvedBlade(
       wing,
       [
-        pWrist.clone().add(new THREE.Vector3(0, 0.04, -0.02)),
-        pWrist.clone().add(new THREE.Vector3(side * 0.14, 0.22, -0.06)),
-        pWrist.clone().add(new THREE.Vector3(side * 0.34, 0.22, -0.14)),
-        pWrist.clone().add(new THREE.Vector3(side * 0.38, 0.06, -0.20)),
+        pWrist.clone().add(new THREE.Vector3(0, 0.04, 0.0)),
+        pWrist.clone().add(new THREE.Vector3(side * 0.12, 0.18, -0.02)),
+        pWrist.clone().add(new THREE.Vector3(side * 0.28, 0.18, -0.06)),
+        pWrist.clone().add(new THREE.Vector3(side * 0.30, 0.04, -0.10)),
       ],
-      0.068,
+      0.062,
       0.006,
       hornMat,
       9,
       7
     );
 
-    // Scalloped translucent crimson veined membrane with slight 3D billowing camber
+    // Scalloped translucent crimson veined membrane centered on the bone plane (zero swallowing!)
     const memShape = new THREE.Shape();
     memShape.moveTo(pRoot.x, pRoot.y);
-    memShape.quadraticCurveTo(side * 0.42, 0.02, pElbow.x, pElbow.y);
-    memShape.quadraticCurveTo(side * 1.18, 0.88, pWrist.x, pWrist.y);
+    memShape.quadraticCurveTo(side * 0.42, 0.04, pElbow.x, pElbow.y);
+    memShape.quadraticCurveTo(side * 1.28, 0.90, pWrist.x, pWrist.y);
     memShape.quadraticCurveTo(f1Mid.x, f1Mid.y, pTip1.x, pTip1.y);
-    memShape.quadraticCurveTo(side * 2.24, 0.10, pTip2.x, pTip2.y);
-    memShape.quadraticCurveTo(side * 1.86, -0.48, pTip3.x, pTip3.y);
-    memShape.quadraticCurveTo(side * 1.16, -0.56, pTip4.x, pTip4.y);
-    memShape.quadraticCurveTo(side * 0.44, -0.50, pFlank.x, pFlank.y);
+    memShape.quadraticCurveTo(side * 2.30, 0.16, pTip2.x, pTip2.y);
+    memShape.quadraticCurveTo(side * 1.92, -0.32, pTip3.x, pTip3.y);
+    memShape.quadraticCurveTo(side * 1.24, -0.40, pTip4.x, pTip4.y);
+    memShape.quadraticCurveTo(side * 0.44, -0.38, pFlank.x, pFlank.y);
     memShape.closePath();
 
     const memGeo = new THREE.ShapeGeometry(memShape, 16);
@@ -12229,11 +12275,11 @@ export function createChaserDemonRig(): ChaserDemonRig {
     for (let i = 0; i < posAttr.count; i++) {
       const px = posAttr.getX(i);
       const py = posAttr.getY(i);
-      const vx = Math.abs(px) / 2.75;
-      const vy = (py + 1.2) / 3.0;
+      const vx = Math.abs(px) / 2.85;
+      const vy = (py + 1.0) / 2.8;
       uvAttr.setXY(i, Math.min(1, Math.max(0, vx)), Math.min(1, Math.max(0, vy)));
-      // Subtle aerodynamic billowing camber so sunlight sweeps across the crimson membranes!
-      const billow = Math.sin(Math.min(1, vx) * Math.PI) * 0.10;
+      // Subtle centered camber (<= 0.025m) so every bone stays cleanly visible on both sides!
+      const billow = (Math.sin(Math.min(1, vx) * Math.PI) - 0.5) * 0.04;
       posAttr.setZ(i, billow);
     }
     posAttr.needsUpdate = true;
@@ -12241,7 +12287,7 @@ export function createChaserDemonRig(): ChaserDemonRig {
     memGeo.computeVertexNormals();
 
     const memMesh = new THREE.Mesh(memGeo, wingMembraneMat);
-    memMesh.position.set(0, 0, wz);
+    memMesh.position.set(0, 0, 0.02);
     memMesh.castShadow = true;
     wing.add(memMesh);
 
@@ -12409,6 +12455,561 @@ export function createChaserDemonRig(): ChaserDemonRig {
     emberGroup.add(orb);
   }
 
+  // =========================================================================
+  // 7. REALISTIC VOLUMETRIC GLSL TURBULENT DRAGON FIRE BREATH + SMOKE SPRITES
+  // =========================================================================
+  const createFeatheryPuffTexture = (mode: 'flame' | 'smoke' | 'glow'): THREE.CanvasTexture | null => {
+    if (typeof document === 'undefined') return null;
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, size, size);
+
+    if (mode === 'glow') {
+      const g = ctx.createRadialGradient(128, 128, 4, 128, 128, 124);
+      g.addColorStop(0.0, 'rgba(255, 255, 248, 1.0)');
+      g.addColorStop(0.18, 'rgba(255, 236, 150, 0.96)');
+      g.addColorStop(0.42, 'rgba(255, 148, 28, 0.65)');
+      g.addColorStop(0.72, 'rgba(225, 48, 6, 0.24)');
+      g.addColorStop(1.0, 'rgba(160, 12, 0, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+    } else if (mode === 'flame') {
+      // Multi-layered ragged licking flame plume with dark internal curl pockets & bright fiery filaments!
+      const lobes = [
+        [128, 144, 66, 0.98],
+        [96, 126, 48, 0.80],
+        [160, 124, 48, 0.78],
+        [128, 88, 46, 0.74],
+        [108, 66, 30, 0.56],
+        [148, 70, 28, 0.52],
+        [82, 102, 30, 0.46],
+        [174, 104, 30, 0.44],
+        [128, 168, 44, 0.72],
+        [98, 164, 34, 0.52],
+        [158, 162, 34, 0.50],
+      ];
+      for (const [lx, ly, r, a] of lobes) {
+        const g = ctx.createRadialGradient(lx, ly, r * 0.04, lx, ly, r);
+        g.addColorStop(0.0, `rgba(255, 255, 240, ${a})`);
+        g.addColorStop(0.28, `rgba(255, 214, 92, ${a * 0.86})`);
+        g.addColorStop(0.62, `rgba(255, 104, 18, ${a * 0.42})`);
+        g.addColorStop(1.0, 'rgba(180, 20, 0, 0.0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(lx, ly, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Carve subtle wispy licking flame streaks for razor-sharp photograph-like detail
+      ctx.globalCompositeOperation = 'source-atop';
+      for (let s = 0; s < 7; s++) {
+        const sx = 86 + s * 14;
+        const g = ctx.createRadialGradient(sx, 118 + (s % 2) * 18, 2, sx, 94, 42);
+        g.addColorStop(0.0, 'rgba(255, 252, 210, 0.42)');
+        g.addColorStop(0.55, 'rgba(255, 130, 24, 0.14)');
+        g.addColorStop(1.0, 'rgba(255, 80, 0, 0.0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(sx, 108, 10, 52, (s - 3) * 0.09, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    } else {
+      // Fractal multi-puff billowing volumetric smoke cloud with feathery curled edges
+      const puffs = [
+        [128, 128, 68, 0.88],
+        [90, 124, 52, 0.72],
+        [166, 122, 52, 0.70],
+        [114, 88, 48, 0.66],
+        [146, 92, 44, 0.60],
+        [102, 158, 42, 0.56],
+        [154, 156, 44, 0.54],
+        [72, 140, 30, 0.36],
+        [184, 138, 30, 0.34],
+        [128, 68, 32, 0.42],
+      ];
+      for (const [px, py, r, a] of puffs) {
+        const g = ctx.createRadialGradient(px, py, r * 0.06, px, py, r);
+        g.addColorStop(0.0, `rgba(255, 255, 255, ${a})`);
+        g.addColorStop(0.38, `rgba(225, 220, 220, ${a * 0.72})`);
+        g.addColorStop(0.75, `rgba(170, 162, 162, ${a * 0.26})`);
+        g.addColorStop(1.0, 'rgba(110, 105, 105, 0.0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const t = new THREE.CanvasTexture(canvas);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+
+  const flameSpriteTex = createFeatheryPuffTexture('flame');
+  const smokeSpriteTex = createFeatheryPuffTexture('smoke');
+  const glowSpriteTex = createFeatheryPuffTexture('glow');
+
+  // Outer fiery crimson-amber furnace halo behind roaring dragon fangs
+  const mouthGlowMat = new THREE.SpriteMaterial({
+    map: glowSpriteTex,
+    color: 0xff9a24,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const mouthGlow = new THREE.Sprite(mouthGlowMat);
+  mouthGlow.position.set(0, -0.09, -0.50);
+  mouthGlow.scale.set(0.72, 0.72, 1);
+  headGroup.add(mouthGlow);
+
+  // Tight blinding white-hot throat core right between the dragon's teeth!
+  const throatGlowMat = new THREE.SpriteMaterial({
+    map: glowSpriteTex,
+    color: 0xfffce0,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const throatGlow = new THREE.Sprite(throatGlowMat);
+  throatGlow.position.set(0, -0.09, -0.44);
+  throatGlow.scale.set(0.42, 0.36, 1);
+  headGroup.add(throatGlow);
+
+  // Real dynamic flickering fiery orange PointLight illuminating dragon jaws, water & charred bunny!
+  const fireLight = new THREE.PointLight(0xff7718, 0.0, 10.5, 1.65);
+  fireLight.position.set(0, -0.04, -1.35);
+  headGroup.add(fireLight);
+
+  // Shimmering fiery molten-orange water reflection pool cast right onto the lake under the blast!
+  const waterGlowMat = new THREE.MeshBasicMaterial({
+    map: glowSpriteTex,
+    color: 0xff6210,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const fireWaterGlow = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 4.4), waterGlowMat);
+  fireWaterGlow.rotation.x = -Math.PI / 2;
+  fireWaterGlow.position.set(0, 0.08, -2.05);
+  root.add(fireWaterGlow);
+
+  // 6 delicate curling nostril smoke/ember wisps drifting right off the dragon's snout nostrils!
+  const nostrilSmokeSprites: THREE.Sprite[] = [];
+  for (let i = 0; i < 6; i++) {
+    const nMat = new THREE.SpriteMaterial({
+      map: smokeSpriteTex,
+      color: i < 2 ? 0x5c2b18 : 0x262121,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(nMat);
+    headGroup.add(sp);
+    nostrilSmokeSprites.push(sp);
+  }
+
+  const fireGroup = new THREE.Group();
+  fireGroup.position.set(0, -0.09, -0.60);
+  fireGroup.visible = false;
+  headGroup.add(fireGroup);
+
+  // Shared GLSL ES 1.00 turbulent scrolling FBM dragon fire shader (100% seamless & ragged alpha!)
+  const fireVertexShader = /* glsl */ `
+    varying vec2 vUv;
+    varying vec3 vLocalPos;
+    uniform float uTime;
+    uniform float uIntensity;
+    uniform float uIsSheet;
+
+    void main() {
+      vUv = uv;
+      vec3 pos = position;
+      float t = uv.y;
+      float waveA = sin(t * 10.5 - uTime * 24.0 + pos.x * 5.2) * 0.085;
+      float waveB = cos(t * 15.0 - uTime * 31.0 + pos.z * 6.4) * 0.070;
+      float ripple = (0.38 + t * 1.35) * uIntensity;
+      if (uIsSheet > 0.5) {
+        pos.y += (waveA + waveB) * ripple;
+        pos.x += sin(t * 7.5 - uTime * 19.0) * 0.065 * t * uIntensity;
+      } else {
+        float radial = (waveA + waveB) * ripple;
+        vec2 radDir = normalize(pos.xy + vec2(0.0001));
+        pos.x += radDir.x * radial;
+        pos.y += radDir.y * radial;
+      }
+      // Authentic hot-gas thermal buoyancy: flames curl gently upward toward the tip!
+      pos.y += t * t * 0.28 * uIntensity;
+      vLocalPos = pos;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+    }
+  `;
+
+  const fireFragmentShader = /* glsl */ `
+    varying vec2 vUv;
+    varying vec3 vLocalPos;
+    uniform float uTime;
+    uniform float uIntensity;
+    uniform float uIsSheet;
+    uniform float uIsCore;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash(i);
+      float b = hash(i + vec2(1.0, 0.0));
+      float c = hash(i + vec2(0.0, 1.0));
+      float d = hash(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+
+    float fbm(vec2 p) {
+      float v = 0.0;
+      float a = 0.52;
+      for (int i = 0; i < 4; i++) {
+        v += a * noise(p);
+        p = p * 2.08 + vec2(3.7, 1.9);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    void main() {
+      float dist = vUv.y; // 0 = dragon mouth, 1 = blast end
+
+      // Helical twisting vortex coordinates so dragon flames spiral & churn like real pressurized fire!
+      float ang = vUv.x * 6.2831853 + dist * 3.1 - uTime * 3.4;
+      vec2 baseUv = uIsSheet > 0.5
+        ? vec2((vUv.x - 0.5) * 4.4, dist * 5.1 - uTime * 8.6)
+        : vec2(sin(ang) * 1.68 + cos(ang) * 0.90, dist * 5.2 - uTime * 9.0);
+
+      // 2-pass domain-warped FBM: produces authentic rolling vortex curls, razor-fine filaments & cool dark pockets!
+      vec2 q = vec2(
+        fbm(baseUv),
+        fbm(baseUv + vec2(5.2, 1.3 - uTime * 1.9))
+      );
+      float warped = fbm(baseUv + 1.52 * q + vec2(0.0, -uTime * 3.2));
+      float micro = noise(baseUv * 5.2 + q * 2.4 + vec2(uTime * 1.4, -uTime * 10.5));
+      float turb = warped * 0.78 + micro * 0.22;
+
+      // Cross-width ragged flame erosion (creates separated licking tongues!)
+      float sideMask = 1.0;
+      if (uIsSheet > 0.5) {
+        float xDist = abs(vUv.x - 0.5) * 2.0;
+        sideMask = smoothstep(1.02, 0.08 + dist * 0.24, xDist + (0.56 - turb) * 0.74);
+      }
+
+      // Soft mouth entry + deeply serrated wispy dissolving flame tail
+      float startMask = smoothstep(0.0, 0.06, dist);
+      float endMask = smoothstep(1.0, 0.20, dist + (0.54 - turb) * 0.92);
+
+      // Supersonic traveling shock-diamond pressure pulses ripping down the jet!
+      float shock = 0.5 + 0.5 * sin(dist * 22.0 - uTime * 34.0 + warped * 4.2);
+      float shockPulse = smoothstep(0.35, 0.98, shock) * (1.0 - dist * 0.68);
+
+      // High-contrast lacy breakup so fiery bright filaments & dark smoky gaps pop cleanly against daylight sky
+      float density = sideMask * startMask * endMask * smoothstep(0.22, 0.66, turb + (1.0 - dist) * 0.46 + shockPulse * 0.14);
+      float filament = smoothstep(0.50, 0.86, micro) * (1.0 - dist * 0.60);
+      float heat = clamp(
+        (1.0 - dist * 0.80) * (0.42 + turb * 1.06 + filament * 0.38 + shockPulse * 0.24) * (uIsCore > 0.5 ? 1.52 : 1.06),
+        0.0,
+        1.0
+      );
+
+      // Cinema blackbody color ramp: charred soot -> deep crimson -> fiery orange -> blazing gold -> blinding white-hot!
+      vec3 cSmoke = vec3(0.04, 0.03, 0.03);
+      vec3 cCrimson = vec3(0.84, 0.05, 0.01);
+      vec3 cOrange = vec3(1.00, 0.34, 0.02);
+      vec3 cGold = vec3(1.00, 0.78, 0.14);
+      vec3 cWhite = vec3(1.00, 0.99, 0.90);
+
+      vec3 col = mix(cSmoke, cCrimson, smoothstep(0.05, 0.25, heat));
+      col = mix(col, cOrange, smoothstep(0.21, 0.48, heat));
+      col = mix(col, cGold, smoothstep(0.44, 0.72, heat));
+      col = mix(col, cWhite, smoothstep(0.70, 0.92, heat));
+
+      float alpha = clamp(density * uIntensity * (uIsCore > 0.5 ? 0.98 : 0.99), 0.0, 1.0);
+      if (alpha < 0.02) discard;
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+
+  const fireUniforms = {
+    uTime: { value: 0.0 },
+    uIntensity: { value: 0.0 },
+  };
+  const fireCoreUniforms = {
+    uTime: { value: 0.0 },
+    uIntensity: { value: 0.0 },
+  };
+
+  // A. Tapered open turbulent outer flame shell (vertex-rippled cylinder pointing along -Z!)
+  const outerGeo = new THREE.CylinderGeometry(0.84, 0.11, 2.55, 24, 16, true);
+  // Orient cylinder so narrow uv.y=0 end (-Y -> +Z=0) starts at mouth and wide uv.y=1 end (+Y -> -Z) flares outward!
+  outerGeo.rotateX(-Math.PI / 2);
+  outerGeo.translate(0, 0, -1.275);
+  const outerShaderMat = new THREE.ShaderMaterial({
+    vertexShader: fireVertexShader,
+    fragmentShader: fireFragmentShader,
+    uniforms: {
+      uTime: fireUniforms.uTime,
+      uIntensity: fireUniforms.uIntensity,
+      uIsSheet: { value: 0.0 },
+      uIsCore: { value: 0.0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const outerShell = new THREE.Mesh(outerGeo, outerShaderMat);
+  fireGroup.add(outerShell);
+
+  // B. 3 crossed tapered longitudinal turbulent flame-tongue sheets for 360° volumetric richness!
+  const sheetShaderMat = new THREE.ShaderMaterial({
+    vertexShader: fireVertexShader,
+    fragmentShader: fireFragmentShader,
+    uniforms: {
+      uTime: fireUniforms.uTime,
+      uIntensity: fireUniforms.uIntensity,
+      uIsSheet: { value: 1.0 },
+      uIsCore: { value: 0.0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  // 5 crossed radial flame-tongue sheets + 2 outer angled upward-licking flare sheets!
+  for (let s = 0; s < 5; s++) {
+    const sGeo = new THREE.PlaneGeometry(1.52, 2.70, 8, 18);
+    const sp = sGeo.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      const yVal = sp.getY(i);
+      const t = THREE.MathUtils.clamp((yVal + 1.35) / 2.70, 0, 1);
+      const flare = THREE.MathUtils.lerp(0.14, 1.28, Math.pow(t, 0.68));
+      sp.setX(i, sp.getX(i) * flare);
+      sp.setY(i, 0);
+      sp.setZ(i, -t * 2.68);
+    }
+    sGeo.computeVertexNormals();
+    const sheetMesh = new THREE.Mesh(sGeo, sheetShaderMat);
+    sheetMesh.rotation.z = (s * Math.PI) / 5;
+    fireGroup.add(sheetMesh);
+  }
+  for (let f = 0; f < 2; f++) {
+    const fGeo = new THREE.PlaneGeometry(1.36, 2.45, 6, 14);
+    const fp = fGeo.attributes.position;
+    for (let i = 0; i < fp.count; i++) {
+      const yVal = fp.getY(i);
+      const t = THREE.MathUtils.clamp((yVal + 1.225) / 2.45, 0, 1);
+      const flare = THREE.MathUtils.lerp(0.20, 1.48, Math.pow(t, 0.72));
+      fp.setX(i, fp.getX(i) * flare);
+      fp.setY(i, (f === 0 ? 1 : -1) * t * t * 0.42);
+      fp.setZ(i, -0.35 - t * 2.38);
+    }
+    fGeo.computeVertexNormals();
+    const flareMesh = new THREE.Mesh(fGeo, sheetShaderMat);
+    flareMesh.rotation.y = (f === 0 ? 1 : -1) * 0.12;
+    fireGroup.add(flareMesh);
+  }
+
+  // C. Blinding additive white-gold inner core jet bursting out of the open fangs
+  const coreGeo = new THREE.CylinderGeometry(0.34, 0.06, 1.72, 18, 12, true);
+  coreGeo.rotateX(-Math.PI / 2);
+  coreGeo.translate(0, 0, -0.86);
+  const coreShaderMat = new THREE.ShaderMaterial({
+    vertexShader: fireVertexShader,
+    fragmentShader: fireFragmentShader,
+    uniforms: {
+      uTime: fireCoreUniforms.uTime,
+      uIntensity: fireCoreUniforms.uIntensity,
+      uIsSheet: { value: 0.0 },
+      uIsCore: { value: 1.0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const coreShell = new THREE.Mesh(coreGeo, coreShaderMat);
+  fireGroup.add(coreShell);
+
+  // D. 18 soft feathery billowing flame sprites streaming rapidly outward from snout
+  const fireFlameSprites: THREE.Sprite[] = [];
+  for (let i = 0; i < 18; i++) {
+    const fMat = new THREE.SpriteMaterial({
+      map: flameSpriteTex,
+      color: 0xffa020,
+      transparent: true,
+      opacity: 0.0,
+      blending: i < 5 ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(fMat);
+    fireGroup.add(sp);
+    fireFlameSprites.push(sp);
+  }
+
+  // E. 18 2-tone lit billowing smoke sprites (warm fire-lit ember underbelly -> dark charcoal rising soot!)
+  const fireSmokeSprites: THREE.Sprite[] = [];
+  for (let i = 0; i < 18; i++) {
+    const smMat = new THREE.SpriteMaterial({
+      map: smokeSpriteTex,
+      color: i < 7 ? 0x421f13 : 0x181517,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(smMat);
+    fireGroup.add(sp);
+    fireSmokeSprites.push(sp);
+  }
+
+  // F. 44 ultra-detailed glowing ember sparks & velocity-stretched fiery cinders swirling across the blast
+  const fireEmberSprites: THREE.Sprite[] = [];
+  for (let i = 0; i < 44; i++) {
+    const emMat = new THREE.SpriteMaterial({
+      map: glowSpriteTex,
+      color: i % 4 === 0 ? 0xfffce4 : i % 3 === 0 ? 0xffca3a : i % 2 === 0 ? 0xff7512 : 0xd9320a,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(emMat);
+    fireGroup.add(sp);
+    fireEmberSprites.push(sp);
+  }
+
+  // G. 12 radial impact splash-flame tongues erupting outward where fire slams into the target/front!
+  const fireImpactSprites: THREE.Sprite[] = [];
+  for (let i = 0; i < 12; i++) {
+    const imMat = new THREE.SpriteMaterial({
+      map: flameSpriteTex,
+      color: i < 4 ? 0xffe066 : i < 8 ? 0xff6b0a : 0xb81d13,
+      transparent: true,
+      opacity: 0.0,
+      blending: i < 4 ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(imMat);
+    fireGroup.add(sp);
+    fireImpactSprites.push(sp);
+  }
+
+  // H. 8 tight white-gold licking flame curls spilling over the dragon's open fangs & jaw edges!
+  const jawFlameSprites: THREE.Sprite[] = [];
+  for (let i = 0; i < 8; i++) {
+    const jMat = new THREE.SpriteMaterial({
+      map: flameSpriteTex,
+      color: i < 4 ? 0xfff8cc : 0xff9f1c,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(jMat);
+    headGroup.add(sp);
+    jawFlameSprites.push(sp);
+  }
+
+  // I. 10 soft fire-lit boiling steam puffs rising off the alpine lake water beneath the roaring blast!
+  const fireSteamSprites: THREE.Sprite[] = [];
+  for (let i = 0; i < 10; i++) {
+    const stMat = new THREE.SpriteMaterial({
+      map: smokeSpriteTex,
+      color: i < 4 ? 0xffcfa3 : 0xeef5fa,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(stMat);
+    root.add(sp);
+    fireSteamSprites.push(sp);
+  }
+
+  // =========================================================================
+  // 8. AERODYNAMIC FLIGHT VFX: LAKE DOWNWASH RINGS, SPRAY & WINGTIP VORTEX!
+  // =========================================================================
+  const createDownwashRingTex = (): THREE.CanvasTexture | null => {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createRadialGradient(128, 128, 44, 128, 128, 124);
+    g.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+    g.addColorStop(0.50, 'rgba(224, 246, 255, 0.05)');
+    g.addColorStop(0.72, 'rgba(240, 251, 255, 0.85)');
+    g.addColorStop(0.84, 'rgba(255, 255, 255, 0.55)');
+    g.addColorStop(1.0, 'rgba(200, 238, 255, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  const downwashTex = createDownwashRingTex();
+
+  const makeDownwashRing = () => {
+    const mat = new THREE.MeshBasicMaterial({
+      map: downwashTex,
+      color: 0xe6f7ff,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 3.8), mat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(0, 0.09, 0);
+    root.add(ring);
+    return ring;
+  };
+  const wingDownwashRing = makeDownwashRing();
+  const wingDownwashRing2 = makeDownwashRing();
+
+  // 10 translucent white-mist wingtip vortex streaks trailing backward off left & right wings
+  const wingAirStreaks: THREE.Sprite[] = [];
+  for (let i = 0; i < 10; i++) {
+    const stMat = new THREE.SpriteMaterial({
+      map: smokeSpriteTex,
+      color: 0xf0f9ff,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(stMat);
+    const wingParent = i % 2 === 0 ? leftWing : rightWing;
+    wingParent.add(sp);
+    wingAirStreaks.push(sp);
+  }
+
+  // 12 soft misty water-spray puffs kicked outward across the lake under the beating wings
+  const wingSpraySprites: THREE.Sprite[] = [];
+  for (let i = 0; i < 12; i++) {
+    const spMat = new THREE.SpriteMaterial({
+      map: smokeSpriteTex,
+      color: 0xeef9ff,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(spMat);
+    root.add(sp);
+    wingSpraySprites.push(sp);
+  }
+
   root.visible = false;
   markTreeShared(root);
 
@@ -12427,6 +13028,24 @@ export function createChaserDemonRig(): ChaserDemonRig {
     leftWing,
     rightWing,
     emberGroup,
+    fireGroup,
+    mouthGlow,
+    throatGlow,
+    fireLight,
+    fireWaterGlow,
+    fireUniforms,
+    fireCoreUniforms,
+    fireFlameSprites,
+    fireSmokeSprites,
+    fireEmberSprites,
+    fireImpactSprites,
+    jawFlameSprites,
+    fireSteamSprites,
+    nostrilSmokeSprites,
+    wingDownwashRing,
+    wingDownwashRing2,
+    wingAirStreaks,
+    wingSpraySprites,
   };
 }
 

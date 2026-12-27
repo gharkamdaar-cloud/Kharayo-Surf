@@ -161,7 +161,7 @@ function finalizeTexture(
 }
 
 export function createProceduralTextures(renderer: THREE.WebGLRenderer): ProceduralTextureSet {
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+  const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 1);
   const S = 256;
 
   // 1. Phewa Lake & World Rivers Water (Rich glacial depth + lacy cellular caustic webs + crisp tangent normal map)
@@ -828,19 +828,44 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   }
   const prayerFlagMap = finalizeTexture(pfC, true, 1, 1, 1);
 
-  // 15. Feathered Water/Snow Wake Trail Alpha Map
-  const [trC, trCtx] = makeCanvas(128, 64);
+  // 15. Feathered Bubbly V-Wake Water/Snow Trail Alpha Map (opaque RGB for Three.js alphaMap green channel!)
+  const [trC, trCtx] = makeCanvas(128, 128);
+  trCtx.fillStyle = '#000000';
+  trCtx.fillRect(0, 0, 128, 128);
   const trGrad = trCtx.createLinearGradient(0, 0, 128, 0);
   trGrad.addColorStop(0, 'rgba(255,255,255,0)');
-  trGrad.addColorStop(0.18, 'rgba(255,255,255,0.85)');
-  trGrad.addColorStop(0.35, 'rgba(255,255,255,0.45)');
-  trGrad.addColorStop(0.5, 'rgba(255,255,255,0.22)');
-  trGrad.addColorStop(0.65, 'rgba(255,255,255,0.45)');
-  trGrad.addColorStop(0.82, 'rgba(255,255,255,0.85)');
+  trGrad.addColorStop(0.14, 'rgba(255,255,255,0.72)');
+  trGrad.addColorStop(0.28, 'rgba(255,255,255,0.28)');
+  trGrad.addColorStop(0.5, 'rgba(255,255,255,0.10)');
+  trGrad.addColorStop(0.72, 'rgba(255,255,255,0.28)');
+  trGrad.addColorStop(0.86, 'rgba(255,255,255,0.72)');
   trGrad.addColorStop(1, 'rgba(255,255,255,0)');
   trCtx.fillStyle = trGrad;
-  trCtx.fillRect(0, 0, 128, 64);
-  const trailAlphaMap = finalizeTexture(trC, true, 1, 1, 1, true);
+  trCtx.fillRect(0, 0, 128, 128);
+
+  // Subtle frothy sea-foam speckles breaking up the wake rails
+  for (let i = 0; i < 160; i++) {
+    const r1 = (Math.sin(i * 127.1 + 3.1) * 43758.5453) % 1;
+    const r2 = (Math.sin(i * 311.7 + 7.4) * 43758.5453) % 1;
+    const fx = Math.abs(r1) * 108 + 10;
+    const fy = Math.abs(r2) * 120;
+    const sideDist = Math.abs(fx - 64) / 56;
+    const rad = 1.6 + (i % 4) * 1.4;
+    trCtx.fillStyle = `rgba(255,255,255,${(0.18 + sideDist * 0.44).toFixed(2)})`;
+    trCtx.beginPath();
+    trCtx.arc(fx, fy, rad, 0, Math.PI * 2);
+    trCtx.fill();
+  }
+
+  // Smooth RGB fade to black at front & tail ends so the wake dissolves seamlessly into the river
+  const tailFade = trCtx.createLinearGradient(0, 0, 0, 128);
+  tailFade.addColorStop(0.0, 'rgba(0,0,0,0.92)');
+  tailFade.addColorStop(0.16, 'rgba(0,0,0,0.0)');
+  tailFade.addColorStop(0.72, 'rgba(0,0,0,0.0)');
+  tailFade.addColorStop(1.0, 'rgba(0,0,0,0.96)');
+  trCtx.fillStyle = tailFade;
+  trCtx.fillRect(0, 0, 128, 128);
+  const trailAlphaMap = finalizeTexture(trC, false, 1, 1, 1, true);
 
   // 16. Soft Radial Contact Shadow
   const [shadC, sCtx] = makeCanvas(128, 128);

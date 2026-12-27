@@ -2531,6 +2531,77 @@ export class SledAudioEngine {
     }
   }
 
+  public playDragonWingFlap(intensity = 1.0, isSlowed = false): void {
+    if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
+    if (!this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(1.0, Math.max(0.18, intensity));
+    const dur = isSlowed ? 0.56 : 0.40;
+
+    // 1. Heavy sweeping leathery air-displacement whoosh (main downstroke roar)
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 1.1;
+    lp.frequency.setValueAtTime(160, now);
+    lp.frequency.exponentialRampToValueAtTime(isSlowed ? 560 : 880, now + dur * 0.28);
+    lp.frequency.exponentialRampToValueAtTime(125, now + dur);
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 0.85;
+    bp.frequency.setValueAtTime(120, now);
+    bp.frequency.exponentialRampToValueAtTime(isSlowed ? 280 : 410, now + dur * 0.24);
+    bp.frequency.exponentialRampToValueAtTime(95, now + dur);
+
+    const wGain = this.ctx.createGain();
+    wGain.gain.setValueAtTime(0.001, now);
+    wGain.gain.linearRampToValueAtTime(0.24 * vol, now + dur * 0.18);
+    wGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(lp);
+    lp.connect(bp);
+    bp.connect(wGain);
+    wGain.connect(this.sfxTarget);
+    if (this.echoSend) wGain.connect(this.echoSend);
+    src.start(now, Math.random() * 0.35, dur + 0.05);
+    src.stop(now + dur + 0.06);
+
+    // 2. Deep low-end air-column pressure thump (physical weight of gigantic wings)
+    const thump = this.ctx.createOscillator();
+    const tGain = this.ctx.createGain();
+    thump.type = 'triangle';
+    thump.frequency.setValueAtTime(isSlowed ? 58 : 74, now + 0.02);
+    thump.frequency.exponentialRampToValueAtTime(28, now + dur * 0.65);
+    tGain.gain.setValueAtTime(0.001, now);
+    tGain.gain.linearRampToValueAtTime(0.14 * vol, now + 0.055);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.72);
+    thump.connect(tGain);
+    tGain.connect(this.sfxTarget);
+    thump.start(now);
+    thump.stop(now + dur * 0.78);
+
+    // 3. Crisp leathery membrane snap & wind-slice flicker at peak stroke
+    const snap = this.ctx.createBufferSource();
+    snap.buffer = this.noiseBuffer;
+    const sBp = this.ctx.createBiquadFilter();
+    sBp.type = 'bandpass';
+    sBp.Q.value = 1.6;
+    sBp.frequency.setValueAtTime(isSlowed ? 620 : 960, now + dur * 0.16);
+    sBp.frequency.exponentialRampToValueAtTime(340, now + dur * 0.56);
+    const sGain = this.ctx.createGain();
+    sGain.gain.setValueAtTime(0.001, now + dur * 0.14);
+    sGain.gain.linearRampToValueAtTime(0.075 * vol, now + dur * 0.22);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.58);
+    snap.connect(sBp);
+    sBp.connect(sGain);
+    sGain.connect(this.sfxTarget);
+    snap.start(now + dur * 0.12, Math.random() * 0.4, dur * 0.52);
+  }
+
   public playDemonCatchEat(): void {
     if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;

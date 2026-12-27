@@ -84,6 +84,7 @@ import {
   checkWaterAnimalCollision,
   computeCoinPickupReward,
   computeDemonTargetOffsetZ,
+  computeDragonFireState,
   computeScore,
   consumeShieldOnHit,
   COYOTE_TIME_SEC,
@@ -457,6 +458,29 @@ export class KharayoGameEngine {
   private demonPushBackZ = 0;
   private demonChompBurst1 = false;
   private demonChompBurst2 = false;
+  private demonFireAudioCooldown = 0;
+  private demonWingAudioCooldown = 0;
+  private demonWingPhase = 0;
+  private demonLastFlapCos = 1;
+  private demonDownwashPulse = 0;
+  private demonDownwashPulse2 = 0.5;
+  private demonPrevX = 0;
+  private heroCharLevel = 0;
+  private savedHeroMats = new Map<
+    THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial | THREE.MeshBasicMaterial,
+    {
+      color: number;
+      emissive?: number;
+      emissiveIntensity?: number;
+      roughness?: number;
+      sheen?: number;
+      clearcoat?: number;
+    }
+  >();
+  private readonly charTargetColor = new THREE.Color(0x0b0a0a);
+  private readonly charEmberColor = new THREE.Color(0xc2410c);
+  private readonly charTempColor = new THREE.Color();
+  private readonly fireWorldPos = new THREE.Vector3();
   private hearts = MAX_HEARTS;
   private coins = 0;
   private bankedCoinsThisRun = 0;
@@ -572,7 +596,7 @@ export class KharayoGameEngine {
     };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.settings.brightness * 1.04;
+    this.renderer.toneMappingExposure = this.settings.brightness * 0.90;
     this.renderer.setPixelRatio(this.computeTargetPixelRatio());
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.graphicsQuality !== 'performance';
@@ -637,27 +661,54 @@ export class KharayoGameEngine {
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
 
+        float fbm4(vec2 p) {
+          float v = 0.0;
+          float a = 0.52;
+          mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+          for (int i = 0; i < 4; i++) {
+            v += a * vnoise(p);
+            p = rot * p * 2.04 + vec2(1.7, 9.2);
+            a *= 0.5;
+          }
+          return v;
+        }
+
         void main() {
           vec3 dir = normalize(vLocalDir);
           float h = clamp(dir.y, 0.0, 1.0);
-          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.25, h));
-          col = mix(col, topColor, smoothstep(0.22, 0.72, h));
+          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
+          col = mix(col, topColor, smoothstep(0.20, 0.72, h));
 
-          // Warm golden-hour horizon glow + sunlit scattering halo
-          float sunDot = max(dot(dir, normalize(sunDir)), 0.0);
-          float horizonBand = exp(-h * 7.5);
-          col = mix(col, vec3(1.0, 0.88, 0.72), horizonBand * 0.28 * uSunIntensity);
-          col += vec3(1.0, 0.84, 0.56) * pow(max(sunDot, 0.0001), 8.5) * (0.34 * uSunIntensity);
-          col += vec3(1.0, 0.96, 0.86) * smoothstep(0.996, 0.9992, sunDot) * (0.95 * uSunIntensity);
+          // Warm sunlit Himalayan horizon band + crisp solar corona
+          vec3 sDir = normalize(sunDir);
+          float sunDot = max(dot(dir, sDir), 0.0);
+          float horizonBand = exp(-h * 6.8);
+          col = mix(col, vec3(1.0, 0.90, 0.72), horizonBand * 0.30 * uSunIntensity);
+          col += vec3(1.0, 0.82, 0.48) * pow(max(sunDot, 0.0001), 9.0) * (0.36 * uSunIntensity);
+          col += vec3(1.0, 0.97, 0.88) * smoothstep(0.9968, 0.9993, sunDot) * (1.05 * uSunIntensity);
 
-          // Dynamic weather clouds (sunny cirrus wisps -> windy streaks -> thick monsoon clouds)
-          if (h > 0.02) {
-            vec2 skyUv = dir.xz / (h + 0.2) * 1.4 + vec2(uTime * 0.009 * uCloudSpeed, -uTime * 0.004 * uCloudSpeed);
-            float c1 = vnoise(skyUv * 1.8) * 0.58 + vnoise(skyUv * 4.2 + 3.1) * 0.42;
-            float threshold = mix(0.64, 0.28, uCloudCover);
-            float cloud = smoothstep(threshold, threshold + 0.28, c1) * smoothstep(0.03, 0.18, h);
-            float edgeFade = mix(1.0 - smoothstep(0.45, 0.85, h), 1.0, smoothstep(0.55, 0.95, uCloudCover));
-            col = mix(col, uCloudColor, cloud * edgeFade * mix(0.35, 0.82, uCloudCover));
+          // Multi-layered 4-octave sculpted cumulus clouds + sunlit rims + high cirrus wisps
+          if (h > 0.015) {
+            vec2 skyUv = dir.xz / (h + 0.18) * 1.45 + vec2(uTime * 0.008 * uCloudSpeed, -uTime * 0.003 * uCloudSpeed);
+            float nBase = fbm4(skyUv * 1.55);
+            float nLit = fbm4(skyUv * 1.55 + sDir.xz * 0.22);
+            float threshold = mix(0.56, 0.26, uCloudCover);
+            float cloudMask = smoothstep(threshold, threshold + 0.22, nBase) * smoothstep(0.025, 0.16, h);
+            float edgeFade = mix(1.0 - smoothstep(0.48, 0.88, h), 1.0, smoothstep(0.55, 0.95, uCloudCover));
+
+            // Self-shadowing: cool alpine underside -> warm golden sun-kissed cloud crown
+            float rimLight = clamp((nBase - nLit) * 3.4 + 0.52, 0.0, 1.0);
+            vec3 shadowCol = mix(uCloudColor * vec3(0.68, 0.76, 0.90), midColor * 1.05, 0.18);
+            vec3 litCol = mix(uCloudColor, vec3(1.0, 0.95, 0.84), 0.35 * uSunIntensity);
+            vec3 cloudCol = mix(shadowCol, litCol, rimLight);
+            // Forward silver-lining glow near sun
+            cloudCol += vec3(1.0, 0.90, 0.70) * pow(max(sunDot, 0.0001), 6.0) * 0.26 * uSunIntensity;
+            col = mix(col, cloudCol, cloudMask * edgeFade * mix(0.72, 0.94, uCloudCover));
+
+            // Delicate high-altitude wind-streaked cirrus wisps
+            vec2 cUv = dir.xz / (h + 0.28) * vec2(2.6, 0.85) + vec2(uTime * 0.004 * uCloudSpeed, 0.0);
+            float cirrus = smoothstep(0.60, 0.86, fbm4(cUv * 1.4)) * smoothstep(0.14, 0.42, h) * (1.0 - smoothstep(0.62, 0.95, h));
+            col = mix(col, vec3(1.0, 0.98, 0.94), cirrus * 0.22 * (1.0 - cloudMask * 0.6));
           }
 
           gl_FragColor = vec4(col, 1.0);
@@ -667,14 +718,16 @@ export class KharayoGameEngine {
     this.skyDome = new THREE.Mesh(skyGeo, this.skyMat);
     this.scene.add(this.skyDome);
 
-    this.scene.background = new THREE.Color(0x52a8e4);
-    this.scene.fog = new THREE.Fog(0xb8dff5, 110, 360);
+    this.scene.background = new THREE.Color(0x2278d4);
+    this.scene.fog = new THREE.Fog(0x7cc4f0, 165, 460);
 
     if (!this.isGlLost()) {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const envScene = new RoomEnvironment();
       this.envRenderTarget = pmrem.fromScene(envScene, 0.04);
       this.scene.environment = this.envRenderTarget.texture;
+      // Keep studio IBL subtle so sunlight & shadows stay deep, rich, and vivid (no white washout!)
+      this.scene.environmentIntensity = 0.34;
       envScene.dispose();
       pmrem.dispose();
     }
@@ -686,16 +739,16 @@ export class KharayoGameEngine {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
 
-    // 5. Warm/Cool 3-Point Outdoor Himalayan Lighting (golden sunlight + vivid cerulean fill)
-    this.hemiLight = new THREE.HemisphereLight(0x82cfff, 0x6b472a, 0.82);
+    // 5. Vivid Cinema 3-Point Outdoor Himalayan Lighting (rich golden sun + deep sky fill + cool rim)
+    this.hemiLight = new THREE.HemisphereLight(0x3a9cff, 0x4c2f19, 0.46);
     this.hemiLight.position.set(0, 60, 0);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xffe1b0, 2.7);
+    this.dirLight = new THREE.DirectionalLight(0xffd28e, 3.15);
     this.dirLight.position.set(24, 36, 18);
     this.dirLight.castShadow = !this.isSoftwareGl && this.settings.graphicsQuality === 'high';
-    this.dirLight.shadow.mapSize.width = 1024;
-    this.dirLight.shadow.mapSize.height = 1024;
+    this.dirLight.shadow.mapSize.width = this.isSoftwareGl ? 1024 : 2048;
+    this.dirLight.shadow.mapSize.height = this.isSoftwareGl ? 1024 : 2048;
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 110;
     const d = 24;
@@ -707,6 +760,10 @@ export class KharayoGameEngine {
     this.dirLight.shadow.normalBias = 0.02;
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
+
+    const rimLight = new THREE.DirectionalLight(0x52c7ff, 0.52);
+    rimLight.position.set(-18, 22, -26);
+    this.scene.add(rimLight);
 
     // 6. Procedural Textures & Realistic PBR Track Materials
     this.textures = createProceduralTextures(this.renderer);
@@ -796,21 +853,21 @@ export class KharayoGameEngine {
              diffuseColor.rgb = mix(texTint + depthColor * 0.72, uSkyCol, fresnelW * 0.24);
 
              // Crisp sunlit underwater caustics (brighter in shallow clear margins where fish swim!)
-             float causticWeight = 0.22 + shallowFactor * 0.36;
+             float causticWeight = 0.26 + shallowFactor * 0.42;
              diffuseColor.rgb += uCausticCol * cWeb * causticWeight;
 
              // Delicate rushing current highlights
-             diffuseColor.rgb = mix(diffuseColor.rgb, uFoamCol, flowLines * 0.16);
+             diffuseColor.rgb = mix(diffuseColor.rgb, uFoamCol, flowLines * 0.20);
 
-             // Pinpoint diamond sun glints (tight power avoids washing out fish colors!)
-             float glint = pow(max(0.0001, ripple * 0.5 + 0.5), 11.5) * (0.28 + fresnelW * 0.32);
-             diffuseColor.rgb += vec3(1.0, 0.95, 0.82) * glint;
+             // Pinpoint diamond sun glints (crisp crystalline sparkle across sunlit ripples!)
+             float glint = pow(max(0.0001, ripple * 0.5 + 0.5), 14.0) * (0.36 + fresnelW * 0.40);
+             diffuseColor.rgb += vec3(1.0, 0.97, 0.86) * glint;
 
              // Lacy dual-band animated shoreline foam lapping against both riverbanks
-             float foamOuter = smoothstep(1.15, 0.22, shoreDist + ripple * 0.24);
-             float foamInner = smoothstep(0.46, 0.02, shoreDist + wFine * 0.14);
-             float lace = smoothstep(0.1, 0.78, sin(vWaterWorldPos.z * 2.6 - uTime * 1.9 + vWaterWorldPos.x * 4.2) * 0.5 + 0.5);
-             float foamAmt = clamp(foamOuter * lace * 0.48 + foamInner * 0.74, 0.0, 0.86);
+             float foamOuter = smoothstep(1.22, 0.22, shoreDist + ripple * 0.26);
+             float foamInner = smoothstep(0.48, 0.02, shoreDist + wFine * 0.15);
+             float lace = smoothstep(0.08, 0.76, sin(vWaterWorldPos.z * 2.8 - uTime * 2.1 + vWaterWorldPos.x * 4.4) * 0.5 + 0.5);
+             float foamAmt = clamp(foamOuter * lace * 0.52 + foamInner * 0.78, 0.0, 0.88);
              diffuseColor.rgb = mix(diffuseColor.rgb, uFoamCol, foamAmt);`
           );
       };
@@ -819,28 +876,28 @@ export class KharayoGameEngine {
     this.waterGroundMat = new THREE.MeshPhysicalMaterial({
       map: this.textures.waterMap,
       normalMap: this.textures.waterNormal,
-      normalScale: new THREE.Vector2(1.45, 1.45),
-      color: 0x38bdf8,
-      roughness: 0.22,
-      metalness: 0.12,
-      clearcoat: 0.42,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 0.24,
+      normalScale: new THREE.Vector2(1.55, 1.55),
+      color: 0x1ea7e8,
+      roughness: 0.16,
+      metalness: 0.18,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 0.42,
     });
     applyRiverWaterShader(this.waterGroundMat, {
-      deep: 0x06426e,
-      shallow: 0x0e8ca0,
-      sky: 0x3892cc,
-      caustic: 0x7ef3ff,
-      foam: 0xe6f7ff,
+      deep: 0x032c52,
+      shallow: 0x06798f,
+      sky: 0x2079c4,
+      caustic: 0x62f4ff,
+      foam: 0xf4fbff,
     });
 
     this.pokharaGroundMat = new THREE.MeshStandardMaterial({
       map: this.textures.mustardGrassMap,
       normalMap: this.textures.alpineGrassNormal,
-      normalScale: new THREE.Vector2(0.8, 0.8),
-      color: 0xf4f8df,
-      roughness: 0.86,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      color: 0xd2e894,
+      roughness: 0.84,
       metalness: 0.0,
     });
     this.mustangGroundMat = new THREE.MeshStandardMaterial({
@@ -872,38 +929,38 @@ export class KharayoGameEngine {
     this.chitwanWaterMat = new THREE.MeshPhysicalMaterial({
       map: this.textures.waterMap,
       normalMap: this.textures.waterNormal,
-      normalScale: new THREE.Vector2(1.25, 1.25),
-      color: 0x2dd4bf,
-      roughness: 0.2,
-      metalness: 0.12,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.16,
-      envMapIntensity: 0.24,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      color: 0x0db8a0,
+      roughness: 0.16,
+      metalness: 0.16,
+      clearcoat: 0.62,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 0.4,
     });
     applyRiverWaterShader(this.chitwanWaterMat, {
-      deep: 0x0b5248,
-      shallow: 0x1e8e74,
-      sky: 0x62b6a8,
-      caustic: 0xa7f3d0,
-      foam: 0xecfdf5,
+      deep: 0x043b33,
+      shallow: 0x0b7a61,
+      sky: 0x2d8d80,
+      caustic: 0x6ff7be,
+      foam: 0xf0fff9,
     });
     this.lumbiniWaterMat = new THREE.MeshPhysicalMaterial({
       map: this.textures.waterMap,
       normalMap: this.textures.waterNormal,
-      normalScale: new THREE.Vector2(1.15, 1.15),
-      color: 0x38e2f0,
-      roughness: 0.18,
-      metalness: 0.14,
-      clearcoat: 0.5,
-      clearcoatRoughness: 0.15,
-      envMapIntensity: 0.26,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      color: 0x10c8e0,
+      roughness: 0.14,
+      metalness: 0.18,
+      clearcoat: 0.66,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 0.42,
     });
     applyRiverWaterShader(this.lumbiniWaterMat, {
-      deep: 0x085778,
-      shallow: 0x14b8a6,
-      sky: 0x60c5e8,
-      caustic: 0xa5f3fc,
-      foam: 0xf0fdfa,
+      deep: 0x033c59,
+      shallow: 0x0a988b,
+      sky: 0x249ad2,
+      caustic: 0x6ef0ff,
+      foam: 0xf2ffff,
     });
     this.chinaGroundMat = new THREE.MeshStandardMaterial({
       map: this.textures.chinaCourtyardMap,
@@ -1387,6 +1444,7 @@ export class KharayoGameEngine {
       const envScene = new RoomEnvironment();
       this.envRenderTarget = pmrem.fromScene(envScene, 0.04);
       this.scene.environment = this.envRenderTarget.texture;
+      this.scene.environmentIntensity = 0.34;
       envScene.dispose();
       pmrem.dispose();
     } catch {
@@ -1656,6 +1714,8 @@ export class KharayoGameEngine {
     this.scene.remove(this.rabbitRig.root);
     this.disposeObjectTree(this.rabbitRig.root);
 
+    this.savedHeroMats.clear();
+    this.heroCharLevel = 0;
     this.rabbitRig = createCuteHeroRig(this.textures, characterId, this.selectedTube);
     this.rabbitRig.root.position.copy(prevPos);
     this.rabbitRig.root.rotation.copy(prevRot);
@@ -1686,6 +1746,8 @@ export class KharayoGameEngine {
     this.scene.remove(this.rabbitRig.root);
     this.disposeObjectTree(this.rabbitRig.root);
 
+    this.savedHeroMats.clear();
+    this.heroCharLevel = 0;
     this.rabbitRig = createCuteHeroRig(this.textures, this.selectedCharacter, tubeId);
     this.rabbitRig.root.position.copy(prevPos);
     this.rabbitRig.root.rotation.copy(prevRot);
@@ -1833,11 +1895,13 @@ export class KharayoGameEngine {
     this.demonState = 'close';
     this.demonCloseTimer = this.demonCloseDuration;
     this.demonIntroTimer = 0;
+    this.elapsedTime = Math.max(this.elapsedTime, 0.55);
     this.demonOffsetZ = DEMON_CLOSE_OFFSET_Z + 0.55;
     this.demonX = this.px + 1.18;
     this.demonRig.root.visible = true;
     this.audio.playDemonRoar('chase');
     this.audio.playDemonLaugh('chase');
+    this.audio.playDragonFireBreath(0.85, 0.72);
     this.updateDemonChaser(0.016);
     this.emitHud();
   }
@@ -1845,10 +1909,11 @@ export class KharayoGameEngine {
   public triggerDemonCaughtPreview(): void {
     if (this.gameState !== 'playing') return;
     this.demonState = 'caught';
-    this.demonEatElapsed = 0.72;
-    this.demonOffsetZ = 1.15;
+    this.demonEatElapsed = DEMON_EAT_DURATION_SEC * 0.62;
+    this.demonOffsetZ = 1.65;
     this.demonX = this.px;
     this.demonRig.root.visible = true;
+    this.rabbitRig.root.visible = true;
     this.endBeatTimer = 99;
     this.updateDemonChaser(0.016);
     this.applyCameraTransform(1.0);
@@ -1866,7 +1931,23 @@ export class KharayoGameEngine {
     this.keysHeld.clear();
     this.steerPointerId = null;
     this.resetWorld();
+    this.applyHeroChar(0);
     this.demonRig.root.visible = false;
+    this.demonRig.fireGroup.visible = false;
+    this.demonRig.fireLight.intensity = 0;
+    (this.demonRig.mouthGlow.material as THREE.SpriteMaterial).opacity = 0;
+    (this.demonRig.throatGlow.material as THREE.SpriteMaterial).opacity = 0;
+    (this.demonRig.fireWaterGlow.material as THREE.MeshBasicMaterial).opacity = 0;
+    for (const sp of this.demonRig.nostrilSmokeSprites) {
+      (sp.material as THREE.SpriteMaterial).opacity = 0;
+    }
+    for (const sp of this.demonRig.jawFlameSprites) {
+      (sp.material as THREE.SpriteMaterial).opacity = 0;
+    }
+    for (const sp of this.demonRig.fireSteamSprites) {
+      (sp.material as THREE.SpriteMaterial).opacity = 0;
+    }
+    this.hideDragonFlightVfx();
     this.gameState = 'title';
     this.snapTitleCamera();
     document.body.dataset.state = 'title';
@@ -1893,7 +1974,7 @@ export class KharayoGameEngine {
     const prevQuality = this.settings.graphicsQuality;
     this.settings = { ...next };
     this.audio.applyAudioSettings(this.settings);
-    this.renderer.toneMappingExposure = this.settings.brightness * 1.04;
+    this.renderer.toneMappingExposure = this.settings.brightness * 0.90;
 
     if (prevQuality !== this.settings.graphicsQuality) {
       this.renderer.setPixelRatio(this.computeTargetPixelRatio());
@@ -2060,8 +2141,32 @@ export class KharayoGameEngine {
     this.demonPushBackZ = 0;
     this.demonChompBurst1 = false;
     this.demonChompBurst2 = false;
+    this.demonFireAudioCooldown = 0;
+    this.demonWingAudioCooldown = 0;
+    this.demonWingPhase = 0;
+    this.demonLastFlapCos = 1;
+    this.demonDownwashPulse = 0;
+    this.demonDownwashPulse2 = 0.5;
+    this.demonPrevX = 0;
+    this.applyHeroChar(0);
     if (this.demonRig) {
       this.demonRig.root.visible = false;
+      this.demonRig.fireGroup.visible = false;
+      this.demonRig.fireLight.intensity = 0;
+      const mgMat = this.demonRig.mouthGlow.material as THREE.SpriteMaterial;
+      mgMat.opacity = 0;
+      (this.demonRig.throatGlow.material as THREE.SpriteMaterial).opacity = 0;
+      (this.demonRig.fireWaterGlow.material as THREE.MeshBasicMaterial).opacity = 0;
+      for (const sp of this.demonRig.nostrilSmokeSprites) {
+        (sp.material as THREE.SpriteMaterial).opacity = 0;
+      }
+      for (const sp of this.demonRig.jawFlameSprites) {
+        (sp.material as THREE.SpriteMaterial).opacity = 0;
+      }
+      for (const sp of this.demonRig.fireSteamSprites) {
+        (sp.material as THREE.SpriteMaterial).opacity = 0;
+      }
+      this.hideDragonFlightVfx();
       this.demonRig.root.position.set(0, 0, 3.6);
       this.demonRig.root.rotation.set(0, 0, 0);
       this.demonRig.jawGroup.rotation.x = -0.25;
@@ -2495,16 +2600,40 @@ export class KharayoGameEngine {
             marigold.position.set(side * (TRACK_HALF_WIDTH + 1.9), 0.25, tz + 1.1);
             group.add(marigold);
           }
-        } else if ((biome === 'lake' || biome === 'chitwan') && k === 2 && !isCityCorridor) {
-          // Moored colorful wooden boat floating near the shoreline
-          const boat = createPhewaBoat(this.textures, side > 0 ? 0x0284c7 : 0xdc2626);
-          boat.position.set(side * (TRACK_HALF_WIDTH + 0.1), 0.02, tz);
-          boat.rotation.y = side * 0.16;
-          group.add(boat);
+        } else if ((biome === 'lake' || biome === 'chitwan') && (k === 2 || k === 4) && !isCityCorridor) {
+          if (k === 2) {
+            // Moored colorful wooden boat floating near the shoreline
+            const boat = createPhewaBoat(this.textures, side > 0 ? 0x0284c7 : 0xdc2626);
+            boat.position.set(side * (TRACK_HALF_WIDTH + 0.1), 0.02, tz);
+            boat.rotation.y = side * 0.16;
+            group.add(boat);
 
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.15, 8), this.treeTrunkMat);
-          post.position.set(side * (TRACK_HALF_WIDTH + 1.1), 0.55, tz + 1.5);
-          group.add(post);
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.15, 8), this.treeTrunkMat);
+            post.position.set(side * (TRACK_HALF_WIDTH + 1.1), 0.55, tz + 1.5);
+            group.add(post);
+          } else {
+            // Floating pink & white lakeside lotus blossoms + vibrant marigold tufts along Phewa banks!
+            const lotus = createLotusCluster((idx + k) % 2 === 0);
+            lotus.position.set(side * (TRACK_HALF_WIDTH - 0.72), 0.02, tz);
+            lotus.scale.setScalar(1.18);
+            group.add(lotus);
+
+            const flowers = createMarigoldBush(idx + k);
+            flowers.position.set(side * (TRACK_HALF_WIDTH + 1.85), 0.22, tz + 0.8);
+            flowers.scale.setScalar(0.95);
+            group.add(flowers);
+          }
+        } else if (biome === 'lake' && k === 0 && !isCityCorridor) {
+          // Extra lotus cluster & shoreline marigold patch right near the starting lake corridor!
+          const lotus = createLotusCluster(idx % 2 === 0);
+          lotus.position.set(side * (TRACK_HALF_WIDTH - 0.82), 0.02, tz + 1.2);
+          lotus.scale.setScalar(1.08);
+          group.add(lotus);
+
+          const flowers = createMarigoldBush(idx + 3);
+          flowers.position.set(side * (TRACK_HALF_WIDTH + 1.75), 0.22, tz - 0.6);
+          flowers.scale.setScalar(0.92);
+          group.add(flowers);
         } else if (biome === 'lumbini') {
           // Floating pink & white Lumbini lotus clusters along canal edges + Stupa sanctuary landmarks
           const lotus = createLotusCluster(k % 2 === 0);
@@ -2571,6 +2700,12 @@ export class KharayoGameEngine {
             bush.position.set(tx - side * 1.4, 0.16, tz - 1.5);
             bush.scale.setScalar(0.85);
             group.add(bush);
+          }
+          if ((biome === 'lake' || biome === 'pokhara') && k % 2 === 1) {
+            const flowers = createMarigoldBush(idx + k + 7);
+            flowers.position.set(side * (TRACK_HALF_WIDTH + 2.05), 0.22, tz - 1.4);
+            flowers.scale.setScalar(0.9);
+            group.add(flowers);
           }
         }
       }
@@ -3682,8 +3817,8 @@ export class KharayoGameEngine {
     }
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.lerp(_cFogTarget, blend);
-      const targetNear = w === 'rainy' ? 48 : w === 'windy' ? 82 : 110;
-      const targetFar = w === 'rainy' ? 205 : w === 'windy' ? 290 : 360;
+      const targetNear = w === 'rainy' ? 60 : w === 'windy' ? 115 : 165;
+      const targetFar = w === 'rainy' ? 240 : w === 'windy' ? 340 : 460;
       this.scene.fog.near = THREE.MathUtils.lerp(this.scene.fog.near, targetNear, blend);
       this.scene.fog.far = THREE.MathUtils.lerp(this.scene.fog.far, targetFar, blend);
     }
@@ -3691,17 +3826,17 @@ export class KharayoGameEngine {
     this.dirLight.color.lerp(_cSunTarget, blend);
     this.dirLight.intensity = THREE.MathUtils.lerp(
       this.dirLight.intensity,
-      w === 'rainy' ? 1.52 : w === 'windy' ? 2.25 : 2.75,
+      w === 'rainy' ? 1.68 : w === 'windy' ? 2.45 : 3.15,
       blend
     );
     this.hemiLight.color.lerp(_cHemiSkyTarget, blend);
     this.hemiLight.groundColor.lerp(_cHemiGroundTarget, blend);
     this.hemiLight.intensity = THREE.MathUtils.lerp(
       this.hemiLight.intensity,
-      w === 'rainy' ? 0.72 : w === 'windy' ? 0.78 : 0.84,
+      w === 'rainy' ? 0.56 : w === 'windy' ? 0.50 : 0.46,
       blend
     );
-    const weatherExposureScale = w === 'rainy' ? 0.89 : w === 'windy' ? 0.94 : 0.97;
+    const weatherExposureScale = w === 'rainy' ? 0.84 : w === 'windy' ? 0.88 : 0.90;
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(
       this.renderer.toneMappingExposure,
       this.settings.brightness * weatherExposureScale,
@@ -3709,10 +3844,10 @@ export class KharayoGameEngine {
     );
     const gradeFilter =
       w === 'rainy'
-        ? 'saturate(1.08) contrast(1.12)'
+        ? 'saturate(1.24) contrast(1.16)'
         : w === 'windy'
-        ? 'saturate(1.16) contrast(1.08)'
-        : 'saturate(1.26) contrast(1.09)';
+        ? 'saturate(1.32) contrast(1.14)'
+        : 'saturate(1.42) contrast(1.16) brightness(0.99)';
     if (this.renderer.domElement.style.filter !== gradeFilter) {
       this.renderer.domElement.style.filter = gradeFilter;
     }
@@ -3861,13 +3996,20 @@ export class KharayoGameEngine {
   }
 
   private updateTrailGeometry(): void {
-    const halfWidth = this.lastSurface === 'water' ? 0.52 : 0.42;
+    const isWater = this.lastSurface === 'water';
+    const baseHalf = isWater ? 0.44 : 0.36;
+    const t = this.elapsedTime;
     for (let i = 0; i < TRAIL_POINTS; i++) {
+      const frac = i / (TRAIL_POINTS - 1);
+      const taper = 1 - frac;
+      // Expanding frothy V-wake on water instead of a flat white stripe!
+      const wave = isWater ? Math.sin(t * 9.5 - i * 0.85) * 0.06 * frac : 0;
+      const w = isWater
+        ? baseHalf * (0.68 + frac * 1.15) + wave
+        : baseHalf * (0.28 + 0.72 * taper);
       const x = this.trailHistoryX[i];
-      const y = this.trailHistoryY[i];
+      const y = this.trailHistoryY[i] + 0.01;
       const z = this.trailHistoryZ[i];
-      const taper = 1 - i / (TRAIL_POINTS - 1);
-      const w = halfWidth * (0.25 + 0.75 * taper);
       const idx = i * 6;
       this.trailPositions[idx] = x - w;
       this.trailPositions[idx + 1] = y;
@@ -3879,18 +4021,18 @@ export class KharayoGameEngine {
     }
     this.trailGeo.attributes.position.needsUpdate = true;
 
-    if (this.lastSurface === 'water') {
-      this.trailHistoryColor.setHex(0xe0f7ff);
-      this.trailMat.opacity = 0.72;
+    if (isWater) {
+      this.trailHistoryColor.setHex(0xcffafe);
+      this.trailMat.opacity = 0.48;
     } else if (this.lastSurface === 'grass') {
       this.trailHistoryColor.setHex(0x7c4a1d);
-      this.trailMat.opacity = 0.78;
+      this.trailMat.opacity = 0.68;
     } else if (this.lastSurface === 'stone') {
       this.trailHistoryColor.setHex(0x93c5fd);
-      this.trailMat.opacity = 0.58;
+      this.trailMat.opacity = 0.50;
     } else {
       this.trailHistoryColor.setHex(0xd6d3d1);
-      this.trailMat.opacity = 0.35;
+      this.trailMat.opacity = 0.32;
     }
     this.trailMat.color.copy(this.trailHistoryColor);
   }
@@ -4382,9 +4524,9 @@ export class KharayoGameEngine {
       this.vy = 0;
       this.emitPrompt(
         'danger',
-        'DEMON CAUGHT YOU!',
-        `2nd hit on ${hitLabel} at ${impactKmh} km/h — Chomped!`,
-        2900
+        'DRAGON ROASTED YOU!',
+        `2nd hit on ${hitLabel} at ${impactKmh} km/h — Turned to charcoal!`,
+        3000
       );
       this.emitHud();
       this.triggerGameOver('demon');
@@ -4412,89 +4554,528 @@ export class KharayoGameEngine {
     return false;
   }
 
+  private applyHeroChar(level: number): void {
+    if (!this.rabbitRig) return;
+    const clamped = Math.min(1, Math.max(0, level));
+    if (clamped > 0 && Math.abs(clamped - this.heroCharLevel) < 0.005) return;
+    if (clamped === 0 && this.heroCharLevel === 0 && this.savedHeroMats.size === 0) return;
+    this.heroCharLevel = clamped;
+
+    const skipRoots = new Set<THREE.Object3D>([
+      this.rabbitRig.rocketPack,
+      this.rabbitRig.magnetAura,
+      this.rabbitRig.shieldBubble,
+      this.rabbitRig.gliderWings,
+      this.rabbitRig.overdriveAura,
+    ]);
+    const isSkipped = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur && cur !== this.rabbitRig.root) {
+        if (skipRoots.has(cur)) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
+    const sootFactor = Math.pow(clamped, 0.44);
+    const emberFactor =
+      clamped > 0.14 && clamped < 0.85
+        ? Math.sin(((clamped - 0.14) / 0.71) * Math.PI) * 0.24
+        : 0;
+
+    this.rabbitRig.root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || isSkipped(obj)) return;
+      const geo = obj.geometry;
+      if (geo && !geo.boundingSphere) geo.computeBoundingSphere();
+      const sphereR = geo?.boundingSphere?.radius ?? 1;
+
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (
+          !(
+            m instanceof THREE.MeshStandardMaterial ||
+            m instanceof THREE.MeshPhysicalMaterial ||
+            m instanceof THREE.MeshBasicMaterial
+          )
+        ) {
+          continue;
+        }
+        // Keep tiny pure-white glossy eye highlights intact so panicked eyes pop against black soot!
+        if (!this.savedHeroMats.has(m)) {
+          if (sphereR < 0.075 && m.color.getHex() === 0xffffff) continue;
+          const entry: {
+            color: number;
+            emissive?: number;
+            emissiveIntensity?: number;
+            roughness?: number;
+            sheen?: number;
+            clearcoat?: number;
+          } = { color: m.color.getHex() };
+          if ('emissive' in m) {
+            entry.emissive = m.emissive.getHex();
+            entry.emissiveIntensity = m.emissiveIntensity;
+          }
+          if ('roughness' in m) {
+            entry.roughness = m.roughness;
+          }
+          if (m instanceof THREE.MeshPhysicalMaterial) {
+            entry.sheen = m.sheen;
+            entry.clearcoat = m.clearcoat;
+          }
+          this.savedHeroMats.set(m, entry);
+        }
+        const orig = this.savedHeroMats.get(m);
+        if (!orig) continue;
+        if (clamped <= 0) {
+          m.color.setHex(orig.color);
+          if ('emissive' in m && orig.emissive !== undefined) {
+            m.emissive.setHex(orig.emissive);
+            m.emissiveIntensity = orig.emissiveIntensity ?? 0;
+          }
+          if ('roughness' in m && orig.roughness !== undefined) {
+            m.roughness = orig.roughness;
+          }
+          if (m instanceof THREE.MeshPhysicalMaterial) {
+            if (orig.sheen !== undefined) m.sheen = orig.sheen;
+            if (orig.clearcoat !== undefined) m.clearcoat = orig.clearcoat;
+          }
+        } else {
+          this.charTempColor.setHex(orig.color).lerp(this.charTargetColor, sootFactor);
+          m.color.copy(this.charTempColor);
+          if ('emissive' in m && orig.emissive !== undefined) {
+            this.charTempColor.setHex(orig.emissive).lerp(this.charEmberColor, emberFactor);
+            m.emissive.copy(this.charTempColor);
+            m.emissiveIntensity = Math.max(orig.emissiveIntensity ?? 0, emberFactor * 0.25);
+          }
+          if ('roughness' in m && orig.roughness !== undefined) {
+            m.roughness = THREE.MathUtils.lerp(orig.roughness, 0.99, sootFactor);
+          }
+          if (m instanceof THREE.MeshPhysicalMaterial) {
+            if (orig.sheen !== undefined) m.sheen = orig.sheen * (1 - sootFactor);
+            if (orig.clearcoat !== undefined) m.clearcoat = orig.clearcoat * (1 - sootFactor);
+          }
+        }
+      }
+    });
+  }
+
+  private updateDragonFireVisuals(isBreathing: boolean, intensity: number, smokeIntensity = 0): void {
+    const fg = this.demonRig.fireGroup;
+    const mgMat = this.demonRig.mouthGlow.material as THREE.SpriteMaterial;
+    const tgMat = this.demonRig.throatGlow.material as THREE.SpriteMaterial;
+    const wgMat = this.demonRig.fireWaterGlow.material as THREE.MeshBasicMaterial;
+    const fLight = this.demonRig.fireLight;
+    const showFire = isBreathing && intensity > 0.04;
+    const showSmoke = smokeIntensity > 0.04 || showFire;
+
+    if (!showFire && !showSmoke) {
+      fg.visible = false;
+      mgMat.opacity = 0;
+      tgMat.opacity = 0;
+      wgMat.opacity = 0;
+      fLight.intensity = 0;
+      this.demonRig.fireUniforms.uIntensity.value = 0;
+      this.demonRig.fireCoreUniforms.uIntensity.value = 0;
+      for (const sp of this.demonRig.nostrilSmokeSprites) {
+        (sp.material as THREE.SpriteMaterial).opacity = 0;
+      }
+      for (const sp of this.demonRig.jawFlameSprites) {
+        (sp.material as THREE.SpriteMaterial).opacity = 0;
+      }
+      for (const sp of this.demonRig.fireSteamSprites) {
+        (sp.material as THREE.SpriteMaterial).opacity = 0;
+      }
+      return;
+    }
+
+    fg.visible = true;
+    const t = this.elapsedTime;
+    const flicker = 0.92 + Math.sin(t * 38) * 0.07 + Math.cos(t * 59) * 0.05;
+    const effFire = showFire ? intensity : 0;
+    const lenScale = showFire ? THREE.MathUtils.lerp(0.58, 1.24, effFire) * flicker : 1.0;
+    const radScale = showFire ? THREE.MathUtils.lerp(0.66, 1.16, effFire) * (0.94 + Math.sin(t * 27) * 0.07) : 1.0;
+
+    fg.scale.set(radScale, radScale, lenScale);
+    fg.rotation.z = showFire ? Math.sin(t * 17) * 0.08 : 0;
+
+    // 2-layer blinding furnace throat glow right behind sharp dragon teeth
+    mgMat.opacity = showFire ? Math.min(0.96, effFire * 0.98 * flicker) : Math.min(0.30, smokeIntensity * 0.25);
+    const glowScale = showFire ? 0.78 + effFire * 0.74 + Math.sin(t * 33) * 0.12 : 0.44;
+    this.demonRig.mouthGlow.scale.set(glowScale, glowScale, 1);
+
+    tgMat.opacity = showFire ? Math.min(1.0, effFire * 1.05 * flicker) : Math.min(0.18, smokeIntensity * 0.16);
+    const tScale = showFire ? 0.42 + effFire * 0.34 + Math.cos(t * 46) * 0.05 : 0.24;
+    this.demonRig.throatGlow.scale.set(tScale, tScale * 0.88, 1);
+
+    // Dynamic flickering fiery orange light + shimmering water-surface reflection glow!
+    fLight.intensity = showFire
+      ? effFire * (5.2 + Math.sin(t * 42) * 1.35 + Math.cos(t * 67) * 0.65)
+      : smokeIntensity * 0.55;
+    wgMat.opacity = showFire ? Math.min(0.44, effFire * 0.42 * flicker) : smokeIntensity * 0.10;
+    const wScale = 0.88 + effFire * 0.36 + Math.sin(t * 23) * 0.06;
+    const rootScaleY = Math.max(0.1, this.demonRig.root.scale.y);
+    this.demonRig.fireWaterGlow.position.y = (0.12 - this.demonRig.root.position.y) / rootScaleY;
+    this.demonRig.fireWaterGlow.scale.set(wScale, wScale * 1.12, 1);
+
+    // Drive domain-warped helical turbulent GLSL shaders
+    this.demonRig.fireUniforms.uTime.value = t;
+    this.demonRig.fireUniforms.uIntensity.value = showFire ? Math.min(1.0, effFire * 1.06) : 0;
+    this.demonRig.fireCoreUniforms.uTime.value = t * 1.36;
+    this.demonRig.fireCoreUniforms.uIntensity.value = showFire ? Math.min(1.0, effFire * 1.12) : 0;
+
+    // Stream 18 detailed multi-lobed ragged flame sprites from snout -> blast tip
+    const flames = this.demonRig.fireFlameSprites;
+    const fCount = flames.length;
+    for (let i = 0; i < fCount; i++) {
+      const sp = flames[i];
+      const mat = sp.material as THREE.SpriteMaterial;
+      if (!showFire) {
+        mat.opacity = 0;
+        continue;
+      }
+      const speed = i < 5 ? 4.8 : 3.4 + (i % 3) * 0.42;
+      const phase = ((t * speed + i / fCount) % 1 + 1) % 1;
+      const spread = 0.06 + phase * (i < 5 ? 0.18 : 0.54);
+      const xOff = Math.sin(t * 20 + i * 2.37) * spread;
+      const yOff = Math.cos(t * 17 + i * 1.91) * spread * 0.88 + phase * phase * 0.42;
+      const zOff = -0.14 - phase * (i < 5 ? 1.72 : 2.48);
+      sp.position.set(xOff, yOff, zOff);
+
+      const baseScale = i < 5 ? 0.44 + phase * 0.48 : 0.50 + phase * 0.92;
+      const s = baseScale * (0.85 + effFire * 0.28);
+      sp.scale.set(s * (0.95 + Math.sin(i * 1.7 + t * 11) * 0.14), s * 1.10, 1);
+
+      mat.rotation = t * (i % 2 === 0 ? 3.5 : -3.1) + i * 1.3;
+      if (phase < 0.22) {
+        mat.color.setHex(0xfff5c0);
+      } else if (phase < 0.58) {
+        mat.color.setHex(0xff720e);
+      } else {
+        mat.color.setHex(0xc4201c);
+      }
+      mat.opacity = Math.sin(phase * Math.PI) * (i < 5 ? 0.76 : 0.58) * effFire;
+    }
+
+    // Stream 18 2-tone lit smoke sprites (warm ember-lit underbelly -> dark charcoal rising soot!)
+    const smokes = this.demonRig.fireSmokeSprites;
+    const sCount = smokes.length;
+    const effSmoke = Math.max(effFire * 0.90, smokeIntensity);
+    for (let i = 0; i < sCount; i++) {
+      const sp = smokes[i];
+      const mat = sp.material as THREE.SpriteMaterial;
+      const phase = ((t * (showFire ? 1.48 : 0.92) + i / sCount) % 1 + 1) % 1;
+      const angle = i * 2.399 + t * 1.35;
+      const isLitUnderbelly = i < 7;
+      const ringRadius = showFire
+        ? (isLitUnderbelly ? 0.22 + phase * 0.48 : 0.34 + phase * 0.68)
+        : 0.16 + phase * 0.52;
+      const xOff = Math.cos(angle) * ringRadius;
+      const yOff = showFire
+        ? Math.sin(angle) * ringRadius * 0.62 + phase * phase * (isLitUnderbelly ? 0.55 : 1.05)
+        : 0.20 + phase * 1.65;
+      const zOff = showFire ? -0.92 - phase * 2.18 : -2.05 - Math.sin(angle) * 0.32;
+      sp.position.set(xOff, yOff, zOff);
+
+      const s = (showFire ? 0.65 + phase * 1.32 : 0.78 + phase * 1.40) * (0.86 + effSmoke * 0.24);
+      sp.scale.set(s, s, 1);
+      mat.rotation = t * (i % 2 === 0 ? 1.0 : -1.2) + i * 0.9;
+      mat.opacity = Math.sin(phase * Math.PI) * (isLitUnderbelly ? 0.42 : 0.44) * effSmoke;
+    }
+
+    // Stream 32 glowing wind-streaked ember sparks & cooling red cinders swirling across the blast
+    const embers = this.demonRig.fireEmberSprites;
+    const eCount = embers.length;
+    for (let i = 0; i < eCount; i++) {
+      const sp = embers[i];
+      const mat = sp.material as THREE.SpriteMaterial;
+      const emberStrength = Math.max(effFire, smokeIntensity * 0.62);
+      if (emberStrength <= 0.04) {
+        mat.opacity = 0;
+        continue;
+      }
+      const speed = 1.55 + (i % 6) * 0.38;
+      const phase = ((t * speed + i * 0.29) % 1 + 1) % 1;
+      const swirl = t * (3.8 + (i % 3) * 0.9) + i * 1.85;
+      const spread = 0.12 + phase * (showFire ? 1.05 : 0.64);
+      const xOff = Math.sin(swirl) * spread;
+      const yOff = Math.cos(swirl * 0.85) * spread * 0.58 + phase * (showFire ? 1.15 : 1.55);
+      const zOff = showFire ? -0.20 - phase * 2.95 : -1.95 + Math.sin(swirl * 0.7) * 0.42;
+      sp.position.set(xOff, yOff, zOff);
+
+      const s = (0.042 + (i % 4) * 0.024) * (1.0 - phase * 0.34);
+      const streak = i % 3 === 0 ? 2.15 : i % 2 === 0 ? 1.55 : 1.05;
+      sp.scale.set(s, s * streak, 1);
+      mat.rotation = swirl * 0.4;
+      mat.opacity = Math.sin(phase * Math.PI) * 0.98 * emberStrength;
+    }
+
+    // 12 radial impact splash-flame tongues erupting outward around target/blast front!
+    const impacts = this.demonRig.fireImpactSprites;
+    for (let i = 0; i < impacts.length; i++) {
+      const sp = impacts[i];
+      const mat = sp.material as THREE.SpriteMaterial;
+      if (!showFire) {
+        mat.opacity = 0;
+        continue;
+      }
+      const phase = ((t * (2.6 + (i % 3) * 0.45) + i / impacts.length) % 1 + 1) % 1;
+      const ang = (i / impacts.length) * Math.PI * 2 + Math.sin(t * 9 + i) * 0.25;
+      const r = 0.24 + phase * 0.88;
+      sp.position.set(
+        Math.cos(ang) * r,
+        Math.sin(ang) * r * 0.82 + phase * 0.45,
+        -1.92 - Math.cos(ang * 2) * 0.22 - phase * 0.46
+      );
+      const s = (0.44 + phase * 0.68) * (0.85 + effFire * 0.25);
+      sp.scale.set(s * 0.92, s * 1.18, 1);
+      mat.rotation = ang + t * (i % 2 === 0 ? 2.4 : -2.4);
+      mat.opacity = Math.sin(phase * Math.PI) * (i < 4 ? 0.72 : 0.62) * effFire;
+    }
+
+    // 8 tight licking white-gold flame curls spilling past dragon's roaring upper & lower fangs!
+    const jawFlames = this.demonRig.jawFlameSprites;
+    for (let i = 0; i < jawFlames.length; i++) {
+      const sp = jawFlames[i];
+      const mat = sp.material as THREE.SpriteMaterial;
+      if (!showFire) {
+        mat.opacity = 0;
+        continue;
+      }
+      const side = i % 2 === 0 ? -1 : 1;
+      const phase = ((t * 5.2 + i / jawFlames.length) % 1 + 1) % 1;
+      sp.position.set(
+        side * (0.14 + phase * 0.14),
+        -0.11 + (i < 4 ? 0.08 : -0.10) + Math.sin(t * 28 + i) * 0.035,
+        -0.46 - phase * 0.34
+      );
+      const s = (0.20 + phase * 0.24) * (0.85 + effFire * 0.22);
+      sp.scale.set(s, s * 1.25, 1);
+      mat.rotation = t * side * 3.8 + i;
+      mat.opacity = Math.sin(phase * Math.PI) * 0.85 * effFire;
+    }
+
+    // 10 fire-lit boiling alpine-lake steam puffs rising straight off the heated water reflection pool!
+    const steams = this.demonRig.fireSteamSprites;
+    const steamStrength = Math.max(effFire * 0.85, smokeIntensity * 0.65);
+    const localSteamWaterY = (0.12 - this.demonRig.root.position.y) / rootScaleY;
+    for (let i = 0; i < steams.length; i++) {
+      const sp = steams[i];
+      const mat = sp.material as THREE.SpriteMaterial;
+      const phase = ((t * 1.05 + i / steams.length) % 1 + 1) % 1;
+      const ang = (i / steams.length) * Math.PI * 2 + t * 0.35;
+      const rad = 0.42 + phase * 0.92;
+      sp.position.set(
+        Math.cos(ang) * rad,
+        localSteamWaterY + 0.14 + phase * 1.38,
+        -2.02 + Math.sin(ang) * rad * 0.72
+      );
+      const s = (0.48 + phase * 0.95) * (0.85 + steamStrength * 0.22);
+      sp.scale.set(s, s * 0.92, 1);
+      mat.rotation = t * (i % 2 === 0 ? 0.9 : -0.9) + i;
+      mat.opacity = Math.sin(phase * Math.PI) * (i < 4 ? 0.32 : 0.26) * steamStrength;
+    }
+
+    // 6 delicate curling smoke wisps drifting right off the dragon's left & right nostrils!
+    const nostrils = this.demonRig.nostrilSmokeSprites;
+    const nStrength = Math.max(effFire * 0.75, smokeIntensity * 0.95);
+    for (let i = 0; i < nostrils.length; i++) {
+      const sp = nostrils[i];
+      const mat = sp.material as THREE.SpriteMaterial;
+      const side = i % 2 === 0 ? -1 : 1;
+      const phase = ((t * 1.45 + i / nostrils.length) % 1 + 1) % 1;
+      sp.position.set(
+        side * (0.105 + phase * 0.14 + Math.sin(t * 7 + i) * 0.025),
+        0.055 + phase * 0.48,
+        -0.845 - phase * 0.24
+      );
+      const s = 0.14 + phase * 0.34;
+      sp.scale.set(s, s, 1);
+      mat.rotation = t * side * 1.4 + i;
+      mat.opacity = Math.sin(phase * Math.PI) * 0.52 * nStrength;
+    }
+  }
+
+  private hideDragonFlightVfx(): void {
+    if (!this.demonRig) return;
+    (this.demonRig.wingDownwashRing.material as THREE.MeshBasicMaterial).opacity = 0;
+    (this.demonRig.wingDownwashRing2.material as THREE.MeshBasicMaterial).opacity = 0;
+    for (const sp of this.demonRig.wingAirStreaks) {
+      (sp.material as THREE.SpriteMaterial).opacity = 0;
+    }
+    for (const sp of this.demonRig.wingSpraySprites) {
+      (sp.material as THREE.SpriteMaterial).opacity = 0;
+    }
+  }
+
+  private updateDragonFlightVfx(dt: number, downstrokePower: number, isSlowed: boolean): void {
+    const t = this.elapsedTime;
+    const rate = isSlowed ? 0.9 : 1.45;
+    this.demonDownwashPulse = (this.demonDownwashPulse + dt * rate) % 1;
+    this.demonDownwashPulse2 = (this.demonDownwashPulse2 + dt * rate) % 1;
+    const rootScaleY = Math.max(0.1, this.demonRig.root.scale.y);
+    const localWaterY = (0.09 - this.demonRig.root.position.y) / rootScaleY;
+
+    // Expanding lake surface downwash air-blast rings directly under beating dragon wings
+    const updateRing = (ring: THREE.Mesh, p: number) => {
+      const mat = ring.material as THREE.MeshBasicMaterial;
+      ring.position.y = localWaterY;
+      const sx = 0.62 + p * 1.48;
+      const sz = 0.56 + p * 1.25;
+      ring.scale.set(sx, sz, 1);
+      mat.opacity = Math.sin(p * Math.PI) * (isSlowed ? 0.24 : 0.42) * Math.max(0.55, downstrokePower);
+    };
+    updateRing(this.demonRig.wingDownwashRing, this.demonDownwashPulse);
+    updateRing(this.demonRig.wingDownwashRing2, this.demonDownwashPulse2);
+
+    // 10 delicate white-mist vortex streaks curling backward off left & right outer wingtips
+    const streaks = this.demonRig.wingAirStreaks;
+    for (let i = 0; i < streaks.length; i++) {
+      const sp = streaks[i];
+      const mat = sp.material as THREE.SpriteMaterial;
+      const side = i % 2 === 0 ? -1 : 1;
+      const slot = Math.floor(i / 2) / 5;
+      const phase = ((t * (isSlowed ? 2.1 : 3.2) + slot) % 1 + 1) % 1;
+      sp.position.set(
+        side * (2.68 - phase * 0.26 + Math.sin(t * 9 + i) * 0.08),
+        0.78 + phase * 0.34 + Math.cos(t * 11 + i) * 0.08,
+        0.26 + phase * 2.35
+      );
+      const s = 0.26 + phase * 0.52;
+      sp.scale.set(s * 0.85, s * 0.72, 1);
+      mat.rotation = t * side * 2.2 + i;
+      mat.opacity = Math.sin(phase * Math.PI) * (isSlowed ? 0.20 : 0.34);
+    }
+
+    // 12 misty water-spray puffs kicked outward across the lake beneath the hovering dragon
+    const sprays = this.demonRig.wingSpraySprites;
+    for (let i = 0; i < sprays.length; i++) {
+      const sp = sprays[i];
+      const mat = sp.material as THREE.SpriteMaterial;
+      const phase = ((t * (isSlowed ? 1.2 : 1.85) + i / sprays.length) % 1 + 1) % 1;
+      const ang = (i / sprays.length) * Math.PI * 2 + t * 0.5;
+      const r = 1.05 + phase * (isSlowed ? 1.45 : 2.15);
+      sp.position.set(
+        Math.cos(ang) * r,
+        localWaterY + 0.14 + Math.sin(phase * Math.PI) * 0.55,
+        Math.sin(ang) * r * 0.85
+      );
+      const s = 0.38 + phase * 0.68;
+      sp.scale.set(s, s * 0.78, 1);
+      mat.rotation = t * (i % 2 === 0 ? 1.3 : -1.3) + i;
+      mat.opacity = Math.sin(phase * Math.PI) * (isSlowed ? 0.24 : 0.38);
+    }
+  }
+
   private updateDemonChaser(dt: number): void {
     if (!this.demonRig || !this.demonRig.root.visible) return;
+    if (this.demonFireAudioCooldown > 0) {
+      this.demonFireAudioCooldown = Math.max(0, this.demonFireAudioCooldown - dt);
+    }
+    if (this.demonWingAudioCooldown > 0) {
+      this.demonWingAudioCooldown = Math.max(0, this.demonWingAudioCooldown - dt);
+    }
 
     if (this.demonState === 'caught') {
       this.demonEatElapsed += dt;
       const p = Math.min(1, this.demonEatElapsed / DEMON_EAT_DURATION_SEC);
-      const targetZOff = computeDemonTargetOffsetZ('caught', 0, p);
+      const fire = computeDragonFireState('caught', p, this.elapsedTime, false);
+      const targetZOff = computeDemonTargetOffsetZ('caught', 0, p) + 1.25;
       this.demonOffsetZ = THREE.MathUtils.damp(this.demonOffsetZ, targetZOff, 10, dt);
       this.demonX = THREE.MathUtils.damp(this.demonX, this.px, 12, dt);
 
-      const demonBaseY = Math.max(0, this.py * 0.35);
-      this.demonRig.root.scale.setScalar(1.0);
+      const demonBaseY = Math.max(0.18, this.py * 0.35 + 0.14);
+      this.demonRig.root.scale.setScalar(1.48);
       this.demonRig.root.position.set(this.demonX, demonBaseY, this.pz + this.demonOffsetZ);
       this.demonRig.root.rotation.set(0, 0, 0);
       this.demonRig.bodyGroup.position.set(0, 0.14, 0);
 
-      // Phase 1 (0..0.32): lunge & grab bunny in both clawed arms
-      // Phase 2 (0.32..0.68): lift bunny high up into wide-open roaring mouth
-      // Phase 3 (0.68..1.0): double CHOMP & shrink bunny away inside jaw!
-      if (p < 0.32) {
-        const t = p / 0.32;
-        this.demonRig.leftArm.rotation.set(-0.45 * t, -0.22 * t, -0.22 * t);
-        this.demonRig.rightArm.rotation.set(-0.45 * t, 0.22 * t, 0.22 * t);
-        this.demonRig.jawGroup.rotation.x = -(0.32 + 0.35 * t);
-        this.demonRig.headGroup.rotation.x = 0.08 * t;
-        this.demonRig.bodyGroup.rotation.x = -0.18 * t;
-        this.rabbitRig.root.position.set(this.px, this.py + t * 0.30, this.pz);
-        this.rabbitRig.root.rotation.z = Math.sin(p * 42) * 0.28;
-      } else if (p < 0.68) {
-        const t = (p - 0.32) / 0.36;
-        const ease = 1 - Math.pow(1 - t, 2);
-        this.demonRig.leftArm.rotation.set(-0.45 - 0.55 * ease, -0.22 - 0.16 * ease, -0.16);
-        this.demonRig.rightArm.rotation.set(-0.45 - 0.55 * ease, 0.22 + 0.16 * ease, 0.16);
-        this.demonRig.jawGroup.rotation.x = -(0.58 + 0.24 * ease);
-        this.demonRig.headGroup.rotation.x = 0.08 - 0.02 * ease;
-        this.demonRig.bodyGroup.rotation.x = -0.18 + 0.16 * ease;
-        const liftY = demonBaseY + 0.36 + ease * 0.56;
-        const pullZ = this.pz + this.demonOffsetZ - 0.96 + ease * 0.10;
-        this.rabbitRig.root.position.set(this.demonX, liftY, pullZ);
-        this.rabbitRig.root.rotation.set(0.38 * ease, Math.sin(p * 30) * 0.35, Math.sin(p * 46) * 0.42);
-        this.rabbitRig.root.scale.setScalar(0.84 - ease * 0.22);
-      } else {
-        const t = (p - 0.68) / 0.32;
-        // Double visceral chomp snap (negative rotation opens -Z jaw downward!)
-        const chompWave = Math.abs(Math.sin(t * Math.PI * 2));
-        this.demonRig.jawGroup.rotation.x = -(0.08 + chompWave * 0.72);
-        this.demonRig.headGroup.rotation.x = 0.06 - (1 - chompWave) * 0.18;
-        this.demonRig.leftArm.rotation.set(-0.95 + chompWave * 0.18, -0.38, -0.15);
-        this.demonRig.rightArm.rotation.set(-0.95 + chompWave * 0.18, 0.38, 0.15);
-        this.demonRig.bodyGroup.rotation.x = 0.05 + (1 - chompWave) * 0.16;
+      // Hold the main character directly in front of the colossal dragon's roaring snout so fire engulfs them!
+      const heroZ = this.pz + this.demonOffsetZ - 3.45;
+      const heroY = demonBaseY + 1.48;
+      this.rabbitRig.root.visible = true;
+      this.rabbitRig.root.scale.setScalar(0.92);
 
-        if (!this.demonChompBurst1 && t >= 0.2) {
+      if (p < 0.16) {
+        // Phase 1: Dragon inhales deeply, jaw cracks open with glowing furnace throat!
+        const t = p / 0.16;
+        this.demonRig.leftArm.rotation.set(-0.45 * t, -0.18 * t, -0.22);
+        this.demonRig.rightArm.rotation.set(-0.45 * t, 0.18 * t, 0.22);
+        this.demonRig.jawGroup.rotation.x = -(0.28 + 0.42 * t);
+        this.demonRig.headGroup.rotation.set(0.28 * t, 0, 0);
+        this.demonRig.bodyGroup.rotation.x = 0.08 * t;
+        this.rabbitRig.root.position.set(this.demonX, heroY + t * 0.08, heroZ);
+        this.rabbitRig.root.rotation.set(0, Math.sin(t * Math.PI * 2) * 0.15, Math.sin(p * 42) * 0.22);
+      } else if (p < 0.72) {
+        // Phase 2: MASSIVE roaring fire blast directly onto the bunny, charring them black!
+        const t = (p - 0.16) / 0.56;
+        this.demonRig.leftArm.rotation.set(-0.62, -0.24, -0.34);
+        this.demonRig.rightArm.rotation.set(-0.62, 0.24, 0.34);
+        this.demonRig.jawGroup.rotation.x = -(0.72 + Math.sin(this.elapsedTime * 28) * 0.08);
+        // Pitch head cleanly downward straight onto hero in front of snout
+        this.demonRig.headGroup.rotation.set(-0.38, Math.sin(this.elapsedTime * 16) * 0.06, 0);
+        this.demonRig.bodyGroup.rotation.x = -0.18;
+
+        this.rabbitRig.root.position.set(
+          this.demonX + Math.sin(this.elapsedTime * 42) * 0.08,
+          heroY + 0.08 + Math.sin(this.elapsedTime * 34) * 0.05,
+          heroZ
+        );
+        this.rabbitRig.root.rotation.set(
+          -0.08,
+          Math.PI * 0.08 + Math.sin(this.elapsedTime * 28) * 0.28,
+          Math.sin(this.elapsedTime * 50) * 0.26
+        );
+
+        if (!this.demonChompBurst1 && t >= 0.06) {
           this.demonChompBurst1 = true;
           this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.55);
-          this.spawnBurst(this.demonX, demonBaseY + 2.05, this.pz + this.demonOffsetZ - 0.45, 22, 0xf97316, 7.5);
-          this.spawnBurst(this.demonX, demonBaseY + 2.05, this.pz + this.demonOffsetZ - 0.45, 16, 0xef4444, 6.2);
         }
-        if (!this.demonChompBurst2 && t >= 0.62) {
+        if (!this.demonChompBurst2 && t >= 0.52) {
           this.demonChompBurst2 = true;
           this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.65);
-          this.spawnBurst(this.demonX, demonBaseY + 2.05, this.pz + this.demonOffsetZ - 0.45, 24, 0xfbbf24, 8.2);
-          this.spawnBurst(this.demonX, demonBaseY + 2.05, this.pz + this.demonOffsetZ - 0.45, 18, 0xdc2626, 6.8);
         }
+      } else {
+        // Phase 3: Fire eases off — hero stays 100% charred black & comically smoking!
+        const t = (p - 0.72) / 0.28;
+        this.demonRig.jawGroup.rotation.x = -(0.32 + Math.sin(t * Math.PI * 2) * 0.14);
+        this.demonRig.headGroup.rotation.set(-0.18, 0, 0);
+        this.demonRig.bodyGroup.rotation.x = -0.06;
+        this.demonRig.leftArm.rotation.set(-0.48, -0.18, -0.22);
+        this.demonRig.rightArm.rotation.set(-0.48, 0.18, 0.22);
 
-        const shrink = Math.max(0, 0.72 * (1 - t * 1.45));
-        this.rabbitRig.root.visible = shrink > 0.05;
-        this.rabbitRig.root.scale.setScalar(Math.max(0.01, shrink));
         this.rabbitRig.root.position.set(
           this.demonX,
-          demonBaseY + 1.98 - t * 0.12,
-          this.pz + this.demonOffsetZ - 0.45
+          heroY - t * 0.18,
+          heroZ
         );
+        this.rabbitRig.root.rotation.set(0.06, Math.sin(this.elapsedTime * 10) * 0.12, Math.sin(this.elapsedTime * 18) * 0.09);
       }
 
+      this.updateDragonFireVisuals(fire.isBreathing, fire.intensity, fire.smokeIntensity);
+      this.applyHeroChar(fire.charLevel);
+
       this.demonRig.capeGroup.rotation.x = Math.sin(this.elapsedTime * 16) * 0.14 - 0.18;
-      const catchFlap = Math.sin(this.elapsedTime * 13) * 0.24;
-      this.demonRig.leftWing.rotation.set(0.18, -0.22, -0.35 + catchFlap);
-      this.demonRig.rightWing.rotation.set(0.18, 0.22, 0.35 - catchFlap);
+      this.demonWingPhase += dt * 9.8;
+      const catchFlap = Math.sin(this.demonWingPhase);
+      const catchCos = Math.cos(this.demonWingPhase);
+      this.demonRig.leftWing.scale.set(1, 1, 1);
+      this.demonRig.rightWing.scale.set(1, 1, 1);
+      // Right-hand rule around +Y: +angle sweeps leftWing (-X) BACK toward +Z; -angle sweeps rightWing (+X) BACK toward +Z.
+      const catchSweepBack = 0.24 + catchFlap * 0.10;
+      this.demonRig.leftWing.rotation.set(0.08 + catchCos * 0.10, catchSweepBack, -0.18 + catchFlap * 0.28);
+      this.demonRig.rightWing.rotation.set(0.08 + catchCos * 0.10, -catchSweepBack, 0.18 - catchFlap * 0.28);
       this.demonRig.tailSegments.forEach((seg, idx) => {
         seg.rotation.y = Math.sin(this.elapsedTime * 14 - idx * 0.65) * (0.16 + idx * 0.05);
+        seg.rotation.x = Math.cos(this.elapsedTime * 10 - idx * 0.55) * 0.07;
       });
       this.demonRig.emberGroup.rotation.y += dt * 3.8;
       this.demonRig.emberGroup.position.y = 1.98 + Math.sin(this.elapsedTime * 8) * 0.18;
+      this.updateDragonFlightVfx(dt, Math.max(0, -catchCos), false);
+      if (this.demonLastFlapCos >= 0 && catchCos < 0 && this.demonWingAudioCooldown <= 0) {
+        this.demonWingAudioCooldown = 0.42;
+        this.audio.playDragonWingFlap(0.68, false);
+      }
+      this.demonLastFlapCos = catchCos;
       return;
     }
 
@@ -4572,76 +5153,106 @@ export class KharayoGameEngine {
       }
     }
 
-    // Active FLYING DRAGON chase pose (flapping wings, swept-back legs, undulating long tail)
+    // Active FLYING GIANT DRAGON chase pose (flapping wings, swept-back legs, undulating long tail)
     const isSlowed = this.demonSlowTimer > 0;
     const targetZOff =
       computeDemonTargetOffsetZ(this.demonState, this.demonIntroTimer, 0) +
-      (this.demonState === 'close' ? 0.65 : 0.85) +
+      (this.demonState === 'close' ? 1.05 : 1.25) +
       this.demonPushBackZ;
     const shoulderSide = this.px > 1.2 ? -1 : 1;
-    const lateralOffset = this.demonState === 'close' ? shoulderSide * 2.28 : shoulderSide * 2.42;
+    const lateralOffset = this.demonState === 'close' ? shoulderSide * 3.72 : shoulderSide * 3.92;
     const zLerpRate = isSlowed ? 3.2 : this.demonState === 'close' ? 6.2 : 2.8;
     this.demonOffsetZ = THREE.MathUtils.damp(this.demonOffsetZ, targetZOff, zLerpRate, dt);
+    const prevX = this.demonX;
     this.demonX = THREE.MathUtils.damp(
       this.demonX,
       this.px + lateralOffset,
       isSlowed ? 3.0 : this.demonState === 'close' ? 6.2 : 3.6,
       dt
     );
+    const demonVx = (this.demonX - prevX) / Math.max(0.008, dt);
+    this.demonPrevX = THREE.MathUtils.damp(this.demonPrevX, demonVx, 10, dt);
 
-    const wingFreq = isSlowed ? 4.4 : this.demonState === 'close' ? 8.8 : 6.6;
-    const wingPhase = this.elapsedTime * wingFreq;
-    const flapSin = Math.sin(wingPhase);
-    const hoverBase = isSlowed ? 0.52 : this.demonState === 'close' ? 1.18 : 1.32;
-    const demonY = Math.max(0.32, this.py * 0.22 + hoverBase + flapSin * (isSlowed ? 0.14 : 0.22));
+    // Asymmetric realistic dragon wingbeat: FAST powerful downstroke -> swept tucked recovery upstroke!
+    const wingFreq = isSlowed ? 4.8 : this.demonState === 'close' ? 9.0 : 6.8;
+    this.demonWingPhase += dt * wingFreq;
+    const rawSin = Math.sin(this.demonWingPhase);
+    const rawCos = Math.cos(this.demonWingPhase);
+    // Shape waveform so downstroke slams hard downward and upstroke glides cleanly upward
+    const flapWave = rawSin + 0.24 * Math.sin(this.demonWingPhase * 2);
+    const downstrokePower = Math.max(0, -rawCos);
 
-    this.demonRig.root.scale.setScalar(0.84);
+    // Lift response lags slightly behind the downstroke (real aerodynamic mass!)
+    const hoverBase = isSlowed ? 0.78 : this.demonState === 'close' ? 1.56 : 1.72;
+    const liftBob = Math.sin(this.demonWingPhase - 0.58) * (isSlowed ? 0.18 : 0.30);
+    const demonY = Math.max(0.42, this.py * 0.22 + hoverBase + liftBob);
+
+    this.demonRig.root.scale.setScalar(1.32);
     this.demonRig.root.position.set(this.demonX, demonY, this.pz + this.demonOffsetZ);
     const aimYaw = Math.atan2(this.px - this.demonX, Math.max(1.2, this.demonOffsetZ)) * -0.52;
+    const bankRoll = THREE.MathUtils.clamp(-this.demonPrevX * 0.042, -0.34, 0.34);
     const stumbleRoll = isSlowed ? Math.sin(this.elapsedTime * 18) * this.demonStumbleTilt : 0;
-    this.demonRig.root.rotation.set(0, aimYaw, -this.vx * 0.018 + stumbleRoll);
+    this.demonRig.root.rotation.set(0, aimYaw, bankRoll - this.vx * 0.015 + stumbleRoll);
 
     const leanForward = isSlowed ? -0.06 : this.demonState === 'close' ? -0.34 : -0.22;
-    this.demonRig.bodyGroup.rotation.x = leanForward + Math.cos(wingPhase) * 0.06;
+    this.demonRig.bodyGroup.rotation.x = leanForward + Math.cos(this.demonWingPhase - 0.4) * 0.09;
     this.demonRig.bodyGroup.position.set(0, 0, 0);
 
-    this.demonRig.headGroup.rotation.x = isSlowed ? -0.04 : 0.14;
-    this.demonRig.headGroup.rotation.y = Math.sin(wingPhase * 0.5) * 0.10;
+    this.demonRig.headGroup.rotation.x = (isSlowed ? -0.04 : 0.16) - Math.cos(this.demonWingPhase - 0.35) * 0.06;
+    this.demonRig.headGroup.rotation.y = Math.sin(this.demonWingPhase * 0.5) * 0.12;
     this.demonRig.jawGroup.rotation.x =
       this.demonState === 'close' && !isSlowed
         ? -(0.36 + Math.abs(Math.sin(this.elapsedTime * 7.2)) * 0.32)
         : -(0.18 + Math.abs(Math.sin(this.elapsedTime * 3.8)) * 0.14);
 
-    this.demonRig.leftArm.rotation.set(-0.68 + flapSin * 0.12, 0.12, -0.28);
-    this.demonRig.rightArm.rotation.set(-0.68 - flapSin * 0.12, -0.12, 0.28);
+    // Swept tucked legs & clenched outstretched foreclaws responding to every wingbeat lift
+    this.demonRig.leftArm.rotation.set(-0.68 + liftBob * 0.45, 0.12, -0.28 - downstrokePower * 0.12);
+    this.demonRig.rightArm.rotation.set(-0.68 - liftBob * 0.35, -0.12, 0.28 + downstrokePower * 0.12);
+    this.demonRig.leftLeg.rotation.set(0.76 + Math.sin(this.demonWingPhase + 0.5) * 0.16, 0, -0.12);
+    this.demonRig.rightLeg.rotation.set(0.62 + Math.sin(this.demonWingPhase + 1.1) * 0.16, 0, 0.12);
 
-    this.demonRig.leftLeg.rotation.set(0.72 + Math.sin(wingPhase + 0.5) * 0.12, 0, -0.12);
-    this.demonRig.rightLeg.rotation.set(0.58 + Math.sin(wingPhase + 1.1) * 0.12, 0, 0.12);
+    // Articulated wing pitch/feathering & BACKWARD sweep locked cleanly to the back socket (no root-pulling scale!)
+    const flapAmp = isSlowed ? 0.28 : 0.48;
+    const sweepBack = isSlowed ? 0.34 : 0.22 + flapWave * 0.14;
+    const wingTwist = rawCos * 0.14; // Feather smoothly without exposing inner edge below torso
+    this.demonRig.leftWing.scale.set(1, 1, 1);
+    this.demonRig.rightWing.scale.set(1, 1, 1);
+    this.demonRig.leftWing.rotation.set(0.08 + wingTwist, sweepBack, -0.06 + flapWave * flapAmp);
+    this.demonRig.rightWing.rotation.set(0.08 + wingTwist, -sweepBack, 0.06 - flapWave * flapAmp);
 
-    const flapAmp = isSlowed ? 0.32 : 0.58;
-    const sweepBack = isSlowed ? -0.36 : -0.22 - flapSin * 0.16;
-    this.demonRig.leftWing.rotation.set(0.14, sweepBack, -0.10 + flapSin * flapAmp);
-    this.demonRig.rightWing.rotation.set(0.14, -sweepBack, 0.10 - flapSin * flapAmp);
+    this.demonRig.capeGroup.rotation.x = -0.38 + Math.sin(this.elapsedTime * 15) * 0.12;
 
-    this.demonRig.capeGroup.rotation.x = -0.38 + Math.sin(this.elapsedTime * 15) * 0.11;
-
-    const tailWaveSpeed = isSlowed ? 5.0 : 9.5;
+    // 3D living tail counter-wave (yaw + vertical pitch countering wingbeat lift!)
+    const tailWaveSpeed = isSlowed ? 5.2 : 9.8;
     this.demonRig.tailSegments.forEach((seg, idx) => {
       seg.rotation.y = Math.sin(this.elapsedTime * tailWaveSpeed - idx * 0.72) * (0.14 + idx * 0.055);
+      seg.rotation.x = Math.cos(this.demonWingPhase - idx * 0.58) * (0.04 + idx * 0.018);
     });
 
     this.demonRig.emberGroup.rotation.y += dt * (isSlowed ? 0.8 : this.demonState === 'close' ? 2.4 : 1.1);
     this.demonRig.emberGroup.position.y = 1.95 + Math.sin(this.elapsedTime * 5.2) * 0.14;
 
-    if (this.demonState === 'close' && !isSlowed && Math.random() < 0.25) {
-      this.spawnBurst(
-        this.demonX + (Math.random() - 0.5) * 0.85,
-        demonY + 1.15,
-        this.pz + this.demonOffsetZ + 0.2,
-        1,
-        Math.random() < 0.5 ? 0xf97316 : 0xef4444,
-        3.2
-      );
+    // Update lake downwash ripple rings, spray mist & wingtip vortex air streaks!
+    this.updateDragonFlightVfx(dt, downstrokePower, isSlowed);
+
+    // Trigger deep leathery wingbeat sound synchronized directly with each power downstroke!
+    if (this.demonLastFlapCos >= 0 && rawCos < 0 && this.demonWingAudioCooldown <= 0) {
+      const distVol = this.demonState === 'close' ? 0.96 : this.demonState === 'far' ? 0.45 : 0.72;
+      this.demonWingAudioCooldown = isSlowed ? 0.62 : 0.36;
+      this.audio.playDragonWingFlap(isSlowed ? distVol * 0.7 : distVol, isSlowed);
+      // Kick subtle expanding pulse right at start of downstroke
+      this.demonDownwashPulse = 0.02;
+    }
+    this.demonLastFlapCos = rawCos;
+
+    // Rhythmic roaring mouth fire bursts during close chase!
+    const chaseFire = computeDragonFireState(this.demonState, 0, this.elapsedTime, isSlowed);
+    this.updateDragonFireVisuals(chaseFire.isBreathing, chaseFire.intensity, chaseFire.smokeIntensity);
+    if (chaseFire.isBreathing && chaseFire.intensity > 0.35) {
+      if (this.demonFireAudioCooldown <= 0) {
+        this.demonFireAudioCooldown = 1.75;
+        this.audio.playDragonFireBreath(0.68, 0.58);
+      }
     }
   }
 
@@ -5692,17 +6303,18 @@ export class KharayoGameEngine {
 
     if (this.demonState === 'caught') {
       const p = Math.min(1, this.demonEatElapsed / DEMON_EAT_DURATION_SEC);
-      const easeOrbit = 1 - Math.pow(1 - Math.min(1, p * 1.45), 3);
-      const orbitAngle = THREE.MathUtils.lerp(0.65, Math.PI - 0.42, easeOrbit);
-      const dist = isPortrait ? 6.8 - p * 0.8 : 6.1 - p * 0.6;
+      const easeOrbit = 1 - Math.pow(1 - Math.min(1, p * 1.35), 3);
+      // Pull camera back so the colossal dragon (wings, horns, tail) AND charred bunny frame cleanly!
+      const orbitAngle = THREE.MathUtils.lerp(0.95, Math.PI * 0.62, easeOrbit);
+      const dist = isPortrait ? 10.6 - p * 0.6 : 9.0 - p * 0.5;
       const demonZ = this.pz + this.demonOffsetZ;
       _v3A.set(
         this.demonX + Math.sin(orbitAngle) * dist,
-        2.95 - easeOrbit * 0.42,
-        demonZ + Math.cos(orbitAngle) * dist
+        4.15 - easeOrbit * 0.45,
+        demonZ - 1.75 + Math.cos(orbitAngle) * dist
       );
       this.camPos.lerp(_v3A, 1 - Math.exp(-9 * dt));
-      _v3B.set(this.demonX, 1.98 + Math.max(0, this.py * 0.22), demonZ - 0.22);
+      _v3B.set(this.demonX, 2.55 + Math.max(0, this.py * 0.22), demonZ - 1.95);
       this.camLook.lerp(_v3B, 1 - Math.exp(-11 * dt));
     } else {
       const camY = isPortrait ? 5.15 : 4.7;

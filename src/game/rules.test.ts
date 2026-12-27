@@ -10,6 +10,7 @@ import {
   clampGameSettings,
   computeCoinPickupReward,
   computeDemonTargetOffsetZ,
+  computeDragonFireState,
   computeMilestoneDiamonds,
   computeNewMilestoneDiamonds,
   computeScore,
@@ -1048,6 +1049,39 @@ test('bridge railings, gate pillars, and track side walls physically bounce side
   const leftGentle = resolveTrackSideWallBounce(-9.6, 2.0, 9.5);
   assert.equal(leftGentle.bounced, false);
   assert.equal(leftGentle.resolvedX, -9.5);
+});
+
+test('computeDragonFireState drives fire breath pulses during close chase and chars hero black on caught finale', () => {
+  // Far or slowed chase stays cool with zero char
+  const far = computeDragonFireState('far', 0, 0.5, false);
+  assert.equal(far.isBreathing, false);
+  assert.equal(far.charLevel, 0);
+
+  const slowed = computeDragonFireState('close', 0, 0.5, true);
+  assert.equal(slowed.isBreathing, false);
+  assert.equal(slowed.intensity, 0);
+
+  // Active close chase breathes fire bursts
+  const closePeak = computeDragonFireState('close', 0, 0.5, false);
+  assert.equal(closePeak.isBreathing, true);
+  assert.ok(closePeak.intensity > 0.3);
+  assert.equal(closePeak.charLevel, 0);
+
+  // Caught finale: inhale -> blazing roast turning hero black -> smoldering smoke
+  const inhale = computeDragonFireState('caught', 0.08, 1.0, false);
+  assert.equal(inhale.charLevel, 0);
+  assert.ok(inhale.intensity < 0.3);
+
+  const blastMid = computeDragonFireState('caught', 0.54, 1.2, false);
+  assert.equal(blastMid.isBreathing, true);
+  assert.ok(blastMid.intensity > 0.8);
+  assert.ok(blastMid.charLevel > 0.7 && blastMid.charLevel <= 1);
+  assert.ok(blastMid.smokeIntensity > 0.7);
+
+  const cooled = computeDragonFireState('caught', 0.95, 2.2, false);
+  assert.equal(cooled.charLevel, 1);
+  assert.equal(cooled.smokeIntensity, 1);
+  assert.equal(cooled.isBreathing, false);
 });
 
 
