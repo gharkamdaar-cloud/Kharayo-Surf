@@ -2,10 +2,10 @@ import React, { useState } from 'react';
 import { Cloud, Home, Play, RotateCcw, Settings, ShoppingBag, Trophy } from 'lucide-react';
 import { getObstacleCounterTip, getObstacleDisplayName } from '../game/rules';
 import type { GameState, RunSummary } from '../game/types';
-import gameoverSplashImg from '../assets/images/gameover_splash_banner_1798028124036.jpg';
-import gameoverRecordImg from '../assets/images/gameover_record_banner_1798028128180.jpg';
-import gameoverDemonImg from '../assets/images/dragon_caught_banner_1798132290214.jpg';
-import pauseRestImg from '../assets/images/pause_rest_banner_1798028127959.jpg';
+import gameoverSplashImg from '../assets/images/gameover_splash_banner.webp';
+import gameoverRecordImg from '../assets/images/gameover_record_banner.webp';
+import gameoverDemonImg from '../assets/images/dragon_caught_banner.webp';
+import pauseRestImg from '../assets/images/pause_rest_banner.webp';
 
 interface StatusModalProps {
   gameState: GameState;

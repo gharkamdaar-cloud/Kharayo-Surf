@@ -10,8 +10,8 @@ import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
-import heroDesktopWebp from './assets/images/dragon_menu_desktop_1798132292654.jpg';
-import heroMobileWebp from './assets/images/dragon_menu_mobile_1798132293631.jpg';
+import heroDesktopWebp from './assets/images/dragon_menu_desktop.webp';
+import heroMobileWebp from './assets/images/dragon_menu_mobile.webp';
 import type { MusicPlaybackStatus } from './game/audio';
 import { preloadCharacterImages } from './game/characterImages';
 import { KharayoGameEngine } from './game/engine';
@@ -565,23 +565,19 @@ export default function App() {
           : 'Loading racers & routes…'
       );
     } else {
-      const startTime = performance.now();
       const heroUrl =
         typeof window !== 'undefined' && window.innerWidth >= 640 ? heroDesktopWebp : heroMobileWebp;
-      setLoadProgress(36);
-      setLoadStage('Loading racers & routes…');
+      setLoadProgress(42);
+      setLoadStage('Building 3D world…');
+      // Start image preloads asynchronously in parallel so the 3D engine boots immediately
       preloadCharacterImages();
       preloadLocationImages();
-      void preloadImageUrl(heroUrl).then(() => {
+      void preloadImageUrl(heroUrl, 2500);
+      bootTimer = window.setTimeout(() => {
         if (cancelled) return;
         setLoadProgress(68);
-        setLoadStage('Building 3D world…');
-        const elapsed = performance.now() - startTime;
-        const waitMs = Math.max(40, 260 - elapsed);
-        bootTimer = window.setTimeout(() => {
-          window.requestAnimationFrame(mountEngine);
-        }, waitMs);
-      });
+        window.requestAnimationFrame(mountEngine);
+      }, 40);
     }
 
     return () => {

@@ -3,6 +3,15 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SledAudioEngine, type MusicPlaybackStatus } from './audio';
 import { computeStereoPan, type SoundImpactKind } from './audioProfiles';
 import {
+  AdaptiveQualityController,
+  createProgressiveLodNode,
+  resetProgressiveLodCache,
+  updateProgressiveLodNodes,
+  type LodAssetKind,
+  type LodFrameStats,
+  type ProgressiveLodNode,
+} from './progressiveLod';
+import {
   createAmericaLandmark,
   createAmericaRouteGate,
   createBambooCluster,
@@ -197,6 +206,8 @@ interface BuiltSegment {
     neckPivot: THREE.Group;
     leftWingPivot: THREE.Group;
     rightWingPivot: THREE.Group;
+    leftWristPivot: THREE.Group;
+    rightWristPivot: THREE.Group;
     flying: boolean;
     baseX: number;
     baseY: number;
@@ -225,6 +236,7 @@ interface BuiltSegment {
     scale: number;
     hitUntil?: number;
   }>;
+  progressiveLodNodes: ProgressiveLodNode[];
 }
 
 interface ParticleSlot {
@@ -403,6 +415,20 @@ export class KharayoGameEngine {
   private lastWeatherColorMode: WeatherType | null = null;
   private lastWeatherActiveCount = -1;
   private warningPlaneGeos: Record<'train' | 'bus' | 'car' | 'bike', THREE.PlaneGeometry>;
+  private lodQuality = new AdaptiveQualityController('high');
+  private lodFrustum = new THREE.Frustum();
+  private lodProjScreenMatrix = new THREE.Matrix4();
+  private lodScratchNodes: ProgressiveLodNode[] = [];
+  private lodStats: LodFrameStats = {
+    total: 0,
+    visible: 0,
+    culled: 0,
+    far2d: 0,
+    mid25d: 0,
+    close3d: 0,
+    tier: 'high',
+    thresholdScale: 1,
+  };
 
   // Game state
   private gameState: GameState = 'title';
@@ -596,7 +622,7 @@ export class KharayoGameEngine {
     };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.settings.brightness * 0.90;
+    this.renderer.toneMappingExposure = this.settings.brightness * 1.1;
     this.renderer.setPixelRatio(this.computeTargetPixelRatio());
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.graphicsQuality !== 'performance';
@@ -661,15 +687,22 @@ export class KharayoGameEngine {
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
 
-        float fbm4(vec2 p) {
+        float fbm3(vec2 p) {
           float v = 0.0;
-          float a = 0.52;
+          float a = 0.54;
           mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < 3; i++) {
             v += a * vnoise(p);
             p = rot * p * 2.04 + vec2(1.7, 9.2);
             a *= 0.5;
           }
+          return v;
+        }
+        float fbm2(vec2 p) {
+          mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+          float v = 0.62 * vnoise(p);
+          p = rot * p * 2.08 + vec2(1.7, 9.2);
+          v += 0.38 * vnoise(p);
           return v;
         }
 
@@ -687,11 +720,11 @@ export class KharayoGameEngine {
           col += vec3(1.0, 0.82, 0.48) * pow(max(sunDot, 0.0001), 9.0) * (0.36 * uSunIntensity);
           col += vec3(1.0, 0.97, 0.88) * smoothstep(0.9968, 0.9993, sunDot) * (1.05 * uSunIntensity);
 
-          // Multi-layered 4-octave sculpted cumulus clouds + sunlit rims + high cirrus wisps
+          // Sculpted cumulus clouds + sunlit rims + high cirrus wisps (fast 3+2+2 octaves)
           if (h > 0.015) {
             vec2 skyUv = dir.xz / (h + 0.18) * 1.45 + vec2(uTime * 0.008 * uCloudSpeed, -uTime * 0.003 * uCloudSpeed);
-            float nBase = fbm4(skyUv * 1.55);
-            float nLit = fbm4(skyUv * 1.55 + sDir.xz * 0.22);
+            float nBase = fbm3(skyUv * 1.55);
+            float nLit = fbm2(skyUv * 1.55 + sDir.xz * 0.22);
             float threshold = mix(0.56, 0.26, uCloudCover);
             float cloudMask = smoothstep(threshold, threshold + 0.22, nBase) * smoothstep(0.025, 0.16, h);
             float edgeFade = mix(1.0 - smoothstep(0.48, 0.88, h), 1.0, smoothstep(0.55, 0.95, uCloudCover));
@@ -707,7 +740,7 @@ export class KharayoGameEngine {
 
             // Delicate high-altitude wind-streaked cirrus wisps
             vec2 cUv = dir.xz / (h + 0.28) * vec2(2.6, 0.85) + vec2(uTime * 0.004 * uCloudSpeed, 0.0);
-            float cirrus = smoothstep(0.60, 0.86, fbm4(cUv * 1.4)) * smoothstep(0.14, 0.42, h) * (1.0 - smoothstep(0.62, 0.95, h));
+            float cirrus = smoothstep(0.60, 0.86, fbm2(cUv * 1.4)) * smoothstep(0.14, 0.42, h) * (1.0 - smoothstep(0.62, 0.95, h));
             col = mix(col, vec3(1.0, 0.98, 0.94), cirrus * 0.22 * (1.0 - cloudMask * 0.6));
           }
 
@@ -726,8 +759,8 @@ export class KharayoGameEngine {
       const envScene = new RoomEnvironment();
       this.envRenderTarget = pmrem.fromScene(envScene, 0.04);
       this.scene.environment = this.envRenderTarget.texture;
-      // Keep studio IBL subtle so sunlight & shadows stay deep, rich, and vivid (no white washout!)
-      this.scene.environmentIntensity = 0.34;
+      // Keep studio IBL balanced so shadows lift cleanly while keeping vivid sunlit color contrast
+      this.scene.environmentIntensity = 0.62;
       envScene.dispose();
       pmrem.dispose();
     }
@@ -739,16 +772,16 @@ export class KharayoGameEngine {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
 
-    // 5. Vivid Cinema 3-Point Outdoor Himalayan Lighting (rich golden sun + deep sky fill + cool rim)
-    this.hemiLight = new THREE.HemisphereLight(0x3a9cff, 0x4c2f19, 0.46);
+    // 5. Bright Natural 3-Point Outdoor Himalayan Lighting (warm golden sun + airy sky fill + crisp rim)
+    this.hemiLight = new THREE.HemisphereLight(0x88ccff, 0x6b5642, 1.05);
     this.hemiLight.position.set(0, 60, 0);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xffd28e, 3.15);
+    this.dirLight = new THREE.DirectionalLight(0xffd28e, 2.85);
     this.dirLight.position.set(24, 36, 18);
     this.dirLight.castShadow = !this.isSoftwareGl && this.settings.graphicsQuality === 'high';
-    this.dirLight.shadow.mapSize.width = this.isSoftwareGl ? 1024 : 2048;
-    this.dirLight.shadow.mapSize.height = this.isSoftwareGl ? 1024 : 2048;
+    this.dirLight.shadow.mapSize.width = 1024;
+    this.dirLight.shadow.mapSize.height = 1024;
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 110;
     const d = 24;
@@ -761,7 +794,7 @@ export class KharayoGameEngine {
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0x52c7ff, 0.52);
+    const rimLight = new THREE.DirectionalLight(0x7fd4ff, 0.88);
     rimLight.position.set(-18, 22, -26);
     this.scene.add(rimLight);
 
@@ -1415,8 +1448,41 @@ export class KharayoGameEngine {
     this.shadersCompiled = true;
   }
 
+  private updateProgressiveLod(): void {
+    if (this.builtSegments.length === 0) return;
+    this.camera.updateMatrixWorld();
+    this.lodProjScreenMatrix.multiplyMatrices(
+      this.camera.projectionMatrix,
+      this.camera.matrixWorldInverse
+    );
+    this.lodFrustum.setFromProjectionMatrix(this.lodProjScreenMatrix);
+
+    this.lodScratchNodes.length = 0;
+    for (let i = 0; i < this.builtSegments.length; i++) {
+      const list = this.builtSegments[i].progressiveLodNodes;
+      for (let j = 0; j < list.length; j++) {
+        this.lodScratchNodes.push(list[j]);
+      }
+    }
+
+    const shadowsOn = this.dirLight.castShadow && this.settings.graphicsQuality === 'high';
+    updateProgressiveLodNodes(
+      this.lodScratchNodes,
+      this.camera,
+      this.lodFrustum,
+      this.lodQuality,
+      shadowsOn,
+      this.lodStats
+    );
+
+    if (typeof window !== 'undefined') {
+      (window as unknown as Record<string, unknown>).__KHARAYO_LOD__ = { ...this.lodStats };
+    }
+  }
+
   private safeRender(): void {
     if (this.disposed || this.isGlLost()) return;
+    this.updateProgressiveLod();
     if (!this.shadersCompiled) {
       this.ensureShadersCompiled();
       if (this.isGlLost()) return;
@@ -1444,7 +1510,7 @@ export class KharayoGameEngine {
       const envScene = new RoomEnvironment();
       this.envRenderTarget = pmrem.fromScene(envScene, 0.04);
       this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = 0.34;
+      this.scene.environmentIntensity = 0.62;
       envScene.dispose();
       pmrem.dispose();
     } catch {
@@ -1467,8 +1533,8 @@ export class KharayoGameEngine {
     if (this.isSoftwareGl) return 1;
     const dpr = window.devicePixelRatio || 1;
     if (this.settings.graphicsQuality === 'performance') return 1;
-    if (this.settings.graphicsQuality === 'balanced') return Math.min(dpr, 1.35);
-    return Math.min(dpr, 2);
+    if (this.settings.graphicsQuality === 'balanced') return Math.min(dpr, 1.25);
+    return Math.min(dpr, 1.5);
   }
 
   private getEffectiveBaseFov(isPortrait: boolean): number {
@@ -1974,13 +2040,20 @@ export class KharayoGameEngine {
     const prevQuality = this.settings.graphicsQuality;
     this.settings = { ...next };
     this.audio.applyAudioSettings(this.settings);
-    this.renderer.toneMappingExposure = this.settings.brightness * 0.90;
+    this.renderer.toneMappingExposure = this.settings.brightness * 1.1;
 
     if (prevQuality !== this.settings.graphicsQuality) {
       this.renderer.setPixelRatio(this.computeTargetPixelRatio());
       const shadowsOn = !this.isSoftwareGl && this.settings.graphicsQuality === 'high';
       this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.graphicsQuality !== 'performance';
       this.dirLight.castShadow = shadowsOn;
+      this.lodQuality.setTier(
+        this.settings.graphicsQuality === 'performance'
+          ? 'low'
+          : this.settings.graphicsQuality === 'balanced'
+          ? 'medium'
+          : 'high'
+      );
       this.renderer.shadowMap.needsUpdate = true;
     }
 
@@ -2485,6 +2558,17 @@ export class KharayoGameEngine {
     const animatedFish: BuiltSegment['animatedFish'] = [];
     const animatedHerons: BuiltSegment['animatedHerons'] = [];
     const animatedWaterAnimals: BuiltSegment['animatedWaterAnimals'] = [];
+    const progressiveLodNodes: ProgressiveLodNode[] = [];
+    const addLodProp = (
+      kind: LodAssetKind,
+      obj: THREE.Object3D,
+      allowCloseShadows = true,
+      impostorScale = 1
+    ): THREE.Group => {
+      const node = createProgressiveLodNode(kind, obj, { allowCloseShadows, impostorScale });
+      progressiveLodNodes.push(node);
+      return node.root;
+    };
 
     // Detailed Roadside Scenery, Country Landmarks, Skyscrapers, Glowing Light Boards & Elevated Metro Trains
     const treeFrondMat =
@@ -2643,9 +2727,10 @@ export class KharayoGameEngine {
 
           if (k === 1 || k === 3) {
             const stupa = createStupa(this.textures);
-            stupa.position.set(tx + side * 1.4, 0.25, tz);
-            stupa.scale.setScalar(0.85);
-            group.add(stupa);
+            const stupaLod = addLodProp('stupa', stupa, true, 0.85);
+            stupaLod.position.set(tx + side * 1.4, 0.25, tz);
+            stupaLod.scale.setScalar(0.85);
+            group.add(stupaLod);
           } else {
             const useBroadleaf = (idx + k) % 2 === 0;
             const tree = createDetailedTree(
@@ -2656,16 +2741,18 @@ export class KharayoGameEngine {
               useBroadleaf ? this.greenLeafMat : treeFrondMat,
               useBroadleaf
             );
-            tree.position.set(tx, 0.28, tz);
-            tree.scale.setScalar(1.0);
-            group.add(tree);
+            const treeLod = addLodProp(useBroadleaf ? 'broadleaf' : 'conifer', tree, true, 1.0);
+            treeLod.position.set(tx, 0.28, tz);
+            group.add(treeLod);
           }
         } else if (biome === 'chitwan') {
           const palm = createPalmTree(this.textures, idx + k, this.palmFrondMat);
-          palm.position.set(tx, 0.25, tz);
-          palm.scale.setScalar(0.96 + ((idx + k) % 3) * 0.14);
-          palm.rotation.y = (idx * 0.7 + k * 1.1) % (Math.PI * 2);
-          group.add(palm);
+          const s = 0.96 + ((idx + k) % 3) * 0.14;
+          const palmLod = addLodProp('palm', palm, true, 1.0);
+          palmLod.position.set(tx, 0.25, tz);
+          palmLod.scale.setScalar(s);
+          palmLod.rotation.y = (idx * 0.7 + k * 1.1) % (Math.PI * 2);
+          group.add(palmLod);
 
           const jungleBush = createLeafyBush(this.greenLeafMat, this.treeCrownMats.chitwan, idx + k);
           jungleBush.position.set(tx - side * 1.35, 0.15, tz + 1.2);
@@ -2673,9 +2760,10 @@ export class KharayoGameEngine {
           group.add(jungleBush);
         } else if (biome === 'kathmandu' || ((biome === 'mustang' || biome === 'everest') && k === 1)) {
           const stupa = createStupa(this.textures);
-          stupa.position.set(tx + side * 1.4, 0.25, tz);
-          stupa.scale.setScalar(0.85);
-          group.add(stupa);
+          const stupaLod = addLodProp('stupa', stupa, true, 0.85);
+          stupaLod.position.set(tx + side * 1.4, 0.25, tz);
+          stupaLod.scale.setScalar(0.85);
+          group.add(stupaLod);
         } else {
           const mixGreenBroadleaf =
             (biome === 'lake' && (idx + k) % 3 === 1) || (biome === 'pokhara' && (idx + k) % 3 === 0);
@@ -2688,11 +2776,12 @@ export class KharayoGameEngine {
             cardMat,
             mixGreenBroadleaf
           );
-          tree.position.set(tx, 0.28, tz);
           const s = 0.98 + ((idx + k) % 3) * 0.18;
-          tree.scale.setScalar(s);
-          tree.rotation.y = (idx * 0.7 + k * 1.1) % (Math.PI * 2);
-          group.add(tree);
+          const treeLod = addLodProp(mixGreenBroadleaf ? 'broadleaf' : 'conifer', tree, true, 1.0);
+          treeLod.position.set(tx, 0.28, tz);
+          treeLod.scale.setScalar(s);
+          treeLod.rotation.y = (idx * 0.7 + k * 1.1) % (Math.PI * 2);
+          group.add(treeLod);
 
           if (biome !== 'everest' && biome !== 'mustang' && k % 2 === 0) {
             const bushMat = biome === 'pokhara' && !mixGreenBroadleaf ? this.autumnCardMat : this.greenLeafMat;
@@ -2720,16 +2809,19 @@ export class KharayoGameEngine {
           const variantId = idx * 2 + b + sIdx;
           const isNepali = isNepalBiome && (b + sIdx) % 2 === 0;
           let building: THREE.Group;
+          let buildingLodKind: LodAssetKind | null = null;
           if (biome === 'china') {
-            building =
-              (b + sIdx) % 2 === 0
-                ? createChinesePagoda(this.textures)
-                : createTownhouseBuilding(this.textures, 'china', variantId);
+            const isPagoda = (b + sIdx) % 2 === 0;
+            building = isPagoda
+              ? createChinesePagoda(this.textures)
+              : createTownhouseBuilding(this.textures, 'china', variantId);
+            buildingLodKind = isPagoda ? 'pagoda' : 'tower';
           } else if (biome === 'india') {
-            building =
-              (b + sIdx) % 2 === 0
-                ? createTajPavilion(this.textures)
-                : createTownhouseBuilding(this.textures, 'india', variantId);
+            const isTaj = (b + sIdx) % 2 === 0;
+            building = isTaj
+              ? createTajPavilion(this.textures)
+              : createTownhouseBuilding(this.textures, 'india', variantId);
+            buildingLodKind = isTaj ? 'tajPavilion' : 'tower';
           } else if (biome === 'america') {
             building =
               (b + sIdx) % 2 === 0
@@ -2739,19 +2831,25 @@ export class KharayoGameEngine {
             building = isNepali
               ? createNepaliHouse(this.textures, 5.2, 8.2, 3.35, true)
               : createStupa(this.textures);
+            buildingLodKind = isNepali ? 'nepaliHouse' : 'stupa';
           } else if ((b + sIdx + idx) % 2 === 1) {
             building = createTownhouseBuilding(this.textures, cityTheme, variantId);
+            buildingLodKind = 'tower';
           } else {
             building = createSkyscraperBuilding(this.textures, cityTheme, variantId);
+            buildingLodKind = 'tower';
           }
           const outerOffset = (isCityCorridor ? 6.0 : biome === 'america' ? 9.5 : isNepali ? 8.2 : 9.8) + (b % 2) * 1.2;
           const bankY = isCityCorridor
             ? 0.15
             : Math.pow(Math.max(0.05, (outerOffset - 0.2) / 26), 1.15) * 5.8 + 0.18;
           const houseX = side * (TRACK_HALF_WIDTH + outerOffset);
-          building.position.set(houseX, biome === 'america' ? bankY - 0.18 : bankY, bz);
-          building.rotation.y = side > 0 ? 0 : Math.PI;
-          group.add(building);
+          const placedBuilding = buildingLodKind
+            ? addLodProp(buildingLodKind, building, true, 1.0)
+            : building;
+          placedBuilding.position.set(houseX, biome === 'america' ? bankY - 0.18 : bankY, bz);
+          placedBuilding.rotation.y = side > 0 ? 0 : Math.PI;
+          group.add(placedBuilding);
 
           // Stone retaining terrace foundation under elevated countryside buildings so plinths stay grounded
           if (!isCityCorridor && biome !== 'america') {
@@ -2763,6 +2861,32 @@ export class KharayoGameEngine {
             terrace.position.set(houseX, bankY - terraceH * 0.5, bz);
             terrace.receiveShadow = true;
             group.add(terrace);
+          }
+
+          // Forested upper-hillside alpine pine & broadleaf trees framing houses/stupas on bare green slopes!
+          // Kept shadow-free & spaced on outer house slots so distant slopes stay lush without extra shadow/draw cost
+          if (!isCityCorridor && biome !== 'america' && biome !== 'china' && biome !== 'india' && b !== 1) {
+            const hillOut = 15.6 + ((idx + b + sIdx) % 2) * 3.2;
+            const hillX = side * (TRACK_HALF_WIDTH + hillOut);
+            const hillZ = bz + (b === 0 ? -4.2 : 4.6) + (sIdx % 2 === 0 ? 1.0 : -0.9);
+            const hillY = Math.pow(Math.max(0.05, (hillOut - 0.2) / 26), 1.15) * 5.8 + 0.05;
+            const useBroad = (idx + b + sIdx) % 3 === 1;
+            const hTree = createDetailedTree(
+              biome,
+              this.treeTrunkMat,
+              this.treeCrownMats[biome],
+              idx * 3 + b + sIdx,
+              useBroad ? this.greenLeafMat : treeFrondMat,
+              useBroad
+            );
+            hTree.traverse((obj) => {
+              if ((obj as THREE.Mesh).isMesh) obj.castShadow = false;
+            });
+            const hTreeLod = addLodProp(useBroad ? 'broadleaf' : 'conifer', hTree, false, 1.0);
+            hTreeLod.position.set(hillX, hillY, hillZ);
+            hTreeLod.scale.setScalar(1.36 + ((idx + b) % 3) * 0.22);
+            hTreeLod.rotation.y = ((idx * 1.1 + b * 0.8) % (Math.PI * 2));
+            group.add(hTreeLod);
           }
 
           if (isCityCorridor) {
@@ -3359,13 +3483,14 @@ export class KharayoGameEngine {
         });
       }
 
-      // 2 Wading White Herons (Bakula) standing along shallow river margins peering for fish
+      // 2 Wading Birds along shallow river margins (Snow-white Egret + alternate Black-necked Crane)
       for (let h = 0; h < 2; h++) {
         const side = h === 0 ? -1 : 1;
-        const rig = createHeronBird(false);
+        const speciesVariant = (idx + h) % 3 === 2 ? 1 : 0;
+        const rig = createHeronBird(false, speciesVariant);
         const hx = side * (TRACK_HALF_WIDTH - (h === 0 ? 2.1 : 1.75));
         const hz = zStart - (idx === 0 ? 11 + h * 15 : 13 + h * 19);
-        rig.group.scale.setScalar(1.28 + (h % 2) * 0.14);
+        rig.group.scale.setScalar(1.30 + (h % 2) * 0.14);
         rig.group.position.set(hx, 0.02, hz);
         // Beak is oriented along +Z, so turn inward toward the river center
         rig.group.rotation.y = side < 0 ? Math.PI / 2 - 0.15 : -Math.PI / 2 + 0.15;
@@ -3375,6 +3500,8 @@ export class KharayoGameEngine {
           neckPivot: rig.neckPivot,
           leftWingPivot: rig.leftWingPivot,
           rightWingPivot: rig.rightWingPivot,
+          leftWristPivot: rig.leftWristPivot,
+          rightWristPivot: rig.rightWristPivot,
           flying: false,
           baseX: hx,
           baseY: 0.02,
@@ -3385,14 +3512,15 @@ export class KharayoGameEngine {
         });
       }
 
-      // 2 Gracefully Gliding White Herons (Bakula) sweeping low across the river corridor
+      // 2 Gracefully Soaring Himalayan Birds (Egret, Black-necked Crane, and iridescent Danphe Monal!)
       for (let fh = 0; fh < 2; fh++) {
-        const rig = createHeronBird(true);
+        const speciesVariant = (idx + fh) % 3;
+        const rig = createHeronBird(true, speciesVariant);
         const dir = (idx + fh) % 2 === 0 ? 1 : -1;
         const baseY = 4.6 + fh * 1.65 + (idx % 2) * 0.45;
         const baseZ = zStart - (idx === 0 ? 17 + fh * 14 : 10 + fh * 22);
         const baseX = dir > 0 ? -4.2 + fh * 5.2 : 4.2 - fh * 5.2;
-        rig.group.scale.setScalar(1.22);
+        rig.group.scale.setScalar(1.24);
         rig.group.position.set(baseX, baseY, baseZ);
         rig.group.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
         group.add(rig.group);
@@ -3401,6 +3529,8 @@ export class KharayoGameEngine {
           neckPivot: rig.neckPivot,
           leftWingPivot: rig.leftWingPivot,
           rightWingPivot: rig.rightWingPivot,
+          leftWristPivot: rig.leftWristPivot,
+          rightWristPivot: rig.rightWristPivot,
           flying: true,
           baseX,
           baseY,
@@ -3597,6 +3727,10 @@ export class KharayoGameEngine {
     for (let i = 0; i < obstacles.length; i++) {
       if (obstacles[i].spec.vx !== 0) dynamicRoots.add(obstacles[i].mesh);
     }
+    for (let i = 0; i < progressiveLodNodes.length; i++) {
+      dynamicRoots.add(progressiveLodNodes[i].far2dMesh);
+      dynamicRoots.add(progressiveLodNodes[i].mid25dMesh);
+    }
     group.updateMatrixWorld(true);
     const freezeStaticSubtree = (obj: THREE.Object3D): void => {
       if (dynamicRoots.has(obj)) return;
@@ -3623,6 +3757,7 @@ export class KharayoGameEngine {
       animatedFish,
       animatedHerons,
       animatedWaterAnimals,
+      progressiveLodNodes,
     });
   }
 
@@ -3786,16 +3921,16 @@ export class KharayoGameEngine {
       _cFogTarget.setHex(bp.fogHex).lerp(_cHemiSkyTarget.setHex(0x688396), 0.74);
       _cSunTarget.setHex(0xb8d4f0);
       _cHemiSkyTarget.setHex(0x7ca2be);
-      _cHemiGroundTarget.setHex(bp.hemiGroundHex).lerp(_cCloudTarget.setHex(0x283648), 0.55);
-      _cCloudTarget.setHex(0x7d94a9);
+      _cHemiGroundTarget.setHex(bp.hemiGroundHex).lerp(_cCloudTarget.setHex(0xffffff), 0.18);
+      _cCloudTarget.setHex(0x8ba2b8);
     } else if (w === 'windy') {
       _cTopTarget.setHex(bp.skyTopHex).lerp(_cMidTarget.setHex(0x164478), 0.35);
       _cMidTarget.setHex(bp.skyMidHex).lerp(_cFogTarget.setHex(0x6da3cf), 0.32);
       _cHorTarget.setHex(bp.skyHorizonHex).lerp(_cSunTarget.setHex(0xe2eef7), 0.28);
       _cFogTarget.setHex(bp.fogHex).lerp(_cHemiSkyTarget.setHex(0xc8dce9), 0.3);
       _cSunTarget.setHex(bp.sunHex).lerp(_cCloudTarget.setHex(0xfff4e0), 0.35);
-      _cHemiSkyTarget.setHex(0xa8d4f7);
-      _cHemiGroundTarget.setHex(bp.hemiGroundHex);
+      _cHemiSkyTarget.setHex(0xb8dcfa);
+      _cHemiGroundTarget.setHex(bp.hemiGroundHex).lerp(_cCloudTarget.setHex(0xffffff), 0.24);
       _cCloudTarget.setHex(0xebf2f9);
     } else {
       _cTopTarget.setHex(bp.skyTopHex);
@@ -3803,8 +3938,8 @@ export class KharayoGameEngine {
       _cHorTarget.setHex(bp.skyHorizonHex);
       _cFogTarget.setHex(bp.fogHex);
       _cSunTarget.setHex(bp.sunHex);
-      _cHemiSkyTarget.setHex(0x82cfff).lerp(_cCloudTarget.setHex(bp.skyHorizonHex), 0.25);
-      _cHemiGroundTarget.setHex(bp.hemiGroundHex);
+      _cHemiSkyTarget.setHex(0x9ad8ff).lerp(_cCloudTarget.setHex(bp.skyHorizonHex), 0.25);
+      _cHemiGroundTarget.setHex(bp.hemiGroundHex).lerp(_cCloudTarget.setHex(0xffffff), 0.24);
       _cCloudTarget.setHex(0xfff9ee);
     }
 
@@ -3826,17 +3961,17 @@ export class KharayoGameEngine {
     this.dirLight.color.lerp(_cSunTarget, blend);
     this.dirLight.intensity = THREE.MathUtils.lerp(
       this.dirLight.intensity,
-      w === 'rainy' ? 1.68 : w === 'windy' ? 2.45 : 3.15,
+      w === 'rainy' ? 1.85 : w === 'windy' ? 2.35 : 2.85,
       blend
     );
     this.hemiLight.color.lerp(_cHemiSkyTarget, blend);
     this.hemiLight.groundColor.lerp(_cHemiGroundTarget, blend);
     this.hemiLight.intensity = THREE.MathUtils.lerp(
       this.hemiLight.intensity,
-      w === 'rainy' ? 0.56 : w === 'windy' ? 0.50 : 0.46,
+      w === 'rainy' ? 1.1 : w === 'windy' ? 1.08 : 1.05,
       blend
     );
-    const weatherExposureScale = w === 'rainy' ? 0.84 : w === 'windy' ? 0.88 : 0.90;
+    const weatherExposureScale = w === 'rainy' ? 1.02 : w === 'windy' ? 1.07 : 1.1;
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(
       this.renderer.toneMappingExposure,
       this.settings.brightness * weatherExposureScale,
@@ -3844,10 +3979,10 @@ export class KharayoGameEngine {
     );
     const gradeFilter =
       w === 'rainy'
-        ? 'saturate(1.24) contrast(1.16)'
+        ? 'saturate(1.22) contrast(1.06) brightness(1.05)'
         : w === 'windy'
-        ? 'saturate(1.32) contrast(1.14)'
-        : 'saturate(1.42) contrast(1.16) brightness(0.99)';
+        ? 'saturate(1.26) contrast(1.05) brightness(1.05)'
+        : 'saturate(1.32) contrast(1.06) brightness(1.06)';
     if (this.renderer.domElement.style.filter !== gradeFilter) {
       this.renderer.domElement.style.filter = gradeFilter;
     }
@@ -3883,7 +4018,7 @@ export class KharayoGameEngine {
       blend
     );
 
-    this.weatherMat.opacity = w === 'rainy' ? 0.66 : w === 'windy' ? 0.62 : 0.44;
+    this.weatherMat.opacity = w === 'rainy' ? 0.66 : w === 'windy' ? 0.62 : 0.56;
 
     // 2. 3D Instanced Weather Particles around Player Corridor
     const minX = this.px - 17;
@@ -4245,13 +4380,17 @@ export class KharayoGameEngine {
           } else if (heron.dir < 0 && heron.group.position.x < minFlightX) {
             heron.group.position.x = maxFlightX;
           }
-          const flap = Math.sin(now * 4.2 + heron.phase);
-          heron.group.position.y = heron.baseY + Math.sin(now * 2.1 + heron.phase) * 0.34;
-          heron.leftWingPivot.rotation.z = flap * 0.56;
-          heron.rightWingPivot.rotation.z = -flap * 0.56;
-          heron.neckPivot.rotation.x = Math.sin(now * 1.6 + heron.phase) * 0.06;
+          const flap = Math.sin(now * 4.3 + heron.phase);
+          const wristWave = Math.sin(now * 4.3 + heron.phase - 0.85);
+          heron.group.position.y = heron.baseY + Math.sin(now * 2.15 + heron.phase) * 0.34;
+          heron.group.rotation.z = heron.dir * Math.sin(now * 2.15 + heron.phase) * 0.06;
+          heron.leftWingPivot.rotation.z = flap * 0.44;
+          heron.rightWingPivot.rotation.z = -flap * 0.44;
+          heron.leftWristPivot.rotation.z = wristWave * 0.34;
+          heron.rightWristPivot.rotation.z = -wristWave * 0.34;
+          heron.neckPivot.rotation.x = Math.sin(now * 1.7 + heron.phase) * 0.05;
         } else {
-          // Wading heron peers gently down at passing fish with occasional strike dip
+          // Wading bird peers gently down at passing fish with occasional strike dip
           const dipCycle = (now + heron.phase) % 5.2;
           const dip = dipCycle < 0.7 ? Math.sin((dipCycle / 0.7) * Math.PI) * 0.42 : 0;
           heron.neckPivot.rotation.x = Math.sin(now * 1.3 + heron.phase) * 0.08 + dip;
@@ -4709,10 +4848,10 @@ export class KharayoGameEngine {
 
     // Dynamic flickering fiery orange light + shimmering water-surface reflection glow!
     fLight.intensity = showFire
-      ? effFire * (5.2 + Math.sin(t * 42) * 1.35 + Math.cos(t * 67) * 0.65)
-      : smokeIntensity * 0.55;
-    wgMat.opacity = showFire ? Math.min(0.44, effFire * 0.42 * flicker) : smokeIntensity * 0.10;
-    const wScale = 0.88 + effFire * 0.36 + Math.sin(t * 23) * 0.06;
+      ? effFire * (6.8 + Math.sin(t * 42) * 1.55 + Math.cos(t * 67) * 0.75)
+      : smokeIntensity * 0.62;
+    wgMat.opacity = showFire ? Math.min(0.56, effFire * 0.52 * flicker) : smokeIntensity * 0.12;
+    const wScale = 0.94 + effFire * 0.42 + Math.sin(t * 23) * 0.06;
     const rootScaleY = Math.max(0.1, this.demonRig.root.scale.y);
     this.demonRig.fireWaterGlow.position.y = (0.12 - this.demonRig.root.position.y) / rootScaleY;
     this.demonRig.fireWaterGlow.scale.set(wScale, wScale * 1.12, 1);
@@ -6168,13 +6307,15 @@ export class KharayoGameEngine {
       this.enqueueDisposeTree(old.group);
     }
     let spawnedThisFrame = false;
-    while (this.builtSegments.length < 6) {
+    while (this.builtSegments.length < 5) {
       this.spawnNextSegment();
       spawnedThisFrame = true;
     }
     if (!spawnedThisFrame && this.pendingDisposeMeshes.length > 0) {
       this.flushDisposeQueue(16);
     }
+    // Automatically adapt 2D->3D LOD thresholds to maintain smooth mobile frame rates
+    this.lodQuality.update(dt);
 
     // Keep distant Himalayan range, sky dome & directional shadow box centered with player Z
     this.mountainRange.position.z = this.pz;
@@ -6482,6 +6623,7 @@ export class KharayoGameEngine {
     this.curbSlabGeo = null;
     this.disposeObjectTree(this.rabbitRig.root);
     invalidateModelTextureCaches();
+    resetProgressiveLodCache();
     this.envRenderTarget?.dispose();
     this.envRenderTarget = null;
     this.scene.environment = null;

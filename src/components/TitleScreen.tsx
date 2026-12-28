@@ -3,8 +3,8 @@ import { CloudRain, LogIn, Play, Settings, ShoppingBag, Sun, Trophy, Volume2, Vo
 import { getCharacterPowerProfile, SHOP_CHARACTERS, SHOP_LOCATIONS, WEATHER_LABELS } from '../game/rules';
 import type { BiomeType, CharacterId, WeatherType } from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
-import heroDesktopImg from '../assets/images/dragon_menu_desktop_1798132292654.jpg';
-import heroMobileImg from '../assets/images/dragon_menu_mobile_1798132293631.jpg';
+import heroDesktopImg from '../assets/images/dragon_menu_desktop.webp';
+import heroMobileImg from '../assets/images/dragon_menu_mobile.webp';
 
 interface TitleScreenProps {
   bestDistance: number;
@@ -74,11 +74,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     >
       {/* Responsive Cover Key-Art Background featuring the Fierce Red Dragon */}
       <picture aria-hidden="true" className="pointer-events-none absolute inset-0 block h-full w-full">
-        <source media="(min-width: 640px)" srcSet={heroDesktopImg} type="image/jpeg" />
+        <source media="(min-width: 640px)" srcSet={heroDesktopImg} type="image/webp" />
         <img
           src={heroMobileImg}
           alt=""
-          decoding="sync"
+          decoding="async"
           fetchPriority="high"
           referrerPolicy="no-referrer"
           className="h-full w-full object-cover object-[50%_26%] sm:object-[50%_24%] select-none"
@@ -90,7 +90,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-[24%]"
         style={{
-          background: 'linear-gradient(to bottom, rgba(2,6,23,0.48) 0%, rgba(2,6,23,0.16) 58%, rgba(2,6,23,0) 100%)',
+          background: 'linear-gradient(to bottom, rgba(2,6,23,0.32) 0%, rgba(2,6,23,0.10) 58%, rgba(2,6,23,0) 100%)',
         }}
       />
 
@@ -99,7 +99,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 bottom-0 h-[40%]"
         style={{
-          background: 'linear-gradient(to top, rgba(2,6,23,0.68) 0%, rgba(2,6,23,0.24) 56%, rgba(2,6,23,0) 100%)',
+          background: 'linear-gradient(to top, rgba(2,6,23,0.48) 0%, rgba(2,6,23,0.15) 56%, rgba(2,6,23,0) 100%)',
         }}
       />
 

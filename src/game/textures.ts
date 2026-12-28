@@ -161,7 +161,7 @@ function finalizeTexture(
 }
 
 export function createProceduralTextures(renderer: THREE.WebGLRenderer): ProceduralTextureSet {
-  const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 1);
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
   const S = 256;
 
   // 1. Phewa Lake & World Rivers Water (Rich glacial depth + lacy cellular caustic webs + crisp tangent normal map)

@@ -2905,7 +2905,16 @@ export function createCuteHeroRig(
   };
 }
 
+const _nepaliGateProtoCache = new Map<number, THREE.Group>();
+_sharedCacheResetters.push(() => {
+  _nepaliGateProtoCache.clear();
+});
+
 export function createNepaliGate(textures: ProceduralTextureSet, width = 8.4): THREE.Group {
+  const cached = _nepaliGateProtoCache.get(width);
+  if (cached) {
+    return cached.clone(true);
+  }
   const group = new THREE.Group();
   const woodMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlankMap,
@@ -2937,6 +2946,15 @@ export function createNepaliGate(textures: ProceduralTextureSet, width = 8.4): T
   });
   const ropeMat = new THREE.MeshStandardMaterial({ color: 0xd6c7a9, roughness: 0.9 });
 
+  const lanternMat = markShared(
+    new THREE.MeshStandardMaterial({
+      color: 0xffd27a,
+      emissive: 0xff7b1c,
+      emissiveIntensity: 0.72,
+      roughness: 0.35,
+    })
+  );
+
   const halfW = width * 0.5;
   [-halfW, halfW].forEach((px) => {
     // Stepped carved stone lotus plinth
@@ -2962,11 +2980,32 @@ export function createNepaliGate(textures: ProceduralTextureSet, width = 8.4): T
     collar.position.set(px, 5.75, 0);
     group.add(collar);
 
+    const baseCollar = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.05, 6, 14), goldMat);
+    baseCollar.rotation.x = Math.PI / 2;
+    baseCollar.position.set(px, 0.96, 0);
+    group.add(baseCollar);
+
     // Angled carved Tundal roof strut
     const strut = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 0.22), carvedWoodMat);
     strut.position.set(px - Math.sign(px) * 0.45, 5.75, 0);
     strut.rotation.z = Math.sign(px) * 0.65;
     group.add(strut);
+
+    // Warm glowing hanging brass-capped temple lantern flanking each gate pillar
+    const lx = px - Math.sign(px) * 0.92;
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.45, 5), goldMat);
+    cord.position.set(lx, 5.65, 0.08);
+    group.add(cord);
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.14, 8), goldMat);
+    lanternCap.position.set(lx, 5.42, 0.08);
+    group.add(lanternCap);
+    const lanternOrb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), lanternMat);
+    lanternOrb.scale.set(1, 1.24, 1);
+    lanternOrb.position.set(lx, 5.20, 0.08);
+    group.add(lanternOrb);
+    const lanternFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.04, 0.12, 8), goldMat);
+    lanternFoot.position.set(lx, 4.94, 0.08);
+    group.add(lanternFoot);
   });
 
   // Double carved crossbeams + lattice frieze
@@ -2980,7 +3019,18 @@ export function createNepaliGate(textures: ProceduralTextureSet, width = 8.4): T
   beamUpper.castShadow = true;
   group.add(beamUpper);
 
-  // Sloped Nepali Pagoda Tile Roof + Golden Gajur Finial
+  // Carved crimson & gold central Torana lintel plaque facing both approaching and rear views
+  const plaqueRim = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.66, 0.78), goldMat);
+  plaqueRim.position.set(0, 6.26, 0);
+  group.add(plaqueRim);
+  const plaqueFace = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.48, 0.82), roofMat);
+  plaqueFace.position.set(0, 6.26, 0);
+  group.add(plaqueFace);
+  const plaqueGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), goldMat);
+  plaqueGem.position.set(0, 6.26, 0.44);
+  group.add(plaqueGem);
+
+  // Sloped Nepali Pagoda Tile Roof + Corner Ridge Finials + Central Golden Gajur Finial
   const roofLower = new THREE.Mesh(new THREE.BoxGeometry(width + 3.0, 0.24, 1.55), roofMat);
   roofLower.position.set(0, 6.66, 0);
   roofLower.castShadow = true;
@@ -2989,6 +3039,13 @@ export function createNepaliGate(textures: ProceduralTextureSet, width = 8.4): T
   const roofRidge = new THREE.Mesh(new THREE.BoxGeometry(width + 2.2, 0.24, 0.85), roofMat);
   roofRidge.position.set(0, 6.88, 0);
   group.add(roofRidge);
+
+  [-1, 1].forEach((side) => {
+    const endFinial = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.44, 8), goldMat);
+    endFinial.position.set(side * (width * 0.5 + 0.96), 7.16, 0);
+    endFinial.rotation.z = -side * 0.24;
+    group.add(endFinial);
+  });
 
   const finial = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.72, 10), goldMat);
   finial.position.set(0, 7.32, 0);
@@ -3032,7 +3089,9 @@ export function createNepaliGate(textures: ProceduralTextureSet, width = 8.4): T
     group.add(flag);
   }
 
-  return group;
+  markTreeShared(group);
+  _nepaliGateProtoCache.set(width, group);
+  return group.clone(true);
 }
 
 const _nepaliHouseProtoCache = new Map<string, THREE.Group>();
@@ -6459,7 +6518,7 @@ export function createHimalayanMountainRange(textures?: ProceduralTextureSet): T
   // 1. Continuous High Himalayan Range (Annapurna & Machhapuchhre Fishtail Massif with Slope-Based Snow & Rock Arêtes)
   const highW = 720;
   const highD = 220;
-  const highGeo = new THREE.PlaneGeometry(highW, highD, 152, 50);
+  const highGeo = new THREE.PlaneGeometry(highW, highD, 112, 36);
   highGeo.rotateX(-Math.PI / 2);
   const hPos = highGeo.attributes.position;
 
@@ -6498,10 +6557,10 @@ export function createHimalayanMountainRange(textures?: ProceduralTextureSet): T
   const hNorm = highGeo.attributes.normal;
   const hColors = new Float32Array(hPos.count * 3);
   const snowBright = new THREE.Color(0xfffaf0);
-  const snowShadow = new THREE.Color(0x6c96c8);
-  const graniteDark = new THREE.Color(0x1e2836);
-  const graniteLight = new THREE.Color(0x4b5d73);
-  const screeTint = new THREE.Color(0x31404f);
+  const snowShadow = new THREE.Color(0x638ec6);
+  const graniteDark = new THREE.Color(0x162030);
+  const graniteLight = new THREE.Color(0x46586e);
+  const screeTint = new THREE.Color(0x2a3948);
   const hazeCol = new THREE.Color(0x7cb9e8);
   const tmpC = new THREE.Color();
 
@@ -6543,7 +6602,7 @@ export function createHimalayanMountainRange(textures?: ProceduralTextureSet): T
     ...(textures
       ? {
           normalMap: textures.rockNormal,
-          normalScale: new THREE.Vector2(1.35, 1.35),
+          normalScale: new THREE.Vector2(1.85, 1.85),
         }
       : {}),
     roughness: 0.9,
@@ -6605,7 +6664,7 @@ export function createHimalayanMountainRange(textures?: ProceduralTextureSet): T
     ...(textures
       ? {
           normalMap: textures.rockNormal,
-          normalScale: new THREE.Vector2(0.95, 0.95),
+          normalScale: new THREE.Vector2(1.45, 1.45),
         }
       : {}),
     roughness: 0.92,
@@ -6801,6 +6860,7 @@ export function createDetailedTree(
     // Rich double-cone dark evergreen core for lush inner leaf volume
     const lowerCore = new THREE.Mesh(tg.lowerCore, foliageMat);
     lowerCore.position.y = 2.85;
+    lowerCore.castShadow = true;
     group.add(lowerCore);
 
     const upperCore = new THREE.Mesh(tg.upperCore, foliageMat);
@@ -6825,7 +6885,7 @@ export function createDetailedTree(
         const frond = new THREE.Mesh(w.geo, cardMat);
         frond.rotation.x = -w.pitch;
         frond.rotation.z = ((i % 3) - 1) * 0.12;
-        frond.castShadow = true;
+        frond.castShadow = false;
         pivot.add(frond);
         group.add(pivot);
       }
@@ -6858,6 +6918,7 @@ export function createDetailedTree(
     // Subtle dark inner branch-heart shadow core (small enough to stay completely hidden behind leaves)
     const innerHeart = new THREE.Mesh(tg.innerHeart, foliageMat);
     innerHeart.position.set(0, 3.55, 0);
+    innerHeart.castShadow = true;
     group.add(innerHeart);
 
     // 14 dense overlapping 3-plane leaf clusters = 42 rich leafy cards forming a full, airy natural crown!
@@ -6884,7 +6945,7 @@ export function createDetailedTree(
         card.rotation.y = variant + idx * 0.85 + cross * (Math.PI / 3);
         card.rotation.x = cross === 0 ? 0.38 : cross === 1 ? -0.34 : 0.1;
         card.scale.setScalar(c.s);
-        card.castShadow = true;
+        card.castShadow = false;
         group.add(card);
       }
     });
@@ -6988,27 +7049,34 @@ export function createPalmTree(
   return group;
 }
 
+const _lotusClusterProtoCache = new Map<boolean, THREE.Group>();
+_sharedCacheResetters.push(() => {
+  _lotusClusterProtoCache.clear();
+});
+
 export function createLotusCluster(pinkTone = true): THREE.Group {
+  const cached = _lotusClusterProtoCache.get(pinkTone);
+  if (cached) {
+    return cached.clone(true);
+  }
   const group = new THREE.Group();
   const padMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.65 });
-  const petalMat = new THREE.MeshPhysicalMaterial({
+  const petalMat = new THREE.MeshStandardMaterial({
     color: pinkTone ? 0xf9a8d4 : 0xfff1f2,
-    roughness: 0.35,
-    sheen: 0.7,
-    sheenColor: new THREE.Color(0xfce7f3),
+    roughness: 0.38,
   });
   const centerMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
 
   // 2 lily pads
   const pad1 = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.68, 0.68, 0.04, 16, 1, false, 0.3, Math.PI * 1.82),
+    new THREE.CylinderGeometry(0.68, 0.68, 0.04, 14, 1, false, 0.3, Math.PI * 1.82),
     padMat
   );
   pad1.position.y = 0.03;
   group.add(pad1);
 
   const pad2 = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.45, 0.45, 0.035, 14, 1, false, 1.4, Math.PI * 1.8),
+    new THREE.CylinderGeometry(0.45, 0.45, 0.035, 12, 1, false, 1.4, Math.PI * 1.8),
     padMat
   );
   pad2.position.set(0.62, 0.025, 0.32);
@@ -7017,16 +7085,17 @@ export function createLotusCluster(pinkTone = true): THREE.Group {
   // Layered lotus blossom petals
   const blossom = new THREE.Group();
   blossom.position.set(0.04, 0.14, 0.02);
-  const center = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), centerMat);
+  const center = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), centerMat);
   blossom.add(center);
 
+  const petalGeo = new THREE.ConeGeometry(0.09, 0.26, 6);
   for (let ring = 0; ring < 2; ring++) {
     const count = ring === 0 ? 6 : 8;
     const tilt = ring === 0 ? 0.55 : 0.98;
     const rad = ring === 0 ? 0.14 : 0.22;
     for (let i = 0; i < count; i++) {
       const ang = (i / count) * Math.PI * 2 + ring * 0.3;
-      const petal = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.26, 6), petalMat);
+      const petal = new THREE.Mesh(petalGeo, petalMat);
       petal.scale.set(1.0, 1.0, 0.45);
       petal.position.set(Math.cos(ang) * rad, 0.04, Math.sin(ang) * rad);
       petal.rotation.y = -ang + Math.PI / 2;
@@ -7036,7 +7105,9 @@ export function createLotusCluster(pinkTone = true): THREE.Group {
   }
   group.add(blossom);
 
-  return group;
+  markTreeShared(group);
+  _lotusClusterProtoCache.set(pinkTone, group);
+  return group.clone(true);
 }
 
 export interface RiverFishRig {
@@ -7522,211 +7593,706 @@ export interface HeronBirdRig {
   neckPivot: THREE.Group;
   leftWingPivot: THREE.Group;
   rightWingPivot: THREE.Group;
+  leftWristPivot: THREE.Group;
+  rightWristPivot: THREE.Group;
+}
+
+interface BirdSpeciesPalette {
+  bodyMat: THREE.MeshStandardMaterial;
+  wingMat: THREE.MeshStandardMaterial;
+  covertMat: THREE.MeshStandardMaterial;
+  tipMat: THREE.MeshStandardMaterial;
+  neckMat: THREE.MeshStandardMaterial;
+  crestMat: THREE.MeshStandardMaterial;
+  beakMat: THREE.MeshStandardMaterial;
+  beakTipMat: THREE.MeshStandardMaterial;
+  legMat: THREE.MeshStandardMaterial;
+  loreMat: THREE.MeshStandardMaterial;
+  eyeRingMat: THREE.MeshBasicMaterial;
 }
 
 interface SharedHeronAssets {
-  plumageMat: THREE.MeshStandardMaterial;
-  wingEdgeMat: THREE.MeshStandardMaterial;
-  tipDarkMat: THREE.MeshStandardMaterial;
-  beakMat: THREE.MeshStandardMaterial;
-  legMat: THREE.MeshStandardMaterial;
-  eyeRingMat: THREE.MeshBasicMaterial;
+  featherTex: THREE.CanvasTexture;
+  featherBump: THREE.CanvasTexture;
   eyeMat: THREE.MeshStandardMaterial;
-  torsoGeo: THREE.SphereGeometry;
-  tailGeo: THREE.ConeGeometry;
-  neckFlyingGeo: THREE.TubeGeometry;
-  neckWadingGeo: THREE.TubeGeometry;
+  eyeGlintMat: THREE.MeshBasicMaterial;
+  rippleMat: THREE.MeshBasicMaterial;
+  species: BirdSpeciesPalette[];
+  torsoGeo: THREE.LatheGeometry;
+  breastRuffGeo: THREE.ConeGeometry;
+  scapularGeo: THREE.BufferGeometry;
+  tailFeatherGeo: THREE.BufferGeometry;
+  neckFlyingGeo: THREE.BufferGeometry;
+  neckWadingGeo: THREE.BufferGeometry;
   headGeo: THREE.SphereGeometry;
-  plumeSideGeo: THREE.ConeGeometry;
-  plumeMidGeo: THREE.ConeGeometry;
-  beakGeo: THREE.ConeGeometry;
+  loreGeo: THREE.SphereGeometry;
+  plumeSideGeo: THREE.BufferGeometry;
+  plumeMidGeo: THREE.BufferGeometry;
+  upperBeakGeo: THREE.ConeGeometry;
+  lowerBeakGeo: THREE.ConeGeometry;
+  beakTipGeo: THREE.ConeGeometry;
   irisGeo: THREE.SphereGeometry;
   pupilGeo: THREE.SphereGeometry;
-  innerWingGeo: THREE.BoxGeometry;
-  outerWingGeo: THREE.BoxGeometry;
-  featherGeos: THREE.ConeGeometry[];
-  foldedWingGeo: THREE.SphereGeometry;
+  glintGeo: THREE.SphereGeometry;
+  innerWingGeo: THREE.ExtrudeGeometry;
+  innerCovertGeo: THREE.ExtrudeGeometry;
+  outerWingGeo: THREE.ExtrudeGeometry;
+  primaryFeatherGeos: THREE.BufferGeometry[];
+  secondaryFeatherGeo: THREE.BufferGeometry;
+  foldedWingGeo: THREE.ExtrudeGeometry;
+  foldedTipGeo: THREE.BufferGeometry;
+  thighCuffGeo: THREE.ConeGeometry;
+  kneeJointGeo: THREE.SphereGeometry;
   flyLegGeo: THREE.CylinderGeometry;
   upperLegGeo: THREE.CylinderGeometry;
   lowerLegGeo: THREE.CylinderGeometry;
   toeGeo: THREE.CylinderGeometry;
+  hindToeGeo: THREE.CylinderGeometry;
+  rippleGeo: THREE.RingGeometry;
 }
 
 let _heronSharedAssets: SharedHeronAssets | null = null;
+_sharedCacheResetters.push(() => {
+  if (_heronSharedAssets) {
+    _heronSharedAssets.featherTex.dispose();
+    _heronSharedAssets.featherBump.dispose();
+    _heronSharedAssets = null;
+  }
+});
+
+function createFeatherPlumageMaps(): { color: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+
+  const b = document.createElement('canvas');
+  b.width = S;
+  b.height = S;
+  const bCtx = b.getContext('2d');
+
+  if (ctx && bCtx) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, S, S);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, S, S);
+
+    // Overlapping scalloped feather barbs for sunlit plumage depth
+    const rows = 8;
+    const cols = 6;
+    const rh = S / rows;
+    const cw = S / cols;
+    for (let r = -1; r <= rows; r++) {
+      const offsetX = r % 2 === 0 ? 0 : cw * 0.5;
+      for (let col = -1; col <= cols; col++) {
+        const cx = col * cw + offsetX + cw * 0.5;
+        const cy = r * rh + rh * 0.5;
+
+        const g = ctx.createRadialGradient(cx, cy - rh * 0.12, 1, cx, cy, cw * 0.62);
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.68, '#edf2f7');
+        g.addColorStop(1, '#cfd8e3');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cw * 0.58, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Delicate central feather rachis shaft line
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - rh * 0.45);
+        ctx.lineTo(cx, cy + rh * 0.45);
+        ctx.stroke();
+
+        // Matching bump map dome
+        const bg = bCtx.createRadialGradient(cx, cy - rh * 0.15, 1, cx, cy, cw * 0.62);
+        bg.addColorStop(0, '#e8e8e8');
+        bg.addColorStop(0.75, '#969696');
+        bg.addColorStop(1, '#323232');
+        bCtx.fillStyle = bg;
+        bCtx.beginPath();
+        bCtx.arc(cx, cy, cw * 0.58, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+    }
+  }
+
+  const color = new THREE.CanvasTexture(c);
+  color.wrapS = THREE.RepeatWrapping;
+  color.wrapT = THREE.RepeatWrapping;
+  color.repeat.set(2, 2);
+  color.colorSpace = THREE.SRGBColorSpace;
+
+  const bump = new THREE.CanvasTexture(b);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.RepeatWrapping;
+  bump.repeat.set(2, 2);
+
+  return { color, bump };
+}
+
+function buildTaperedNeckGeo(
+  curve: THREE.CatmullRomCurve3,
+  rBase: number,
+  rMid: number,
+  rHead: number,
+  tubularSegs = 14,
+  radialSegs = 8
+): THREE.BufferGeometry {
+  const frames = curve.computeFrenetFrames(tubularSegs, false);
+  const verts: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs;
+    const p = curve.getPointAt(t);
+    const n = frames.normals[i];
+    const bn = frames.binormals[i];
+    // Smooth organic taper: full feathered shoulder base -> slender neck -> subtle throat swell at head
+    const r =
+      t < 0.65
+        ? THREE.MathUtils.lerp(rBase, rMid, Math.pow(t / 0.65, 0.85))
+        : THREE.MathUtils.lerp(rMid, rHead, (t - 0.65) / 0.35);
+
+    for (let j = 0; j <= radialSegs; j++) {
+      const ang = (j / radialSegs) * Math.PI * 2;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      verts.push(
+        p.x + (n.x * cos + bn.x * sin) * r,
+        p.y + (n.y * cos + bn.y * sin) * r,
+        p.z + (n.z * cos + bn.z * sin) * r
+      );
+      uvs.push(j / radialSegs, t);
+    }
+  }
+
+  const stride = radialSegs + 1;
+  for (let i = 0; i < tubularSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j;
+      const b = (i + 1) * stride + j;
+      const c = (i + 1) * stride + (j + 1);
+      const d = i * stride + (j + 1);
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return markShared(geo);
+}
+
+function buildCurvedFeatherBlade(len: number, width: number, arch = 0.04): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.quadraticCurveTo(width * 0.62, len * 0.38, width * 0.34, len * 0.82);
+  shape.quadraticCurveTo(0.02, len * 1.02, 0, len);
+  shape.quadraticCurveTo(-width * 0.16, len * 0.96, -width * 0.42, len * 0.72);
+  shape.quadraticCurveTo(-width * 0.56, len * 0.34, 0, 0);
+
+  const geo = new THREE.ShapeGeometry(shape, 5);
+  // Subtle natural quill camber arch
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const t = Math.max(0, Math.min(1, y / Math.max(0.001, len)));
+    pos.setZ(i, Math.sin(t * Math.PI) * arch + t * t * arch * 0.5);
+  }
+  geo.computeVertexNormals();
+  return markShared(geo);
+}
 
 function getHeronSharedAssets(): SharedHeronAssets {
   if (_heronSharedAssets) return _heronSharedAssets;
 
+  const { color: featherTex, bump: featherBump } = createFeatherPlumageMaps();
+
+  // Streamlined teardrop bird torso (revolved along Y then rotated so chest leads +Z, rump tapers -Z)
+  const torsoPts = [
+    new THREE.Vector2(0.001, -0.58), // narrow rump tip
+    new THREE.Vector2(0.11, -0.46),
+    new THREE.Vector2(0.20, -0.26),
+    new THREE.Vector2(0.245, -0.02), // broad ribcage
+    new THREE.Vector2(0.255, 0.20), // proud feathered breast
+    new THREE.Vector2(0.21, 0.37),
+    new THREE.Vector2(0.125, 0.49), // smooth neck collar
+    new THREE.Vector2(0.001, 0.54),
+  ];
+  const torsoGeo = new THREE.LatheGeometry(torsoPts, 14);
+  torsoGeo.rotateX(Math.PI / 2);
+  torsoGeo.scale(0.92, 0.96, 1.0);
+  torsoGeo.computeVertexNormals();
+
+  // Organic S-curved tapered necks
   const flyingCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0, -0.06, 0.18),
-    new THREE.Vector3(0, 0.04, 0.34),
-    new THREE.Vector3(0, 0.08, 0.52),
+    new THREE.Vector3(0, -0.07, 0.16),
+    new THREE.Vector3(0, -0.02, 0.30),
+    new THREE.Vector3(0, 0.08, 0.46),
+    new THREE.Vector3(0, 0.10, 0.58),
   ]);
   const wadingCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0, 0.24, 0.16),
-    new THREE.Vector3(0, 0.54, 0.02),
-    new THREE.Vector3(0, 0.78, 0.12),
+    new THREE.Vector3(0, 0.18, 0.17),
+    new THREE.Vector3(0, 0.42, 0.12),
+    new THREE.Vector3(0, 0.64, 0.02),
+    new THREE.Vector3(0, 0.84, 0.11),
   ]);
 
+  // Cambered curved airfoil INNER wing (extends along +X; leading edge = -Y -> +Z after rotateX(-PI/2))
+  const innerShape = new THREE.Shape();
+  innerShape.moveTo(0, -0.22); // root leading edge
+  innerShape.bezierCurveTo(0.32, -0.28, 0.72, -0.30, 1.04, -0.22); // graceful arched wrist leading edge
+  innerShape.lineTo(1.04, 0.24); // wrist trailing edge
+  // Scalloped secondary feather trailing edge back to shoulder flank
+  innerShape.quadraticCurveTo(0.88, 0.30, 0.76, 0.25);
+  innerShape.quadraticCurveTo(0.62, 0.34, 0.48, 0.27);
+  innerShape.quadraticCurveTo(0.32, 0.36, 0.16, 0.31);
+  innerShape.quadraticCurveTo(0.06, 0.34, 0, 0.29);
+  innerShape.closePath();
+
+  const innerWingGeo = new THREE.ExtrudeGeometry(innerShape, {
+    depth: 0.042,
+    bevelEnabled: true,
+    bevelThickness: 0.022,
+    bevelSize: 0.018,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  innerWingGeo.rotateX(-Math.PI / 2);
+  // Subtle airfoil lift camber upward at mid-chord
+  const iwPos = innerWingGeo.attributes.position;
+  for (let i = 0; i < iwPos.count; i++) {
+    const x = iwPos.getX(i);
+    const z = iwPos.getZ(i);
+    const camber = Math.cos(Math.min(1, Math.abs(z) / 0.34) * (Math.PI * 0.5)) * 0.036;
+    const arch = Math.sin(Math.min(1, x / 1.04) * Math.PI) * 0.045;
+    iwPos.setY(i, iwPos.getY(i) + camber + arch);
+  }
+  innerWingGeo.computeVertexNormals();
+
+  // Overlapping upper covert feather layer along leading 60% of inner wing
+  const covertShape = new THREE.Shape();
+  covertShape.moveTo(0, -0.21);
+  covertShape.bezierCurveTo(0.32, -0.27, 0.70, -0.29, 0.98, -0.20);
+  covertShape.quadraticCurveTo(0.75, 0.02, 0.48, 0.04);
+  covertShape.quadraticCurveTo(0.22, 0.08, 0, 0.05);
+  covertShape.closePath();
+  const innerCovertGeo = new THREE.ExtrudeGeometry(covertShape, {
+    depth: 0.024,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.01,
+    bevelSegments: 1,
+    curveSegments: 6,
+  });
+  innerCovertGeo.rotateX(-Math.PI / 2);
+
+  // Swept tapered OUTER wing hand (attached at wristPivot x=0..0.88)
+  const outerShape = new THREE.Shape();
+  outerShape.moveTo(0, -0.20);
+  outerShape.quadraticCurveTo(0.42, -0.17, 0.84, 0.02); // swept leading edge
+  outerShape.quadraticCurveTo(0.68, 0.14, 0.54, 0.14);
+  outerShape.quadraticCurveTo(0.40, 0.22, 0.26, 0.19);
+  outerShape.quadraticCurveTo(0.12, 0.26, 0, 0.22);
+  outerShape.closePath();
+  const outerWingGeo = new THREE.ExtrudeGeometry(outerShape, {
+    depth: 0.028,
+    bevelEnabled: true,
+    bevelThickness: 0.014,
+    bevelSize: 0.012,
+    bevelSegments: 1,
+    curveSegments: 7,
+  });
+  outerWingGeo.rotateX(-Math.PI / 2);
+
+  // Sculpted curved folded wing panel for wading stance (length along sx -> mapped to -Z by rotateY(+PI/2)!)
+  const foldShape = new THREE.Shape();
+  foldShape.moveTo(-0.26, 0.08); // rounded shoulder front (z = +0.26)
+  foldShape.bezierCurveTo(-0.18, 0.22, 0.16, 0.20, 0.42, 0.11); // high arched upper back curve
+  foldShape.quadraticCurveTo(0.64, 0.04, 0.74, -0.04); // sleek tapered primary tip behind rump (z = -0.74)
+  foldShape.quadraticCurveTo(0.56, -0.14, 0.22, -0.17); // graceful rounded lower flank
+  foldShape.bezierCurveTo(-0.08, -0.18, -0.26, -0.08, -0.26, 0.08);
+  foldShape.closePath();
+  const foldedWingGeo = new THREE.ExtrudeGeometry(foldShape, {
+    depth: 0.055,
+    bevelEnabled: true,
+    bevelThickness: 0.028,
+    bevelSize: 0.02,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  foldedWingGeo.translate(0, 0, -0.0275);
+  foldedWingGeo.rotateY(Math.PI / 2);
+
+  const makeMat = (col: number, rough: number, useMap = true, metal = 0.0, doubleSided = false) => {
+    const params: THREE.MeshStandardMaterialParameters = {
+      color: col,
+      roughness: rough,
+      metalness: metal,
+      side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+    };
+    if (useMap) {
+      params.map = featherTex;
+      params.bumpMap = featherBump;
+      params.bumpScale = 0.022;
+    }
+    return markShared(new THREE.MeshStandardMaterial(params));
+  };
+
+  // 3 Authentic Nepali Himalayan Bird Species (all shared cached materials!)
+  const species: BirdSpeciesPalette[] = [
+    // 0: Snow-White Himalayan Egret (Bakula)
+    {
+      bodyMat: makeMat(0xffffff, 0.50, true, 0.0, false),
+      wingMat: makeMat(0xf1f5f9, 0.54, true, 0.0, true),
+      covertMat: makeMat(0xfefcf6, 0.48, true, 0.0, true),
+      tipMat: makeMat(0x283548, 0.62, false, 0.05, true),
+      neckMat: makeMat(0xfcfdff, 0.52, true, 0.0, false),
+      crestMat: makeMat(0xffffff, 0.45, false, 0.0, true),
+      beakMat: makeMat(0xf59e0b, 0.30, false, 0.14, false),
+      beakTipMat: makeMat(0x3b2f2f, 0.36, false, 0.1, false),
+      legMat: makeMat(0x334155, 0.55, false, 0.06, false),
+      loreMat: makeMat(0xc5d86d, 0.52, false, 0.0, false),
+      eyeRingMat: markShared(new THREE.MeshBasicMaterial({ color: 0xfde047 })),
+    },
+    // 1: Silvery Black-necked Himalayan Crane (Karyang-kurung)
+    {
+      bodyMat: makeMat(0xdce6f0, 0.52, true, 0.02, false),
+      wingMat: makeMat(0xcbd5e1, 0.56, true, 0.02, true),
+      covertMat: makeMat(0xe2e8f0, 0.50, true, 0.0, true),
+      tipMat: makeMat(0x1e293b, 0.58, false, 0.06, true),
+      neckMat: makeMat(0x1f2937, 0.58, true, 0.04, false),
+      crestMat: makeMat(0xdc2626, 0.42, false, 0.0, true),
+      beakMat: makeMat(0xd9a13b, 0.34, false, 0.12, false),
+      beakTipMat: makeMat(0x4a3b2c, 0.40, false, 0.08, false),
+      legMat: makeMat(0x1e293b, 0.56, false, 0.05, false),
+      loreMat: makeMat(0x991b1b, 0.50, false, 0.0, false),
+      eyeRingMat: markShared(new THREE.MeshBasicMaterial({ color: 0xfbbf24 })),
+    },
+    // 2: Iridescent Sapphire & Copper Himalayan Monal (Danphe)
+    {
+      bodyMat: makeMat(0x0f5f8c, 0.36, true, 0.32, false),
+      wingMat: makeMat(0x16807b, 0.38, true, 0.28, true),
+      covertMat: makeMat(0xc2410c, 0.34, true, 0.35, true),
+      tipMat: makeMat(0x0f172a, 0.48, false, 0.18, true),
+      neckMat: makeMat(0x0b7a5e, 0.32, true, 0.36, false),
+      crestMat: makeMat(0x2dd4bf, 0.30, false, 0.32, true),
+      beakMat: makeMat(0xeab308, 0.30, false, 0.18, false),
+      beakTipMat: makeMat(0x292524, 0.36, false, 0.10, false),
+      legMat: makeMat(0x57534e, 0.58, false, 0.05, false),
+      loreMat: makeMat(0x38bdf8, 0.42, false, 0.15, false),
+      eyeRingMat: markShared(new THREE.MeshBasicMaterial({ color: 0xfef08a })),
+    },
+  ];
+
   _heronSharedAssets = {
-    plumageMat: markShared(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.56, metalness: 0.0 })),
-    wingEdgeMat: markShared(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.62 })),
-    tipDarkMat: markShared(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.68 })),
-    beakMat: markShared(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.34, metalness: 0.18 })),
-    legMat: markShared(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.62 })),
-    eyeRingMat: markShared(new THREE.MeshBasicMaterial({ color: 0xfde047 })),
-    eyeMat: markShared(new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.1 })),
-    torsoGeo: markShared(new THREE.SphereGeometry(0.32, 10, 8)),
-    tailGeo: markShared(new THREE.ConeGeometry(0.18, 0.48, 6)),
-    neckFlyingGeo: markShared(new THREE.TubeGeometry(flyingCurve, 12, 0.072, 7, false)),
-    neckWadingGeo: markShared(new THREE.TubeGeometry(wadingCurve, 12, 0.072, 7, false)),
-    headGeo: markShared(new THREE.SphereGeometry(0.115, 10, 8)),
-    plumeSideGeo: markShared(new THREE.ConeGeometry(0.02, 0.32, 4)),
-    plumeMidGeo: markShared(new THREE.ConeGeometry(0.02, 0.4, 4)),
-    beakGeo: markShared(new THREE.ConeGeometry(0.048, 0.42, 6)),
-    irisGeo: markShared(new THREE.SphereGeometry(0.028, 6, 6)),
-    pupilGeo: markShared(new THREE.SphereGeometry(0.018, 6, 6)),
-    innerWingGeo: markShared(new THREE.BoxGeometry(0.95, 0.06, 0.46)),
-    outerWingGeo: markShared(new THREE.BoxGeometry(0.75, 0.045, 0.34)),
-    featherGeos: [0, 1, 2, 3].map((f) => markShared(new THREE.ConeGeometry(0.065, 0.44 - f * 0.05, 4))),
-    foldedWingGeo: markShared(new THREE.SphereGeometry(0.28, 10, 8)),
-    flyLegGeo: markShared(new THREE.CylinderGeometry(0.022, 0.018, 0.96, 6)),
-    upperLegGeo: markShared(new THREE.CylinderGeometry(0.026, 0.022, 0.56, 6)),
-    lowerLegGeo: markShared(new THREE.CylinderGeometry(0.02, 0.018, 0.62, 6)),
-    toeGeo: markShared(new THREE.CylinderGeometry(0.012, 0.01, 0.24, 5)),
+    featherTex,
+    featherBump,
+    eyeMat: markShared(new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.06, metalness: 0.15 })),
+    eyeGlintMat: markShared(new THREE.MeshBasicMaterial({ color: 0xffffff })),
+    rippleMat: markShared(
+      new THREE.MeshBasicMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.52,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    ),
+    species,
+    torsoGeo: markShared(torsoGeo),
+    breastRuffGeo: markShared(new THREE.ConeGeometry(0.065, 0.28, 5)),
+    scapularGeo: buildCurvedFeatherBlade(0.42, 0.14, 0.045),
+    tailFeatherGeo: buildCurvedFeatherBlade(0.48, 0.13, -0.025),
+    neckFlyingGeo: buildTaperedNeckGeo(flyingCurve, 0.125, 0.058, 0.072, 14, 8),
+    neckWadingGeo: buildTaperedNeckGeo(wadingCurve, 0.13, 0.056, 0.072, 14, 8),
+    headGeo: markShared(new THREE.SphereGeometry(0.118, 12, 10)),
+    loreGeo: markShared(new THREE.SphereGeometry(0.042, 6, 5)),
+    plumeSideGeo: buildCurvedFeatherBlade(0.32, 0.042, -0.03),
+    plumeMidGeo: buildCurvedFeatherBlade(0.44, 0.052, -0.045),
+    upperBeakGeo: markShared(new THREE.ConeGeometry(0.042, 0.44, 7)),
+    lowerBeakGeo: markShared(new THREE.ConeGeometry(0.032, 0.40, 6)),
+    beakTipGeo: markShared(new THREE.ConeGeometry(0.02, 0.13, 6)),
+    irisGeo: markShared(new THREE.SphereGeometry(0.030, 8, 6)),
+    pupilGeo: markShared(new THREE.SphereGeometry(0.020, 8, 6)),
+    glintGeo: markShared(new THREE.SphereGeometry(0.008, 5, 5)),
+    innerWingGeo: markShared(innerWingGeo),
+    innerCovertGeo: markShared(innerCovertGeo),
+    outerWingGeo: markShared(outerWingGeo),
+    primaryFeatherGeos: [0, 1, 2, 3, 4, 5].map((f) =>
+      buildCurvedFeatherBlade(0.56 - f * 0.055, 0.095 - f * 0.006, 0.055 - f * 0.005)
+    ),
+    secondaryFeatherGeo: buildCurvedFeatherBlade(0.28, 0.105, -0.02),
+    foldedWingGeo: markShared(foldedWingGeo),
+    foldedTipGeo: buildCurvedFeatherBlade(0.34, 0.12, -0.025),
+    thighCuffGeo: markShared(new THREE.ConeGeometry(0.085, 0.24, 8)),
+    kneeJointGeo: markShared(new THREE.SphereGeometry(0.032, 7, 6)),
+    flyLegGeo: markShared(new THREE.CylinderGeometry(0.021, 0.015, 0.98, 6)),
+    upperLegGeo: markShared(new THREE.CylinderGeometry(0.026, 0.021, 0.50, 7)),
+    lowerLegGeo: markShared(new THREE.CylinderGeometry(0.019, 0.015, 0.62, 7)),
+    toeGeo: markShared(new THREE.CylinderGeometry(0.011, 0.006, 0.26, 5)),
+    hindToeGeo: markShared(new THREE.CylinderGeometry(0.010, 0.005, 0.14, 5)),
+    rippleGeo: markShared(new THREE.RingGeometry(0.16, 0.26, 18)),
   };
   return _heronSharedAssets;
 }
 
 /**
- * Detailed Himalayan White Egret / Heron (*Bakula*).
- * Supports both wading stance (shallow river banks peering for fish) and gliding flight mode,
- * reusing shared geometries & materials for smooth mobile WebGL performance.
+ * Detailed Himalayan Bird Rig (Egret / Bakula, Black-necked Crane, and Danphe Monal).
+ * Features procedural feather textures, sculpted teardrop torso, layered scapular & chest plumes,
+ * tapered S-curve neck, two-part dagger beak, glossy ringed eyes with catchlights,
+ * and curved two-joint airfoil wings with fanned upturned primary feathers.
  */
-export function createHeronBird(flying = false): HeronBirdRig {
+export function createHeronBird(flying = false, variant = 0): HeronBirdRig {
   const assets = getHeronSharedAssets();
+  const pal = assets.species[Math.abs(variant) % assets.species.length];
   const group = new THREE.Group();
 
   const bodyAnchor = new THREE.Group();
-  bodyAnchor.position.y = flying ? 0 : 1.08;
+  bodyAnchor.position.y = flying ? 0 : 1.06;
   group.add(bodyAnchor);
 
-  // Sculpted streamlined torso
-  const torso = new THREE.Mesh(assets.torsoGeo, assets.plumageMat);
-  torso.scale.set(0.76, 0.88, 1.56);
-  torso.rotation.x = flying ? 0.05 : -0.36;
+  // 1. Sculpted Streamlined Teardrop Torso
+  const torso = new THREE.Mesh(assets.torsoGeo, pal.bodyMat);
+  torso.rotation.x = flying ? 0.04 : -0.34;
   bodyAnchor.add(torso);
 
-  // Layered feathered rump tail
-  const tail = new THREE.Mesh(assets.tailGeo, assets.wingEdgeMat);
-  tail.scale.set(0.9, 1.0, 0.36);
-  tail.rotation.x = -Math.PI / 2 - (flying ? 0.05 : -0.34);
-  tail.position.set(0, flying ? -0.02 : -0.18, -0.56);
-  bodyAnchor.add(tail);
+  // Soft silky breast aigrette ruff tufts down the chest
+  for (let i = -1; i <= 1; i++) {
+    const ruff = new THREE.Mesh(assets.breastRuffGeo, pal.covertMat);
+    ruff.position.set(i * 0.075, flying ? -0.10 : -0.05, flying ? 0.30 : 0.34);
+    ruff.rotation.x = flying ? -Math.PI * 0.62 : Math.PI * 0.88;
+    ruff.rotation.z = i * 0.16;
+    ruff.scale.setScalar(i === 0 ? 1.15 : 0.92);
+    bodyAnchor.add(ruff);
+  }
 
-  // Articulated Long S-Curved Neck + Head + Plumes + Dagger Beak
+  // Draped back mantle scapular plumes flowing over rump
+  for (let i = -1; i <= 1; i++) {
+    const scap = new THREE.Mesh(assets.scapularGeo, i === 0 ? pal.covertMat : pal.wingMat);
+    scap.position.set(i * 0.09, flying ? 0.21 : 0.12, -0.04);
+    scap.rotation.x = -Math.PI / 2 - (flying ? 0.06 : -0.36);
+    scap.rotation.z = i * 0.14;
+    bodyAnchor.add(scap);
+  }
+
+  // 2. Fanned 5-Feather Layered Tail
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(0, flying ? 0.01 : -0.18, -0.46);
+  tailPivot.rotation.x = -Math.PI / 2 - (flying ? 0.02 : -0.32);
+  for (let i = -2; i <= 2; i++) {
+    const tf = new THREE.Mesh(
+      assets.tailFeatherGeo,
+      variant === 2 && Math.abs(i) === 2 ? pal.covertMat : Math.abs(i) >= 1 ? pal.wingMat : pal.tipMat
+    );
+    tf.position.set(i * 0.036, 0, Math.abs(i) * -0.008);
+    tf.rotation.z = -i * 0.15;
+    tf.scale.set(0.95, 1.0 - Math.abs(i) * 0.08, 1.0);
+    tailPivot.add(tf);
+  }
+  bodyAnchor.add(tailPivot);
+
+  // 3. Organic Tapered S-Curved Neck, Sculpted Head, Crest Plumes & Two-Part Dagger Beak
   const neckPivot = new THREE.Group();
-  neckPivot.position.set(0, flying ? 0.06 : 0.22, 0.36);
-  const neckMesh = new THREE.Mesh(flying ? assets.neckFlyingGeo : assets.neckWadingGeo, assets.plumageMat);
+  neckPivot.position.set(0, flying ? 0.04 : 0.26, 0.34);
+  const neckMesh = new THREE.Mesh(flying ? assets.neckFlyingGeo : assets.neckWadingGeo, pal.neckMat);
   neckPivot.add(neckMesh);
 
-  const headPos = flying ? new THREE.Vector3(0, 0.09, 0.56) : new THREE.Vector3(0, 0.82, 0.15);
-  const head = new THREE.Mesh(assets.headGeo, assets.plumageMat);
-  head.scale.set(0.84, 0.86, 1.25);
+  const headPos = flying ? new THREE.Vector3(0, 0.10, 0.60) : new THREE.Vector3(0, 0.87, 0.12);
+  const head = new THREE.Mesh(assets.headGeo, variant === 1 ? pal.neckMat : pal.bodyMat);
+  head.scale.set(0.84, 0.86, 1.28);
   head.position.copy(headPos);
   neckPivot.add(head);
 
-  // Delicate breeding crest plumes sweeping back off crown
-  [-0.025, 0, 0.025].forEach((px, idx) => {
-    const plume = new THREE.Mesh(idx === 1 ? assets.plumeMidGeo : assets.plumeSideGeo, assets.plumageMat);
-    plume.position.set(px, headPos.y + 0.06, headPos.z - 0.19);
-    plume.rotation.x = -Math.PI * 0.62;
+  // Graceful sweeping crest plumes off the crown
+  [-0.032, 0, 0.032].forEach((px, idx) => {
+    const plume = new THREE.Mesh(idx === 1 ? assets.plumeMidGeo : assets.plumeSideGeo, pal.crestMat);
+    plume.position.set(px, headPos.y + 0.072, headPos.z - 0.09);
+    plume.rotation.x = -Math.PI * 0.60 + (idx === 1 ? 0.08 : 0.0);
+    plume.rotation.z = px * 3.8;
     neckPivot.add(plume);
   });
 
-  // Sharp elongated golden-orange dagger beak
-  const beak = new THREE.Mesh(assets.beakGeo, assets.beakMat);
-  beak.rotation.x = Math.PI / 2 + (flying ? 0.04 : 0.18);
-  beak.position.set(0, headPos.y - (flying ? 0.01 : 0.03), headPos.z + 0.29);
-  neckPivot.add(beak);
+  // Two-part elongated dagger beak with darker sharp tip
+  const beakPitch = flying ? 0.04 : 0.18;
+  const upperBeak = new THREE.Mesh(assets.upperBeakGeo, pal.beakMat);
+  upperBeak.rotation.x = Math.PI / 2 + beakPitch;
+  upperBeak.scale.set(0.86, 1.0, 0.66);
+  upperBeak.position.set(0, headPos.y + 0.004, headPos.z + 0.29);
+  neckPivot.add(upperBeak);
 
-  // Glossy black eyes with golden iris ring
+  const lowerBeak = new THREE.Mesh(assets.lowerBeakGeo, pal.beakMat);
+  lowerBeak.rotation.x = Math.PI / 2 + beakPitch - 0.03;
+  lowerBeak.scale.set(0.76, 1.0, 0.56);
+  lowerBeak.position.set(0, headPos.y - 0.022, headPos.z + 0.26);
+  neckPivot.add(lowerBeak);
+
+  const beakTip = new THREE.Mesh(assets.beakTipGeo, pal.beakTipMat);
+  beakTip.rotation.x = Math.PI / 2 + beakPitch;
+  beakTip.position.set(0, headPos.y - (flying ? 0.01 : 0.045), headPos.z + 0.48);
+  neckPivot.add(beakTip);
+
+  // Colored facial lores, glossy ringed eyes & crisp white catchlight glints
   [-1, 1].forEach((side) => {
-    const iris = new THREE.Mesh(assets.irisGeo, assets.eyeRingMat);
-    iris.position.set(side * 0.076, headPos.y + 0.025, headPos.z + 0.055);
+    const lore = new THREE.Mesh(assets.loreGeo, pal.loreMat);
+    lore.scale.set(0.7, 0.65, 1.35);
+    lore.position.set(side * 0.062, headPos.y + 0.012, headPos.z + 0.11);
+    neckPivot.add(lore);
+
+    const iris = new THREE.Mesh(assets.irisGeo, pal.eyeRingMat);
+    iris.position.set(side * 0.075, headPos.y + 0.026, headPos.z + 0.056);
     neckPivot.add(iris);
+
     const pupil = new THREE.Mesh(assets.pupilGeo, assets.eyeMat);
-    pupil.position.set(side * 0.088, headPos.y + 0.025, headPos.z + 0.062);
+    pupil.position.set(side * 0.089, headPos.y + 0.026, headPos.z + 0.064);
     neckPivot.add(pupil);
+
+    const glint = new THREE.Mesh(assets.glintGeo, assets.eyeGlintMat);
+    glint.position.set(side * 0.102, headPos.y + 0.034, headPos.z + 0.071);
+    neckPivot.add(glint);
   });
   bodyAnchor.add(neckPivot);
 
-  // Layered Multi-Feather Articulated Wings
+  // 4. Two-Joint Cambered Airfoil Wings (Flying) OR Sculpted Layered Folded Wings (Wading)
   const leftWingPivot = new THREE.Group();
   const rightWingPivot = new THREE.Group();
-  leftWingPivot.position.set(-0.2, flying ? 0.06 : 0.04, 0.04);
-  rightWingPivot.position.set(0.2, flying ? 0.06 : 0.04, 0.04);
+  const leftWristPivot = new THREE.Group();
+  const rightWristPivot = new THREE.Group();
+  leftWingPivot.position.set(-0.18, flying ? 0.09 : 0.08, 0.06);
+  rightWingPivot.position.set(0.18, flying ? 0.09 : 0.08, 0.06);
 
   [
-    { pivot: leftWingPivot, side: -1 },
-    { pivot: rightWingPivot, side: 1 },
-  ].forEach(({ pivot, side }) => {
+    { pivot: leftWingPivot, wrist: leftWristPivot, side: -1 },
+    { pivot: rightWingPivot, wrist: rightWristPivot, side: 1 },
+  ].forEach(({ pivot, wrist, side }) => {
     if (flying) {
-      const innerWing = new THREE.Mesh(assets.innerWingGeo, assets.plumageMat);
-      innerWing.position.set(side * 0.48, 0, -0.02);
-      pivot.add(innerWing);
-      const outerWing = new THREE.Mesh(assets.outerWingGeo, assets.wingEdgeMat);
-      outerWing.position.set(side * 1.18, 0.04, -0.1);
-      outerWing.rotation.z = side * 0.14;
-      outerWing.rotation.y = -side * 0.16;
-      pivot.add(outerWing);
-      // Slate-tipped primary flight feathers
-      for (let f = 0; f < 4; f++) {
-        const feather = new THREE.Mesh(assets.featherGeos[f], f < 2 ? assets.tipDarkMat : assets.wingEdgeMat);
-        feather.scale.set(0.25, 1.0, 0.9);
-        feather.rotation.z = -side * (Math.PI / 2 - 0.12 - f * 0.06);
-        feather.position.set(side * (1.58 - f * 0.08), 0.08 - f * 0.02, -0.02 - f * 0.1);
-        pivot.add(feather);
+      const innerGroup = new THREE.Group();
+      // Mirror left wing cleanly using group scale; materials are DoubleSide so normals stay bright!
+      innerGroup.scale.set(side, 1, 1);
+
+      const innerWing = new THREE.Mesh(assets.innerWingGeo, pal.wingMat);
+      innerGroup.add(innerWing);
+
+      const covert = new THREE.Mesh(assets.innerCovertGeo, pal.covertMat);
+      covert.position.set(0, 0.036, 0.01);
+      innerGroup.add(covert);
+
+      // Overlapping scalloped secondary trailing feathers along back edge
+      for (let s = 0; s < 4; s++) {
+        const sf = new THREE.Mesh(assets.secondaryFeatherGeo, s === 3 ? pal.tipMat : pal.wingMat);
+        sf.position.set(0.20 + s * 0.22, 0.015, -0.22);
+        sf.rotation.x = -Math.PI / 2 - 0.06;
+        sf.rotation.z = -0.08 - s * 0.04;
+        innerGroup.add(sf);
       }
+
+      pivot.add(innerGroup);
+
+      // Outer wrist articulation segment for fluid whip-like wave on every wingbeat!
+      wrist.position.set(side * 1.0, 0.04, 0.0);
+      const outerGroup = new THREE.Group();
+      outerGroup.scale.set(side, 1, 1);
+
+      const outerWing = new THREE.Mesh(assets.outerWingGeo, pal.wingMat);
+      outerGroup.add(outerWing);
+
+      // 6 Fanned upturned primary "finger" flight feathers radiating clearly from the wingtip
+      for (let f = 0; f < 6; f++) {
+        const pf = new THREE.Mesh(assets.primaryFeatherGeos[f], f < 4 ? pal.tipMat : pal.wingMat);
+        const spread = 0.02 + f * 0.18;
+        pf.position.set(0.74 - f * 0.08, 0.025, 0.01 - f * 0.055);
+        pf.rotation.order = 'YXZ';
+        pf.rotation.x = -Math.PI / 2 + 0.14 - f * 0.03; // gentle aerodynamic upturned tip curl
+        pf.rotation.z = -(Math.PI / 2) + spread;
+        outerGroup.add(pf);
+      }
+
+      wrist.add(outerGroup);
+      pivot.add(wrist);
     } else {
-      const folded = new THREE.Mesh(assets.foldedWingGeo, assets.wingEdgeMat);
-      folded.scale.set(0.32, 0.72, 1.65);
-      folded.position.set(side * 0.06, -0.04, -0.12);
-      folded.rotation.x = -0.32;
+      const folded = new THREE.Mesh(assets.foldedWingGeo, pal.wingMat);
+      folded.position.set(side * 0.025, 0.01, -0.02);
+      folded.rotation.x = -0.32; // matches torso spine tilt cleanly backward & down
+      folded.rotation.y = side * 0.08;
       pivot.add(folded);
+
+      // Layered dark primary tips crossing gracefully over the rump
+      for (let t = 0; t < 2; t++) {
+        const tip = new THREE.Mesh(assets.foldedTipGeo, t === 0 ? pal.tipMat : pal.covertMat);
+        tip.position.set(side * (0.04 - t * 0.015), -0.18 - t * 0.03, -0.52 - t * 0.06);
+        tip.rotation.x = -Math.PI / 2 + 0.28;
+        tip.rotation.z = -side * 0.16;
+        pivot.add(tip);
+      }
     }
     bodyAnchor.add(pivot);
   });
 
-  // Slender Heron Legs (trailed back during flight, planted in shallow river water when wading)
-  [-0.1, 0.1].forEach((lx, idx) => {
+  // 5. Slender Articulated Legs, Feathered Thigh Cuffs, Ankle Joints, 4-Toe Feet & Water Ripples
+  [-0.095, 0.095].forEach((lx, idx) => {
     if (flying) {
-      const leg = new THREE.Mesh(assets.flyLegGeo, assets.legMat);
+      const cuff = new THREE.Mesh(assets.thighCuffGeo, pal.bodyMat);
+      cuff.rotation.x = -Math.PI / 2;
+      cuff.position.set(lx, -0.10, -0.34);
+      bodyAnchor.add(cuff);
+
+      const leg = new THREE.Mesh(assets.flyLegGeo, pal.legMat);
       leg.rotation.x = Math.PI / 2 + 0.04;
-      leg.position.set(lx, -0.08, -0.82);
+      leg.position.set(lx, -0.08, -0.84);
       bodyAnchor.add(leg);
     } else {
-      const upperLeg = new THREE.Mesh(assets.upperLegGeo, assets.legMat);
-      upperLeg.position.set(lx, -0.34, idx === 0 ? -0.02 : 0.06);
+      const zOff = idx === 0 ? -0.04 : 0.08;
+      // Feathered upper drumstick cuff
+      const cuff = new THREE.Mesh(assets.thighCuffGeo, pal.bodyMat);
+      cuff.rotation.x = Math.PI;
+      cuff.position.set(lx, -0.18, zOff);
+      bodyAnchor.add(cuff);
+
+      const upperLeg = new THREE.Mesh(assets.upperLegGeo, pal.legMat);
+      upperLeg.position.set(lx, -0.40, zOff);
       upperLeg.rotation.x = idx === 0 ? 0.08 : -0.12;
       bodyAnchor.add(upperLeg);
-      const lowerLeg = new THREE.Mesh(assets.lowerLegGeo, assets.legMat);
-      lowerLeg.position.set(lx, -0.82, idx === 0 ? -0.04 : 0.08);
+
+      // True intertarsal ankle joint knob
+      const knee = new THREE.Mesh(assets.kneeJointGeo, pal.legMat);
+      knee.position.set(lx, -0.63, zOff + (idx === 0 ? -0.02 : 0.03));
+      bodyAnchor.add(knee);
+
+      const lowerLeg = new THREE.Mesh(assets.lowerLegGeo, pal.legMat);
+      lowerLeg.position.set(lx, -0.86, zOff + (idx === 0 ? -0.02 : 0.02));
       bodyAnchor.add(lowerLeg);
-      // 3-toed webbed foot on shallow water floor
-      [-0.28, 0, 0.28].forEach((rot) => {
-        const toe = new THREE.Mesh(assets.toeGeo, assets.legMat);
+
+      const footZ = zOff + (idx === 0 ? -0.02 : 0.02);
+      // 3 splayed front toes + 1 backward hind hallux gripping the shallow river water
+      [-0.36, 0, 0.36].forEach((rot) => {
+        const toe = new THREE.Mesh(assets.toeGeo, pal.legMat);
         toe.rotation.x = Math.PI / 2;
         toe.rotation.z = rot;
-        toe.position.set(lx + Math.sin(rot) * 0.08, -1.06, (idx === 0 ? -0.04 : 0.08) + 0.1);
+        toe.position.set(lx + Math.sin(rot) * 0.09, -1.04, footZ + 0.11);
         bodyAnchor.add(toe);
       });
+      const hindToe = new THREE.Mesh(assets.hindToeGeo, pal.legMat);
+      hindToe.rotation.x = Math.PI / 2;
+      hindToe.position.set(lx, -1.04, footZ - 0.08);
+      bodyAnchor.add(hindToe);
+
+      // Delicate shallow-water ripple ring hugging each planted wading leg
+      const ripple = new THREE.Mesh(assets.rippleGeo, assets.rippleMat);
+      ripple.rotation.x = -Math.PI / 2;
+      ripple.position.set(lx, -1.03, footZ);
+      bodyAnchor.add(ripple);
     }
   });
 
-  return { group, neckPivot, leftWingPivot, rightWingPivot };
+  return { group, neckPivot, leftWingPivot, rightWingPivot, leftWristPivot, rightWristPivot };
 }
 
 // ============================================================================
@@ -9568,22 +10134,40 @@ export function createTajPavilion(textures?: ProceduralTextureSet): THREE.Group 
   return group;
 }
 
-export function createMarigoldBush(variant = 0): THREE.Group {
-  const group = new THREE.Group();
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.76 });
-  const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
-  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
+let _marigoldShared: {
+  leafMat: THREE.MeshStandardMaterial;
+  orangeMat: THREE.MeshStandardMaterial;
+  yellowMat: THREE.MeshStandardMaterial;
+  baseGeo: THREE.BufferGeometry;
+  flowerGeo: THREE.BufferGeometry;
+} | null = null;
+_sharedCacheResetters.push(() => {
+  _marigoldShared = null;
+});
 
-  const base = new THREE.Mesh(new THREE.DodecahedronGeometry(0.72, 1), leafMat);
+export function createMarigoldBush(variant = 0): THREE.Group {
+  if (!_marigoldShared) {
+    _marigoldShared = {
+      leafMat: markShared(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.76 })),
+      orangeMat: markShared(new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 })),
+      yellowMat: markShared(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 })),
+      baseGeo: markShared(new THREE.DodecahedronGeometry(0.72, 1)),
+      flowerGeo: markShared(new THREE.SphereGeometry(0.16, 7, 6)),
+    };
+  }
+  const m = _marigoldShared;
+  const group = new THREE.Group();
+
+  const base = new THREE.Mesh(m.baseGeo, m.leafMat);
   base.scale.set(1.2, 0.85, 1.15);
   base.position.y = 0.55;
-  base.castShadow = true;
+  base.castShadow = false;
   group.add(base);
 
   for (let i = 0; i < 9; i++) {
     const ang = (i / 9) * Math.PI * 2 + variant;
     const rad = 0.35 + (i % 3) * 0.18;
-    const flower = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), i % 2 === 0 ? orangeMat : yellowMat);
+    const flower = new THREE.Mesh(m.flowerGeo, i % 2 === 0 ? m.orangeMat : m.yellowMat);
     flower.position.set(Math.cos(ang) * rad, 0.85 + (i % 2) * 0.18, Math.sin(ang) * rad);
     group.add(flower);
   }
