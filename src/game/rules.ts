@@ -69,10 +69,34 @@ export const HEART_MIN_SEGMENT_GAP = 12; // minimum 12 full segments (~575m) bet
 export const HEART_SPAWN_CHANCE = 0.42; // only spawns occasionally when injured
 export const DEMON_CLOSE_DURATION_SEC = 5.2; // crisp chase window before the demon retreats back
 export const DEMON_INTRO_SEC = 2.4; // brief opening chase beat so players immediately spot the demon
-export const DEMON_EAT_DURATION_SEC = 2.35; // dramatic fire-breath roast & char beat before Game Over modal
+export const DEMON_EAT_DURATION_SEC = 4.6; // dramatic slow-motion fire-breath roast & char beat before Game Over modal
 export const DEMON_FAR_OFFSET_Z = 11.2; // tucked behind camera while running cleanly
 export const DEMON_INTRO_OFFSET_Z = 3.15; // looming visibly at the start of every run
 export const DEMON_CLOSE_OFFSET_Z = 2.35; // right on the player's tail after 1 stumble
+
+/**
+ * Computes cinematic slow-motion time-dilation scale (0..1) across the caught fire-breath finale.
+ * - Inhale (0..0.14): time smoothly decelerates into bullet-time.
+ * - Peak roaring blast (0.14..0.74): heavy slow motion (~0.22x-0.30x) so rolling flames, embers & wings glide dramatically.
+ * - Smoldering cooldown (0.74..1.0): smoothly eases back toward normal time as smoke rises.
+ */
+export function computeDragonSlowMoScale(progress: number): number {
+  const p = Math.min(1, Math.max(0, progress));
+  if (p < 0.14) {
+    const t = p / 0.14;
+    const ease = t * t * (3 - 2 * t);
+    return 0.85 - ease * 0.49; // 0.85 -> 0.36
+  }
+  if (p < 0.74) {
+    const t = (p - 0.14) / 0.6;
+    // Deepest slow-mo right as the wall of fire erupts & engulfs the hero
+    const dip = Math.sin(t * Math.PI);
+    return 0.30 - dip * 0.08; // 0.30 -> 0.22 -> 0.30
+  }
+  const t = (p - 0.74) / 0.26;
+  const ease = t * t * (3 - 2 * t);
+  return 0.30 + ease * 0.32; // 0.30 -> 0.62
+}
 
 export interface DragonFireState {
   isBreathing: boolean;
@@ -84,8 +108,8 @@ export interface DragonFireState {
 /**
  * Computes dragon mouth fire-breath intensity and hero charring progress.
  * - During 'close' chase (when not slowed): pulsing menacing flame bursts from the dragon's mouth.
- * - During 'caught' finale: brief inhale (0..0.18), roaring fire blast roasting hero black (0.18..0.68),
- *   then smoking charred hero cooldown (0.68..1.0).
+ * - During 'caught' finale: brief inhale (0..0.16), slow-motion roaring fire blast roasting hero black (0.16..0.72),
+ *   then smoking charred hero cooldown (0.72..1.0).
  */
 export function computeDragonFireState(
   state: DemonChaseState,
@@ -1173,6 +1197,139 @@ export function checkWaterAnimalCollision(
   const playerTop = py + 1.2;
 
   return playerBottom <= animalTop && playerTop >= animalBottom;
+}
+
+export interface FishMotionState {
+  /** Vertical position relative to the river surface (y = 0). Negative means submerged inside the water. */
+  y: number;
+  /** Pitch rotation around X axis (radians). Negative pitches nose up on emergence; positive dives nose down. */
+  pitchX: number;
+  /** Whether the 3D fish model should be visible (only when emerging/above water). */
+  visible: boolean;
+  /** Whether the fish is emerged enough to collide with the player or demon. */
+  collidable: boolean;
+  /** Whether the surface ripple ring should be rendered. */
+  rippleVisible: boolean;
+  /** Scale multiplier for the surface ripple ring. */
+  rippleScaleMul: number;
+  /** Opacity (0..1) for the surface ripple ring. */
+  rippleOpacity: number;
+}
+
+/**
+ * Only a subset of river fish periodically dive up out of the water;
+ * the majority stay quietly submerged inside the river.
+ */
+export function shouldFishSurface(segmentIndex: number, fishIndex: number): boolean {
+  if (segmentIndex === 0) {
+    return fishIndex === 0 || fishIndex === 3 || fishIndex === 6;
+  }
+  const safeIdx = Math.abs(Math.floor(segmentIndex)) + Math.abs(Math.floor(fishIndex));
+  return safeIdx % 3 === 0;
+}
+
+/**
+ * Computes natural dive-and-emerge vertical motion, pitch, visibility, collision eligibility,
+ * and surface splash ripples for a river fish.
+ */
+export function computeFishMotionState(params: {
+  canSurface: boolean;
+  now: number;
+  phase: number;
+  leapPeriod: number;
+  leapDur?: number;
+}): FishMotionState {
+  const { canSurface, now, phase } = params;
+  const leapPeriod = Math.max(2.0, params.leapPeriod);
+  const leapDur = Math.max(0.6, Math.min(leapPeriod * 0.55, params.leapDur ?? 1.38));
+
+  // Majority of fish stay peacefully inside the water, emitting only subtle underwater wake ripples
+  if (!canSurface) {
+    const raw = (now * 0.42 + phase * 0.6) % 1.0;
+    const pulse = raw < 0 ? raw + 1.0 : raw;
+    return {
+      y: -0.45,
+      pitchX: 0,
+      visible: false,
+      collidable: false,
+      rippleVisible: true,
+      rippleScaleMul: 0.72 + pulse * 0.9,
+      rippleOpacity: 0.24 * (1 - pulse),
+    };
+  }
+
+  // Surfacing fish periodically rise from deep underwater, arc above the surface, and dive back in
+  const rawCycle = (now + phase * 1.3) % leapPeriod;
+  const cycle = rawCycle < 0 ? rawCycle + leapPeriod : rawCycle;
+
+  if (cycle < leapDur) {
+    const arc = cycle / leapDur; // 0..1
+    const y = -0.78 + Math.sin(arc * Math.PI) * 2.38; // peaks around +1.60 above water
+    const pitchX = -Math.cos(arc * Math.PI) * 0.95; // nose up on ascent, nose down on dive
+    const visible = y > -0.32;
+    const collidable = y > -0.02;
+
+    if (arc < 0.28) {
+      const p = arc / 0.28;
+      return {
+        y,
+        pitchX,
+        visible,
+        collidable,
+        rippleVisible: true,
+        rippleScaleMul: 0.95 + p * 2.15,
+        rippleOpacity: 0.78 * (1 - p),
+      };
+    }
+    if (arc > 0.72) {
+      const p = (arc - 0.72) / 0.28;
+      return {
+        y,
+        pitchX,
+        visible,
+        collidable,
+        rippleVisible: true,
+        rippleScaleMul: 0.95 + p * 2.25,
+        rippleOpacity: 0.82 * (1 - p),
+      };
+    }
+    return {
+      y,
+      pitchX,
+      visible,
+      collidable,
+      rippleVisible: false,
+      rippleScaleMul: 1.0,
+      rippleOpacity: 0,
+    };
+  }
+
+  // Submerged resting phase between dives; show a gentle rising swirl just before breaking surface
+  const timeUntilRise = leapPeriod - cycle;
+  if (timeUntilRise <= 0.65) {
+    const p = 1 - timeUntilRise / 0.65;
+    return {
+      y: -0.78,
+      pitchX: 0,
+      visible: false,
+      collidable: false,
+      rippleVisible: true,
+      rippleScaleMul: 0.65 + p * 0.8,
+      rippleOpacity: 0.48 * p,
+    };
+  }
+
+  const raw = (now * 0.36 + phase * 0.5) % 1.0;
+  const pulse = raw < 0 ? raw + 1.0 : raw;
+  return {
+    y: -0.78,
+    pitchX: 0,
+    visible: false,
+    collidable: false,
+    rippleVisible: true,
+    rippleScaleMul: 0.68 + pulse * 0.85,
+    rippleOpacity: 0.2 * (1 - pulse),
+  };
 }
 
 export interface SupportResolution {

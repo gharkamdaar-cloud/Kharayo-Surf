@@ -11,6 +11,8 @@ import {
   computeCoinPickupReward,
   computeDemonTargetOffsetZ,
   computeDragonFireState,
+  computeDragonSlowMoScale,
+  computeFishMotionState,
   computeMilestoneDiamonds,
   computeNewMilestoneDiamonds,
   computeScore,
@@ -63,6 +65,7 @@ import {
   resolveTrackSideWallBounce,
   resolveTrickyDiamondPlacement,
   RIVER_WILDLIFE_TIERS,
+  shouldFishSurface,
   ROCKET_FLIGHT_ALTITUDE,
   SHOP_CHARACTERS,
   SHOP_TUBES,
@@ -139,6 +142,44 @@ test('water animal collisions hit on direct contact and clear cleanly over or un
     checkWaterAnimalCollision(1.0, 0.0, -20.0, { kind: 'fish', x: 1.0, y: 1.9, z: -20.0, scale: 1.8 }),
     false
   );
+});
+
+test('only some fish dive up out of the water while the rest remain hidden underwater', () => {
+  for (let seg = 0; seg < 6; seg++) {
+    let surfacingCount = 0;
+    for (let f = 0; f < 8; f++) {
+      if (shouldFishSurface(seg, f)) surfacingCount++;
+    }
+    assert.ok(surfacingCount >= 2 && surfacingCount <= 3, `Expected 2-3 surfacing fish per segment, got ${surfacingCount}`);
+  }
+
+  // Submerged-only fish never become visible or collidable across a full timeline
+  for (let step = 0; step < 80; step++) {
+    const s = computeFishMotionState({ canSurface: false, now: step * 0.25, phase: 1.2, leapPeriod: 4.5 });
+    assert.ok(s.y < 0);
+    assert.equal(s.visible, false);
+    assert.equal(s.collidable, false);
+    assert.equal(s.rippleVisible, true);
+  }
+
+  // Surfacing fish start underwater, rise nose-up above water, plunge nose-down, and return underwater
+  const start = computeFishMotionState({ canSurface: true, now: 0.0, phase: 0, leapPeriod: 5.0, leapDur: 1.4 });
+  assert.ok(start.y < 0);
+  assert.equal(start.collidable, false);
+  assert.ok(start.pitchX < 0, 'Expected nose-up pitch on ascent');
+
+  const peak = computeFishMotionState({ canSurface: true, now: 0.7, phase: 0, leapPeriod: 5.0, leapDur: 1.4 });
+  assert.ok(peak.y > 1.2);
+  assert.equal(peak.visible, true);
+  assert.equal(peak.collidable, true);
+
+  const dive = computeFishMotionState({ canSurface: true, now: 1.35, phase: 0, leapPeriod: 5.0, leapDur: 1.4 });
+  assert.ok(dive.pitchX > 0, 'Expected nose-down pitch on dive');
+
+  const rest = computeFishMotionState({ canSurface: true, now: 3.0, phase: 0, leapPeriod: 5.0, leapDur: 1.4 });
+  assert.ok(rest.y < -0.5);
+  assert.equal(rest.visible, false);
+  assert.equal(rest.collidable, false);
 });
 
 test('every World Tour country has distinct gameplay mechanics, taglines, and sky palettes', () => {
@@ -1082,6 +1123,18 @@ test('computeDragonFireState drives fire breath pulses during close chase and ch
   assert.equal(cooled.charLevel, 1);
   assert.equal(cooled.smokeIntensity, 1);
   assert.equal(cooled.isBreathing, false);
+});
+
+test('computeDragonSlowMoScale enters deep slow motion during peak dragon fire blast and eases back on cooldown', () => {
+  const start = computeDragonSlowMoScale(0);
+  const inhaleMid = computeDragonSlowMoScale(0.08);
+  const peakBlast = computeDragonSlowMoScale(0.44);
+  const endCooldown = computeDragonSlowMoScale(1.0);
+
+  assert.ok(start > 0.75);
+  assert.ok(inhaleMid < start && inhaleMid > peakBlast);
+  assert.ok(peakBlast >= 0.2 && peakBlast <= 0.26);
+  assert.ok(endCooldown > peakBlast && endCooldown <= 0.7);
 });
 
 

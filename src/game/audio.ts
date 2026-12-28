@@ -154,6 +154,7 @@ export class SledAudioEngine {
   private customBgmName: string | null = null;
   private statusListeners = new Set<(status: MusicPlaybackStatus) => void>();
   private userUnlocked = false;
+  private backgroundPaused = false;
 
   private musicMode: MusicMode = 'title';
   private weather: WeatherType = 'sunny';
@@ -298,6 +299,7 @@ export class SledAudioEngine {
     if (!el) return;
     const shouldPlay =
       !this.muted &&
+      !this.backgroundPaused &&
       this.musicTrack === 'coastal' &&
       this.isExternalBgmReady() &&
       this.musicVolume > 0.001;
@@ -336,7 +338,7 @@ export class SledAudioEngine {
       const now = this.ctx.currentTime;
       if (this.masterGain) {
         this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.88, now, 0.04);
+        this.masterGain.gain.setTargetAtTime(this.muted || this.backgroundPaused ? 0 : 0.88, now, 0.04);
       }
       if (this.sfxBus) {
         this.sfxBus.gain.setTargetAtTime(this.sfxVolume, now, 0.04);
@@ -376,7 +378,7 @@ export class SledAudioEngine {
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.88, now, 0.04);
+      this.masterGain.gain.setTargetAtTime(muted || this.backgroundPaused ? 0 : 0.88, now, 0.04);
     }
     if (muted) {
       if (this.slideGain && this.ctx) {
@@ -413,6 +415,37 @@ export class SledAudioEngine {
     if (this.ctx && (mode === 'playing' || mode === 'title')) {
       this.nextNoteTime = Math.max(this.nextNoteTime, this.ctx.currentTime + 0.04);
     }
+  }
+
+  /** Suspends Web Audio and pauses external BGM when minimized/hidden, resuming cleanly on return. */
+  public setBackgroundPaused(paused: boolean): void {
+    if (this.backgroundPaused === paused) return;
+    this.backgroundPaused = paused;
+
+    if (paused) {
+      if (this.ctx && this.masterGain) {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(0, now);
+      }
+      if (this.ctx && this.ctx.state === 'running') {
+        void this.ctx.suspend().catch(() => {});
+      }
+      if (this.bgmAudio && !this.bgmAudio.paused) {
+        this.bgmAudio.pause();
+      }
+      return;
+    }
+
+    // Returning to foreground: never override an explicit mute state
+    if (this.muted) return;
+    if (this.ctx && this.userUnlocked) {
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      this.nextNoteTime = this.ctx.currentTime + 0.05;
+    }
+    this.applyBusVolumes();
   }
 
   public setWeather(weather: WeatherType): void {
@@ -459,7 +492,7 @@ export class SledAudioEngine {
         }
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (!this.backgroundPaused && this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
     if (!this.initialized && this.ctx) {
@@ -468,7 +501,9 @@ export class SledAudioEngine {
       this.initialized = true;
     }
     this.applyBusVolumes();
-    this.syncExternalBgm(true);
+    if (!this.backgroundPaused) {
+      this.syncExternalBgm(true);
+    }
   }
 
   private setupAudioGraph(): void {
@@ -754,7 +789,7 @@ export class SledAudioEngine {
     this.nextThunderMs = nowInit + 4500;
 
     this.musicTimerId = window.setInterval(() => {
-      if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+      if (this.backgroundPaused || !this.ctx || this.ctx.state !== 'running' || this.muted) return;
 
       // Dynamic Real-Weather Micro-Events (Bird Chirps, Wind Gusts, Raindrops & Distant Thunder)
       if ((this.musicMode === 'playing' || this.musicMode === 'title') && this.ambienceVolume > 0.01) {
@@ -2605,21 +2640,21 @@ export class SledAudioEngine {
   public playDemonCatchEat(): void {
     if (this.muted || !this.ctx || !this.sfxTarget || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    this.duckMusicBriefly(0.14, 2.2);
+    this.duckMusicBriefly(0.12, 4.4);
 
     // 1. Lunge grab roar + echoing demon laugh
     this.playDemonRoar('chase');
     this.playDemonLaugh('caught');
 
-    // 2. Massive roaring dragon fire breath blast scorching the player!
+    // 2. Massive prolonged slow-motion roaring dragon fire breath blast scorching the player!
     window.setTimeout(() => {
       if (!this.muted && this.ctx && this.ctx.state === 'running') {
-        this.playDragonFireBreath(1.38, 1.0);
+        this.playDragonFireBreath(2.95, 1.0);
       }
-    }, 320);
+    }, 580);
 
-    // 3. Two heavy crackling scorch thuds while roasting
-    [0.62, 1.24].forEach((offset, idx) => {
+    // 3. Heavy slow-motion crackling scorch thuds echoing as the fire rolls over the hero
+    [1.12, 2.04, 2.92].forEach((offset, idx) => {
       if (!this.ctx || !this.sfxTarget) return;
       const t = now + offset;
       const sub = this.ctx.createOscillator();

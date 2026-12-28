@@ -86,6 +86,185 @@ _sharedCacheResetters.push(() => {
   _tubeTexCache.clear();
 });
 
+interface BoostDetailTextures {
+  rocketHullMap: THREE.CanvasTexture;
+  rocketHullBump: THREE.CanvasTexture;
+  goldenFeatherMap: THREE.CanvasTexture;
+  goldenFeatherBump: THREE.CanvasTexture;
+}
+let _boostDetailTexCache: BoostDetailTextures | null = null;
+_sharedCacheResetters.push(() => {
+  if (_boostDetailTexCache) {
+    _boostDetailTexCache.rocketHullMap.dispose();
+    _boostDetailTexCache.rocketHullBump.dispose();
+    _boostDetailTexCache.goldenFeatherMap.dispose();
+    _boostDetailTexCache.goldenFeatherBump.dispose();
+    _boostDetailTexCache = null;
+  }
+});
+
+function getBoostDetailTextures(): BoostDetailTextures | null {
+  if (_boostDetailTexCache) return _boostDetailTexCache;
+  if (typeof document === 'undefined') return null;
+
+  // 1. Brushed aerospace crimson hull with rivets, panel seams & gold/slate hazard chevrons
+  const rc = document.createElement('canvas');
+  rc.width = 256;
+  rc.height = 256;
+  const rctx = rc.getContext('2d')!;
+  const rg = rctx.createLinearGradient(0, 0, 256, 0);
+  rg.addColorStop(0, '#991b1b');
+  rg.addColorStop(0.28, '#dc2626');
+  rg.addColorStop(0.5, '#f04444');
+  rg.addColorStop(0.75, '#dc2626');
+  rg.addColorStop(1, '#7f1d1d');
+  rctx.fillStyle = rg;
+  rctx.fillRect(0, 0, 256, 256);
+
+  // Subtle brushed metal micro-streaks
+  for (let i = 0; i < 110; i++) {
+    rctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
+    rctx.fillRect((i * 23) % 256, (i * 47) % 256, 2 + (i % 3), 26 + (i % 34));
+  }
+
+  // Gold & charcoal caution chevron stripe near nozzle end
+  rctx.save();
+  rctx.beginPath();
+  rctx.rect(0, 190, 256, 28);
+  rctx.clip();
+  rctx.fillStyle = '#0f172a';
+  rctx.fillRect(0, 190, 256, 28);
+  rctx.fillStyle = '#facc15';
+  for (let x = -32; x < 288; x += 32) {
+    rctx.beginPath();
+    rctx.moveTo(x, 218);
+    rctx.lineTo(x + 16, 218);
+    rctx.lineTo(x + 30, 190);
+    rctx.lineTo(x + 14, 190);
+    rctx.closePath();
+    rctx.fill();
+  }
+  rctx.restore();
+
+  // Crisp aerospace racing band + vertical panel seams
+  rctx.fillStyle = '#fef3c7';
+  rctx.fillRect(0, 56, 256, 8);
+  rctx.fillStyle = '#0f172a';
+  rctx.fillRect(0, 64, 256, 3);
+  rctx.fillRect(0, 140, 256, 3);
+  for (const sx of [64, 128, 192]) {
+    rctx.fillStyle = 'rgba(15,23,42,0.55)';
+    rctx.fillRect(sx, 0, 2, 256);
+    rctx.fillStyle = 'rgba(255,255,255,0.22)';
+    rctx.fillRect(sx + 2, 0, 1, 256);
+  }
+
+  // Rivets along seams
+  const rbc = document.createElement('canvas');
+  rbc.width = 256;
+  rbc.height = 256;
+  const rbctx = rbc.getContext('2d')!;
+  rbctx.fillStyle = '#808080';
+  rbctx.fillRect(0, 0, 256, 256);
+  rbctx.fillStyle = '#383838';
+  rbctx.fillRect(0, 64, 256, 3);
+  rbctx.fillRect(0, 140, 256, 3);
+  for (const sx of [64, 128, 192]) {
+    rbctx.fillRect(sx, 0, 2, 256);
+  }
+  for (let ry = 18; ry < 248; ry += 28) {
+    for (const sx of [10, 56, 72, 120, 136, 184, 200, 246]) {
+      rctx.fillStyle = '#7f1d1d';
+      rctx.beginPath();
+      rctx.arc(sx, ry, 2.5, 0, Math.PI * 2);
+      rctx.fill();
+      rctx.fillStyle = 'rgba(255,240,210,0.65)';
+      rctx.beginPath();
+      rctx.arc(sx - 0.8, ry - 0.8, 1.0, 0, Math.PI * 2);
+      rctx.fill();
+
+      rbctx.fillStyle = '#e5e5e5';
+      rbctx.beginPath();
+      rbctx.arc(sx, ry, 2.6, 0, Math.PI * 2);
+      rbctx.fill();
+    }
+  }
+
+  const rocketHullMap = new THREE.CanvasTexture(rc);
+  rocketHullMap.colorSpace = THREE.SRGBColorSpace;
+  rocketHullMap.wrapS = THREE.RepeatWrapping;
+  rocketHullMap.wrapT = THREE.RepeatWrapping;
+
+  const rocketHullBump = new THREE.CanvasTexture(rbc);
+  rocketHullBump.wrapS = THREE.RepeatWrapping;
+  rocketHullBump.wrapT = THREE.RepeatWrapping;
+
+  // 2. Shimmering golden-ivory feather vein texture + bump map
+  const fc = document.createElement('canvas');
+  fc.width = 256;
+  fc.height = 128;
+  const fctx = fc.getContext('2d')!;
+  const fbc = document.createElement('canvas');
+  fbc.width = 256;
+  fbc.height = 128;
+  const fbctx = fbc.getContext('2d')!;
+
+  const fg = fctx.createLinearGradient(0, 0, 256, 0);
+  fg.addColorStop(0, '#b45309');
+  fg.addColorStop(0.24, '#f59e0b');
+  fg.addColorStop(0.55, '#fde68a');
+  fg.addColorStop(0.84, '#fffbeb');
+  fg.addColorStop(1, '#fef08a');
+  fctx.fillStyle = fg;
+  fctx.fillRect(0, 0, 256, 128);
+
+  fbctx.fillStyle = '#707070';
+  fbctx.fillRect(0, 0, 256, 128);
+
+  // Diagonal feather barbules radiating from central rachis
+  for (let x = 4; x < 252; x += 5) {
+    fctx.strokeStyle = x % 10 === 0 ? 'rgba(180,83,9,0.28)' : 'rgba(255,255,255,0.42)';
+    fctx.lineWidth = 1.6;
+    fctx.beginPath();
+    fctx.moveTo(x, 64);
+    fctx.lineTo(x + 22, 8);
+    fctx.moveTo(x, 64);
+    fctx.lineTo(x + 22, 120);
+    fctx.stroke();
+
+    fbctx.strokeStyle = x % 10 === 0 ? '#505050' : '#c8c8c8';
+    fbctx.lineWidth = 1.5;
+    fbctx.beginPath();
+    fbctx.moveTo(x, 64);
+    fbctx.lineTo(x + 22, 8);
+    fbctx.moveTo(x, 64);
+    fbctx.lineTo(x + 22, 120);
+    fbctx.stroke();
+  }
+
+  // Luminous golden central rachis quill
+  const qg = fctx.createLinearGradient(0, 60, 0, 68);
+  qg.addColorStop(0, '#92400e');
+  qg.addColorStop(0.5, '#fffbeb');
+  qg.addColorStop(1, '#b45309');
+  fctx.fillStyle = qg;
+  fctx.fillRect(0, 61, 248, 6);
+  fbctx.fillStyle = '#ffffff';
+  fbctx.fillRect(0, 61, 248, 6);
+
+  const goldenFeatherMap = new THREE.CanvasTexture(fc);
+  goldenFeatherMap.colorSpace = THREE.SRGBColorSpace;
+  const goldenFeatherBump = new THREE.CanvasTexture(fbc);
+
+  _boostDetailTexCache = {
+    rocketHullMap,
+    rocketHullBump,
+    goldenFeatherMap,
+    goldenFeatherBump,
+  };
+  return _boostDetailTexCache;
+}
+
 function getTubePatternTex(tubeId: TubeId): THREE.CanvasTexture | null {
   if (tubeId === 'classic') return null;
   const cached = _tubeTexCache.get(tubeId);
@@ -2381,15 +2560,17 @@ export function createCuteHeroRig(
   rocketPack.rotation.x = -0.98;
   rocketPack.visible = false;
 
-  const packPlateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.55 });
+  const boostTex = getBoostDetailTextures();
+  const packPlateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.62 });
   const tubeCrimsonMat = new THREE.MeshPhysicalMaterial({
-    color: 0xdc2626,
-    roughness: 0.22,
-    metalness: 0.4,
-    clearcoat: 0.85,
+    color: boostTex ? 0xffffff : 0xdc2626,
+    ...(boostTex ? { map: boostTex.rocketHullMap, bumpMap: boostTex.rocketHullBump, bumpScale: 0.025 } : {}),
+    roughness: 0.2,
+    metalness: 0.45,
+    clearcoat: 0.9,
   });
-  const coneGoldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.24, metalness: 0.82 });
-  const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.28, metalness: 0.9 });
+  const coneGoldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.22, metalness: 0.85 });
+  const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.26, metalness: 0.92 });
   const copperThroatMat = new THREE.MeshStandardMaterial({
     color: 0xd97706,
     roughness: 0.3,
@@ -2454,13 +2635,21 @@ export function createCuteHeroRig(
   coreGauge.position.set(0, 0.02, 0.11);
   rocketPack.add(coreGauge);
 
-  // Horizontal copper cross-manifold pipes connecting twin tanks
+  // Horizontal copper cross-manifold pipes + rear telemetry fuel-bar LEDs facing camera
   [-0.14, 0.14].forEach((py) => {
     const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.34, 8), copperThroatMat);
     pipe.rotation.z = Math.PI / 2;
     pipe.position.set(0, py, 0.09);
     rocketPack.add(pipe);
   });
+  for (let b = 0; b < 3; b++) {
+    const led = new THREE.Mesh(
+      new THREE.BoxGeometry(0.072, 0.024, 0.022),
+      new THREE.MeshBasicMaterial({ color: b === 2 ? 0xfde047 : 0x38bdf8 })
+    );
+    led.position.set(0, -0.055 + b * 0.068, 0.195);
+    rocketPack.add(led);
+  }
 
   // Central aerodynamic dorsal tail fin
   const dorsalShape = new THREE.Shape();
@@ -2547,15 +2736,35 @@ export function createCuteHeroRig(
     intakeRing.position.y = 0.34;
     thr.add(intakeRing);
 
-    // Swept aerodynamic delta winglet + glowing navigation tip light
+    // Side air-ram intake scoop & angled vernier attitude nozzle
+    const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.14, 0.088), steelRingMat);
+    scoop.position.set(side * 0.115, 0.22, -0.025);
+    thr.add(scoop);
+    const vernier = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.085, 8), nozzleMat);
+    vernier.rotation.z = side * 0.65;
+    vernier.position.set(side * 0.135, -0.26, 0.05);
+    thr.add(vernier);
+
+    // Curved braided fuel hose linking core manifold to lower thruster collar
+    const hose = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.014, 6, 12, Math.PI * 0.9), copperThroatMat);
+    hose.rotation.y = side > 0 ? 0 : Math.PI;
+    hose.position.set(-side * 0.06, -0.18, 0.08);
+    thr.add(hose);
+
+    // Swept aerodynamic delta winglet + gold leading-edge trim + glowing navigation tip light
     const winglet = new THREE.Mesh(wingletGeo, tubeCrimsonMat);
     winglet.scale.x = side;
     winglet.position.set(side * 0.08, -0.02, -0.016);
     winglet.rotation.y = side * 0.12;
     thr.add(winglet);
 
+    const leadTrim = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.028, 0.044), coneGoldMat);
+    leadTrim.position.set(side * 0.31, -0.02, -0.024);
+    leadTrim.rotation.z = -side * 0.59;
+    thr.add(leadTrim);
+
     const navTip = new THREE.Mesh(
-      new THREE.SphereGeometry(0.036, 10, 8),
+      new THREE.SphereGeometry(0.038, 10, 8),
       new THREE.MeshBasicMaterial({ color: side < 0 ? 0x38bdf8 : 0xfde047 })
     );
     navTip.position.set(side * 0.52, -0.23, 0);
@@ -2718,43 +2927,59 @@ export function createCuteHeroRig(
   const wingGoldMat = new THREE.MeshPhysicalMaterial({
     color: 0xfbbf24,
     emissive: 0xd97706,
-    emissiveIntensity: 0.44,
-    roughness: 0.2,
-    metalness: 0.74,
-    clearcoat: 0.92,
+    emissiveIntensity: 0.42,
+    roughness: 0.18,
+    metalness: 0.78,
+    clearcoat: 0.95,
   });
   const wingFeatherMat = new THREE.MeshStandardMaterial({
-    color: 0xfffbeb,
+    color: boostTex ? 0xffffff : 0xfffbeb,
+    ...(boostTex ? { map: boostTex.goldenFeatherMap, bumpMap: boostTex.goldenFeatherBump, bumpScale: 0.024 } : {}),
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.3,
+    emissiveIntensity: 0.24,
     roughness: 0.28,
-    metalness: 0.24,
+    metalness: 0.28,
   });
   const wingTipGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
   const wingGemMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const wingTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.32, metalness: 0.65 });
+  const wingTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.3, metalness: 0.7 });
 
-  // Central sculpted royal-gold & cobalt flight harness crest with glowing sky crystal
-  const crestBack = new THREE.Mesh(new THREE.OctahedronGeometry(0.19, 1), wingGoldMat);
-  crestBack.scale.set(0.95, 1.35, 0.48);
+  // Central sculpted royal-gold & cobalt flight harness crest with glowing sky crystal & double halos
+  const crestBack = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 1), wingGoldMat);
+  crestBack.scale.set(0.95, 1.38, 0.5);
   gliderWings.add(crestBack);
 
-  const crestTrim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.024, 8, 20), wingTrimMat);
-  crestTrim.scale.set(0.9, 1.25, 0.8);
+  const crestTrim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.026, 8, 22), wingTrimMat);
+  crestTrim.scale.set(0.9, 1.28, 0.8);
   crestTrim.position.z = 0.06;
   gliderWings.add(crestTrim);
 
-  const crestGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), wingGemMat);
-  crestGem.scale.set(0.85, 1.25, 0.55);
+  const crestGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), wingGemMat);
+  crestGem.scale.set(0.85, 1.28, 0.58);
   crestGem.position.z = 0.095;
   gliderWings.add(crestGem);
 
   const crestHalo = new THREE.Mesh(
-    new THREE.TorusGeometry(0.28, 0.015, 6, 24),
-    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.72 })
+    new THREE.TorusGeometry(0.3, 0.016, 6, 28),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.76 })
   );
   crestHalo.position.z = 0.02;
   gliderWings.add(crestHalo);
+
+  const crestHaloInner = new THREE.Mesh(
+    new THREE.TorusGeometry(0.24, 0.011, 6, 24),
+    new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.62 })
+  );
+  crestHaloInner.position.z = 0.05;
+  gliderWings.add(crestHaloInner);
+
+  // Sculpted shoulder straps anchoring the winged crest to the hero's back
+  [-0.14, 0.14].forEach((sx) => {
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.022, 6, 12, Math.PI * 0.85), wingTrimMat);
+    strap.rotation.y = Math.PI / 2;
+    strap.position.set(sx, 0.03, -0.14);
+    gliderWings.add(strap);
+  });
 
   // Smooth tapered curved feather blade shape (shared across all feathers)
   const makeFeatherGeo = (len: number, width: number) => {
@@ -2798,18 +3023,27 @@ export function createCuteHeroRig(
     spar.position.z = -0.022;
     wing.add(spar);
 
-    // Tier 1: 6 long sweeping sculpted primary flight feathers with glowing golden tips
-    for (let f = 0; f < 6; f++) {
-      const len = 1.24 - f * 0.135;
-      const feather = new THREE.Mesh(makeFeatherGeo(len, 0.22 - f * 0.012), f % 2 === 0 ? wingFeatherMat : wingGoldMat);
+    // Glowing cyan wind-energy conduit nodes tucked along leading spar
+    for (let n = 0; n < 3; n++) {
+      const node = new THREE.Mesh(new THREE.OctahedronGeometry(0.044 - n * 0.005, 0), wingGemMat);
+      node.scale.set(1.4, 0.65, 0.65);
+      node.position.set(side * (0.42 + n * 0.32), 0.24 + n * 0.035 - n * n * 0.022, 0.035);
+      node.rotation.z = side * (0.3 - n * 0.14);
+      wing.add(node);
+    }
+
+    // Tier 1: 7 long sweeping sculpted primary flight feathers with glowing golden tips
+    for (let f = 0; f < 7; f++) {
+      const len = 1.38 - f * 0.135;
+      const feather = new THREE.Mesh(makeFeatherGeo(len, 0.23 - f * 0.012), f % 2 === 0 ? wingFeatherMat : wingGoldMat);
       feather.scale.x = side;
-      feather.position.set(side * (0.14 + f * 0.055), 0.12 - f * 0.088, -0.01 + f * 0.008);
-      feather.rotation.z = side * (0.28 - f * 0.165);
+      feather.position.set(side * (0.14 + f * 0.05), 0.14 - f * 0.082, -0.012 + f * 0.008);
+      feather.rotation.z = side * (0.31 - f * 0.15);
       wing.add(feather);
 
-      if (f < 3) {
+      if (f < 4) {
         const tip = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), wingTipGlowMat);
-        const angle = side * (0.28 - f * 0.165);
+        const angle = side * (0.31 - f * 0.15);
         tip.position.set(
           feather.position.x + Math.cos(angle) * side * (len * 0.96),
           feather.position.y + Math.sin(angle) * len * 0.96,
@@ -2819,21 +3053,31 @@ export function createCuteHeroRig(
       }
     }
 
-    // Tier 2: 4 shorter overlapping cream-gold secondary covert feathers for rich depth
-    for (let c = 0; c < 4; c++) {
-      const clen = 0.68 - c * 0.07;
-      const covert = new THREE.Mesh(makeFeatherGeo(clen, 0.18), c % 2 === 0 ? wingGoldMat : wingFeatherMat);
+    // Tier 2: 5 shorter overlapping cream-gold secondary covert feathers for lush depth
+    for (let c = 0; c < 5; c++) {
+      const clen = 0.78 - c * 0.075;
+      const covert = new THREE.Mesh(makeFeatherGeo(clen, 0.19), c % 2 === 0 ? wingFeatherMat : wingGoldMat);
       covert.scale.x = side;
-      covert.position.set(side * (0.1 + c * 0.08), 0.08 - c * 0.06, 0.036 + c * 0.004);
-      covert.rotation.z = side * (0.24 - c * 0.15);
+      covert.position.set(side * (0.1 + c * 0.072), 0.1 - c * 0.058, 0.034 + c * 0.004);
+      covert.rotation.z = side * (0.27 - c * 0.14);
       wing.add(covert);
     }
 
+    // Tier 3: 4 ornate cobalt-and-gold armored shoulder scale coverts
+    for (let s = 0; s < 4; s++) {
+      const slen = 0.36 - s * 0.035;
+      const scalePlate = new THREE.Mesh(makeFeatherGeo(slen, 0.13), s % 2 === 0 ? wingTrimMat : wingGoldMat);
+      scalePlate.scale.x = side;
+      scalePlate.position.set(side * (0.06 + s * 0.075), 0.12 - s * 0.042, 0.058 + s * 0.003);
+      scalePlate.rotation.z = side * (0.24 - s * 0.12);
+      wing.add(scalePlate);
+    }
+
     // Sparkling cyan wind-crystal accent along wingtip
-    const tipCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.072, 0), wingGemMat);
-    tipCrystal.scale.set(1.5, 0.55, 0.55);
-    tipCrystal.position.set(side * 1.32, 0.25, 0.02);
-    tipCrystal.rotation.z = side * 0.22;
+    const tipCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.082, 0), wingGemMat);
+    tipCrystal.scale.set(1.6, 0.55, 0.55);
+    tipCrystal.position.set(side * 1.44, 0.29, 0.02);
+    tipCrystal.rotation.z = side * 0.24;
     wing.add(tipCrystal);
 
     return wing;
@@ -6145,79 +6389,131 @@ export function createHeartPickup(): THREE.Group {
 
 export function createRocketPickup(): THREE.Group {
   const group = new THREE.Group();
+  const boostTex = getBoostDetailTextures();
   const hullMat = new THREE.MeshPhysicalMaterial({
-    color: 0xdc2626,
-    roughness: 0.2,
-    metalness: 0.35,
-    clearcoat: 0.9,
+    color: boostTex ? 0xffffff : 0xdc2626,
+    ...(boostTex ? { map: boostTex.rocketHullMap, bumpMap: boostTex.rocketHullBump, bumpScale: 0.025 } : {}),
+    roughness: 0.18,
+    metalness: 0.42,
+    clearcoat: 0.92,
     emissive: 0x7f1d1d,
-    emissiveIntensity: 0.35,
+    emissiveIntensity: 0.3,
   });
   const goldMat = new THREE.MeshStandardMaterial({
     color: 0xfacc15,
-    roughness: 0.22,
-    metalness: 0.85,
+    roughness: 0.2,
+    metalness: 0.88,
     emissive: 0xb45309,
-    emissiveIntensity: 0.32,
+    emissiveIntensity: 0.3,
   });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.9 });
+  const copperMat = new THREE.MeshStandardMaterial({
+    color: 0xd97706,
+    roughness: 0.26,
+    metalness: 0.85,
+    emissive: 0xea580c,
+    emissiveIntensity: 0.45,
+  });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.16, metalness: 0.92 });
+  const plasmaMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
   const flameHaloMat = new THREE.MeshBasicMaterial({
     color: 0xb91c1c,
     transparent: true,
-    opacity: 0.48,
+    opacity: 0.44,
     depthWrite: false,
   });
-  const flameMat = new THREE.MeshBasicMaterial({
-    color: 0xf97316,
-  });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
   const coreFlameMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-  const shockMat = new THREE.MeshBasicMaterial({
-    color: 0xfde047,
-    transparent: true,
-    opacity: 0.92,
-  });
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const shockMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.92 });
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.86 });
 
   const rocketBody = new THREE.Group();
-  rocketBody.rotation.z = -0.25;
+  rocketBody.rotation.z = -0.22;
 
-  [-0.17, 0.17].forEach((tx) => {
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.72, 14), hullMat);
+  // Swept delta winglet geometry shared on both sides
+  const wShape = new THREE.Shape();
+  wShape.moveTo(0, 0.14);
+  wShape.lineTo(0.32, -0.18);
+  wShape.lineTo(0.28, -0.28);
+  wShape.lineTo(0, -0.16);
+  wShape.closePath();
+  const wGeo = new THREE.ExtrudeGeometry(wShape, {
+    depth: 0.032,
+    bevelEnabled: true,
+    bevelThickness: 0.006,
+    bevelSize: 0.006,
+    bevelSegments: 2,
+  });
+
+  // Central pressurized cyan plasma core & brass cross-manifolds
+  const coreHull = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.088, 0.46, 14), steelMat);
+  coreHull.position.set(0, 0.02, 0.04);
+  rocketBody.add(coreHull);
+  const coreGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.28, 12), plasmaMat);
+  coreGlow.position.set(0, 0.02, 0.06);
+  rocketBody.add(coreGlow);
+  [-0.14, 0.16].forEach((py) => {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.36, 8), copperMat);
+    pipe.rotation.z = Math.PI / 2;
+    pipe.position.set(0, py, 0.02);
+    rocketBody.add(pipe);
+  });
+
+  [-0.18, 0.18].forEach((tx) => {
+    const side = Math.sign(tx);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.72, 18), hullMat);
     tank.position.x = tx;
     rocketBody.add(tank);
 
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.3, 14), goldMat);
-    nose.position.set(tx, 0.51, 0);
+    const intakeCollar = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.016, 8, 16), plasmaMat);
+    intakeCollar.rotation.x = Math.PI / 2;
+    intakeCollar.position.set(tx, 0.36, 0);
+    rocketBody.add(intakeCollar);
+
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.32, 18), goldMat);
+    nose.position.set(tx, 0.52, 0);
     rocketBody.add(nose);
 
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.148, 0.1, 14), steelMat);
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.148, 0.09, 18), steelMat);
     belt.position.set(tx, 0.08, 0);
     rocketBody.add(belt);
 
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.22), goldMat);
-    fin.position.set(tx + Math.sign(tx) * 0.14, -0.24, 0);
-    rocketBody.add(fin);
+    const winglet = new THREE.Mesh(wGeo, hullMat);
+    winglet.scale.x = side;
+    winglet.position.set(tx + side * 0.08, -0.06, -0.016);
+    rocketBody.add(winglet);
 
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.145, 0.16, 12), steelMat);
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.036, 8, 6),
+      new THREE.MeshBasicMaterial({ color: side < 0 ? 0x38bdf8 : 0xfde047 })
+    );
+    beacon.position.set(tx + side * 0.38, -0.28, 0);
+    rocketBody.add(beacon);
+
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.148, 0.16, 16), steelMat);
     nozzle.position.set(tx, -0.44, 0);
     rocketBody.add(nozzle);
+
+    const nozzleRim = new THREE.Mesh(new THREE.TorusGeometry(0.142, 0.016, 8, 16), copperMat);
+    nozzleRim.rotation.x = Math.PI / 2;
+    nozzleRim.position.set(tx, -0.52, 0);
+    rocketBody.add(nozzleRim);
 
     const throat = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), coreFlameMat);
     throat.scale.set(1, 0.5, 1);
     throat.position.set(tx, -0.5, 0);
     rocketBody.add(throat);
 
-    const flameHalo = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.74, 12), flameHaloMat);
+    const flameHalo = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.76, 12), flameHaloMat);
     flameHalo.rotation.x = Math.PI;
     flameHalo.position.set(tx, -0.84, 0);
     rocketBody.add(flameHalo);
 
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.125, 0.56, 10), flameMat);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.125, 0.58, 10), flameMat);
     flame.rotation.x = Math.PI;
     flame.position.set(tx, -0.76, 0);
     rocketBody.add(flame);
 
-    const innerCore = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.3, 8), coreFlameMat);
+    const innerCore = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.32, 8), coreFlameMat);
     innerCore.rotation.x = Math.PI;
     innerCore.position.set(tx, -0.63, 0);
     rocketBody.add(innerCore);
@@ -6228,14 +6524,21 @@ export function createRocketPickup(): THREE.Group {
     rocketBody.add(machRing);
   });
 
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.36, 0.14), steelMat);
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.14), steelMat);
   rocketBody.add(bridge);
   group.add(rocketBody);
 
-  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.045, 8, 24), ringMat);
-  halo.rotation.x = Math.PI / 2;
-  halo.position.y = -0.36;
+  // Dual angled holographic power-up orbit rings
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.04, 8, 28), ringMat);
+  halo.rotation.x = Math.PI * 0.48;
+  halo.position.y = -0.32;
   group.add(halo);
+
+  const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.024, 6, 24), shockMat);
+  halo2.rotation.x = Math.PI * 0.34;
+  halo2.rotation.y = 0.45;
+  halo2.position.y = -0.05;
+  group.add(halo2);
 
   return group;
 }
@@ -6377,44 +6680,46 @@ export function createShieldPickup(): THREE.Group {
 
 export function createWingsPickup(): THREE.Group {
   const group = new THREE.Group();
+  const boostTex = getBoostDetailTextures();
   const goldMat = new THREE.MeshPhysicalMaterial({
     color: 0xfbbf24,
-    roughness: 0.2,
-    metalness: 0.72,
-    clearcoat: 0.9,
+    roughness: 0.18,
+    metalness: 0.78,
+    clearcoat: 0.94,
     emissive: 0xd97706,
-    emissiveIntensity: 0.42,
+    emissiveIntensity: 0.38,
   });
+  const cobaltMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.28, metalness: 0.7 });
   const featherMat = new THREE.MeshStandardMaterial({
-    color: 0xfef9c3,
-    roughness: 0.32,
-    metalness: 0.22,
+    color: boostTex ? 0xffffff : 0xfef9c3,
+    ...(boostTex ? { map: boostTex.goldenFeatherMap, bumpMap: boostTex.goldenFeatherBump, bumpScale: 0.022 } : {}),
+    roughness: 0.3,
+    metalness: 0.26,
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.3,
+    emissiveIntensity: 0.25,
   });
-  const haloMat = new THREE.MeshBasicMaterial({
-    color: 0xfde047,
-    transparent: true,
-    opacity: 0.85,
-  });
+  const crystalMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const haloMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.86 });
+  const innerHaloMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.65 });
 
-  // Glowing royal-gold & cyan sky-crystal crest
-  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), goldMat);
-  gem.scale.set(0.85, 1.28, 0.65);
+  // Ornate royal-gold & cobalt sky-crystal emblem
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 1), goldMat);
+  gem.scale.set(0.88, 1.32, 0.62);
   group.add(gem);
-  const core = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.12, 0),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
-  );
-  core.scale.set(0.85, 1.25, 0.72);
+  const frame = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.028, 8, 22), cobaltMat);
+  frame.scale.set(0.88, 1.24, 0.78);
+  frame.position.z = 0.04;
+  group.add(frame);
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.115, 0), crystalMat);
+  core.scale.set(0.85, 1.28, 0.72);
   core.position.z = 0.12;
   group.add(core);
 
-  // Twin sculpted tapered feathered wings
+  // Twin sculpted leading spars + 6 layered primaries + 3 secondary coverts per side
   const fShape = new THREE.Shape();
-  fShape.moveTo(0, 0.055);
-  fShape.quadraticCurveTo(0.32, 0.09, 0.62, 0);
-  fShape.quadraticCurveTo(0.34, -0.075, 0, -0.055);
+  fShape.moveTo(0, 0.068);
+  fShape.quadraticCurveTo(0.36, 0.105, 0.72, 0);
+  fShape.quadraticCurveTo(0.38, -0.088, 0, -0.068);
   fShape.closePath();
   const fGeo = new THREE.ExtrudeGeometry(fShape, {
     depth: 0.04,
@@ -6424,24 +6729,59 @@ export function createWingsPickup(): THREE.Group {
     bevelSegments: 2,
   });
 
+  const sparShape = new THREE.Shape();
+  sparShape.moveTo(0, 0.055);
+  sparShape.quadraticCurveTo(0.34, 0.24, 0.76, 0.14);
+  sparShape.quadraticCurveTo(0.4, 0.09, 0, -0.055);
+  sparShape.closePath();
+  const sparGeo = new THREE.ExtrudeGeometry(sparShape, {
+    depth: 0.044,
+    bevelEnabled: true,
+    bevelThickness: 0.009,
+    bevelSize: 0.008,
+    bevelSegments: 2,
+  });
+
   [-1, 1].forEach((side) => {
     const wing = new THREE.Group();
-    wing.position.set(side * 0.12, 0.04, 0);
+    wing.position.set(side * 0.13, 0.04, 0);
 
-    for (let f = 0; f < 5; f++) {
+    const spar = new THREE.Mesh(sparGeo, goldMat);
+    spar.scale.x = side;
+    spar.position.z = -0.02;
+    wing.add(spar);
+
+    for (let f = 0; f < 6; f++) {
       const blade = new THREE.Mesh(fGeo, f % 2 === 0 ? featherMat : goldMat);
-      const sLen = 1.0 - f * 0.14;
+      const sLen = 1.04 - f * 0.125;
       blade.scale.set(side * sLen, 1.0 - f * 0.05, 1);
-      blade.position.set(side * 0.04, 0.18 - f * 0.1, 0.012 * f);
-      blade.rotation.z = side * (0.34 - f * 0.19);
+      blade.position.set(side * (0.04 + f * 0.028), 0.18 - f * 0.086, -0.01 + 0.012 * f);
+      blade.rotation.z = side * (0.34 - f * 0.165);
       wing.add(blade);
     }
+    for (let c = 0; c < 3; c++) {
+      const covert = new THREE.Mesh(fGeo, c % 2 === 0 ? goldMat : featherMat);
+      covert.scale.set(side * (0.62 - c * 0.08), 0.85, 0.9);
+      covert.position.set(side * (0.05 + c * 0.055), 0.12 - c * 0.06, 0.036 + c * 0.004);
+      covert.rotation.z = side * (0.28 - c * 0.14);
+      wing.add(covert);
+    }
+    const tipCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), crystalMat);
+    tipCrystal.scale.set(1.5, 0.52, 0.52);
+    tipCrystal.position.set(side * 0.8, 0.16, 0.015);
+    tipCrystal.rotation.z = side * 0.22;
+    wing.add(tipCrystal);
     group.add(wing);
   });
 
-  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.036, 8, 28), haloMat);
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.036, 8, 28), haloMat);
   halo.rotation.x = Math.PI * 0.44;
   group.add(halo);
+
+  const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.022, 6, 24), innerHaloMat);
+  halo2.rotation.x = -Math.PI * 0.32;
+  halo2.rotation.y = 0.4;
+  group.add(halo2);
 
   return group;
 }
@@ -8436,24 +8776,96 @@ function createTurtleShellTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createTurtleShellBumpTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#383838';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const drawScuteBump = (cx: number, cy: number, r: number) => {
+    const drawPoly = (rad: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i + Math.PI / 6;
+        const x = cx + Math.cos(a) * rad;
+        const y = cy + Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    };
+    drawPoly(r * 0.96);
+    const bg = ctx.createRadialGradient(cx, cy, r * 0.12, cx, cy, r);
+    bg.addColorStop(0, '#ffffff');
+    bg.addColorStop(0.55, '#d0d0d0');
+    bg.addColorStop(0.88, '#686868');
+    bg.addColorStop(1, '#181818');
+    ctx.fillStyle = bg;
+    ctx.fill();
+
+    for (const frac of [0.76, 0.56, 0.36]) {
+      drawPoly(r * frac);
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
+  };
+
+  for (let row = 0; row < 6; row++) {
+    for (let col = 0; col < 6; col++) {
+      drawScuteBump(col * 96 + (row % 2 === 1 ? 48 : 0) + 12, row * 84 + 24, 46);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createTurtleSkinTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#55753c';
+  ctx.fillStyle = '#4e6f35';
   ctx.fillRect(0, 0, 256, 256);
-  // Subtle scaly skin cells & warm moss speckles
-  for (let i = 0; i < 190; i++) {
+  // Crisp overlapping reptile pebble scales & golden olive flecks
+  for (let i = 0; i < 260; i++) {
     const x = (i * 59) % 256;
     const y = (i * 89) % 256;
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(34, 52, 20, 0.42)' : i % 3 === 1 ? 'rgba(138, 168, 92, 0.34)' : 'rgba(222, 202, 114, 0.2)';
+    ctx.fillStyle =
+      i % 3 === 0 ? 'rgba(28, 44, 16, 0.48)' : i % 3 === 1 ? 'rgba(146, 178, 96, 0.42)' : 'rgba(232, 210, 118, 0.28)';
     ctx.beginPath();
-    ctx.ellipse(x, y, 5 + (i % 5), 3.5 + (i % 3), (i % 7) * 0.4, 0, Math.PI * 2);
+    ctx.ellipse(x, y, 5 + (i % 5), 3.4 + (i % 3), (i % 7) * 0.4, 0, Math.PI * 2);
     ctx.fill();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createTurtleSkinBumpTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#505050';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 260; i++) {
+    const x = (i * 59) % 256;
+    const y = (i * 89) % 256;
+    ctx.fillStyle = i % 2 === 0 ? '#dcdcdc' : '#969696';
+    ctx.beginPath();
+    ctx.ellipse(x, y, 4.6 + (i % 4), 3.2 + (i % 3), (i % 7) * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
@@ -8681,21 +9093,27 @@ interface SharedRiverWildlifeAssets {
   nostrilMat: THREE.MeshStandardMaterial;
   // Turtle
   turtleShellMat: THREE.MeshStandardMaterial;
+  turtleScuteMat: THREE.MeshStandardMaterial;
   turtleRimMat: THREE.MeshStandardMaterial;
   turtleBellyMat: THREE.MeshStandardMaterial;
   turtleSkinMat: THREE.MeshStandardMaterial;
   turtleStripeMat: THREE.MeshStandardMaterial;
+  turtleRedEarMat: THREE.MeshStandardMaterial;
+  turtleWebMat: THREE.MeshStandardMaterial;
   turtleCarapaceGeo: THREE.SphereGeometry;
   turtleRimGeo: THREE.TorusGeometry;
   turtlePlastronGeo: THREE.CylinderGeometry;
   turtleKeelGeo: THREE.BoxGeometry;
   turtleScuteBeadGeo: THREE.SphereGeometry;
+  turtleScuteDomeGeo: THREE.CylinderGeometry;
   turtleNeckGeo: THREE.CylinderGeometry;
   turtleCollarGeo: THREE.TorusGeometry;
   turtleHeadGeo: THREE.SphereGeometry;
+  turtleBeakGeo: THREE.ConeGeometry;
   turtleStripeGeo: THREE.BoxGeometry;
   turtleFlipperGeo: THREE.SphereGeometry;
   turtleBackFootGeo: THREE.SphereGeometry;
+  turtleWebGeo: THREE.PlaneGeometry;
   turtleTailGeo: THREE.ConeGeometry;
   turtleClawGeo: THREE.ConeGeometry;
   // Frog + Lily Pad
@@ -8784,7 +9202,9 @@ function getRiverWildlifeAssets(): SharedRiverWildlifeAssets {
 
   const rippleTex = createWildlifeRippleTexture();
   const turtleShellTex = createTurtleShellTexture();
+  const turtleShellBump = createTurtleShellBumpTexture();
   const turtleSkinTex = createTurtleSkinTexture();
+  const turtleSkinBump = createTurtleSkinBumpTexture();
   const lilyPadTex = createLilyPadTexture();
   const frogSkinTex = createFrogSkinTexture();
   const otterFurTex = createOtterFurTexture();
@@ -8839,24 +9259,62 @@ function getRiverWildlifeAssets(): SharedRiverWildlifeAssets {
     clawMat: markShared(new THREE.MeshStandardMaterial({ color: 0xf3e8c8, roughness: 0.36 })),
     nostrilMat: markShared(new THREE.MeshStandardMaterial({ color: 0x161f12, roughness: 0.6 })),
     // Turtle
-    turtleShellMat: markShared(new THREE.MeshStandardMaterial({ map: turtleShellTex, roughness: 0.38, metalness: 0.06 })),
-    turtleRimMat: markShared(new THREE.MeshStandardMaterial({ color: 0x35481f, roughness: 0.5 })),
-    turtleBellyMat: markShared(new THREE.MeshStandardMaterial({ color: 0xe3cb8d, roughness: 0.62 })),
-    turtleSkinMat: markShared(new THREE.MeshStandardMaterial({ map: turtleSkinTex, roughness: 0.45 })),
-    turtleStripeMat: markShared(new THREE.MeshStandardMaterial({ color: 0xefd362, roughness: 0.42 })),
-    turtleCarapaceGeo: markShared(new THREE.SphereGeometry(0.58, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.55)),
-    turtleRimGeo: markShared(new THREE.TorusGeometry(0.56, 0.06, 10, 24)),
-    turtlePlastronGeo: markShared(new THREE.CylinderGeometry(0.47, 0.43, 0.1, 16)),
+    turtleShellMat: markShared(
+      new THREE.MeshStandardMaterial({
+        map: turtleShellTex,
+        bumpMap: turtleShellBump,
+        bumpScale: 0.048,
+        roughness: 0.28,
+        metalness: 0.08,
+      })
+    ),
+    turtleScuteMat: markShared(
+      new THREE.MeshStandardMaterial({
+        map: turtleShellTex,
+        bumpMap: turtleShellBump,
+        bumpScale: 0.036,
+        color: 0xdff0b6,
+        roughness: 0.26,
+        metalness: 0.08,
+      })
+    ),
+    turtleRimMat: markShared(new THREE.MeshStandardMaterial({ color: 0x33471d, roughness: 0.44 })),
+    turtleBellyMat: markShared(new THREE.MeshStandardMaterial({ color: 0xe6cf92, roughness: 0.56 })),
+    turtleSkinMat: markShared(
+      new THREE.MeshStandardMaterial({
+        map: turtleSkinTex,
+        bumpMap: turtleSkinBump,
+        bumpScale: 0.025,
+        roughness: 0.38,
+      })
+    ),
+    turtleStripeMat: markShared(new THREE.MeshStandardMaterial({ color: 0xf4d35e, roughness: 0.36 })),
+    turtleRedEarMat: markShared(new THREE.MeshStandardMaterial({ color: 0xdc4a32, roughness: 0.36 })),
+    turtleWebMat: markShared(
+      new THREE.MeshStandardMaterial({
+        color: 0x3c5d2a,
+        roughness: 0.42,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+      })
+    ),
+    turtleCarapaceGeo: markShared(new THREE.SphereGeometry(0.58, 26, 18, 0, Math.PI * 2, 0, Math.PI * 0.55)),
+    turtleRimGeo: markShared(new THREE.TorusGeometry(0.56, 0.064, 10, 26)),
+    turtlePlastronGeo: markShared(new THREE.CylinderGeometry(0.47, 0.43, 0.1, 18)),
     turtleKeelGeo: markShared(new THREE.BoxGeometry(0.06, 0.055, 0.92)),
-    turtleScuteBeadGeo: markShared(new THREE.SphereGeometry(0.06, 8, 6)),
-    turtleNeckGeo: markShared(new THREE.CylinderGeometry(0.088, 0.115, 0.3, 12)),
-    turtleCollarGeo: markShared(new THREE.TorusGeometry(0.115, 0.025, 6, 12)),
-    turtleHeadGeo: markShared(new THREE.SphereGeometry(0.135, 14, 12)),
-    turtleStripeGeo: markShared(new THREE.BoxGeometry(0.025, 0.032, 0.18)),
-    turtleFlipperGeo: markShared(new THREE.SphereGeometry(0.21, 12, 8)),
-    turtleBackFootGeo: markShared(new THREE.SphereGeometry(0.145, 10, 8)),
-    turtleTailGeo: markShared(new THREE.ConeGeometry(0.055, 0.28, 7)),
-    turtleClawGeo: markShared(new THREE.ConeGeometry(0.018, 0.075, 5)),
+    turtleScuteBeadGeo: markShared(new THREE.SphereGeometry(0.062, 10, 8)),
+    turtleScuteDomeGeo: markShared(new THREE.CylinderGeometry(0.09, 0.155, 0.065, 6)),
+    turtleNeckGeo: markShared(new THREE.CylinderGeometry(0.088, 0.118, 0.31, 12)),
+    turtleCollarGeo: markShared(new THREE.TorusGeometry(0.115, 0.026, 6, 14)),
+    turtleHeadGeo: markShared(new THREE.SphereGeometry(0.138, 16, 14)),
+    turtleBeakGeo: markShared(new THREE.ConeGeometry(0.075, 0.11, 8)),
+    turtleStripeGeo: markShared(new THREE.BoxGeometry(0.024, 0.03, 0.2)),
+    turtleFlipperGeo: markShared(new THREE.SphereGeometry(0.215, 14, 10)),
+    turtleBackFootGeo: markShared(new THREE.SphereGeometry(0.148, 12, 8)),
+    turtleWebGeo: markShared(new THREE.PlaneGeometry(0.12, 0.12)),
+    turtleTailGeo: markShared(new THREE.ConeGeometry(0.055, 0.3, 8)),
+    turtleClawGeo: markShared(new THREE.ConeGeometry(0.018, 0.082, 6)),
     // Frog + Lily Pad
     lilyPadMat: markShared(new THREE.MeshStandardMaterial({ map: lilyPadTex, roughness: 0.4, side: THREE.DoubleSide })),
     lilyPadRimMat: markShared(new THREE.MeshStandardMaterial({ color: 0x2a6621, roughness: 0.46 })),
@@ -8971,93 +9429,163 @@ function makeWildlifeRippleMesh(assets: SharedRiverWildlifeAssets, scaleX = 1, s
   return ripple;
 }
 
-/** Ultra-detailed green river turtle (*Kachhuwa*) with concentric-ring scutes, keel ridge, cheek stripes, and clawed paddles. */
+/** Ultra-detailed Himalayan river turtle/tortoise (*Kachhuwa*) with 3D raised hexagonal scutes, wet bump-mapped carapace, painted ear/cheek stripes, beak, and webbed clawed flippers. */
 export function createRiverTurtle(): RiverTurtleRig {
   const a = getRiverWildlifeAssets();
   const group = new THREE.Group();
 
   const carapace = new THREE.Mesh(a.turtleCarapaceGeo, a.turtleShellMat);
-  carapace.scale.set(0.96, 0.58, 1.18);
+  carapace.scale.set(0.96, 0.62, 1.2);
   carapace.position.y = 0.02;
   group.add(carapace);
 
   // Subtle dorsal keel ridge along the spine of the shell
   const keel = new THREE.Mesh(a.turtleKeelGeo, a.turtleRimMat);
-  keel.position.set(0, 0.34, 0);
-  keel.scale.set(0.9, 0.65, 1.0);
+  keel.position.set(0, 0.37, 0);
+  keel.scale.set(0.88, 0.62, 1.0);
   group.add(keel);
+
+  // 3D raised hexagonal vertebral scutes along center spine (5 plates)
+  for (let v = 0; v < 5; v++) {
+    const zPos = -0.36 + v * 0.18;
+    const archY = Math.cos((zPos / 0.66) * Math.PI * 0.48) * 0.35 + 0.035;
+    const dome = new THREE.Mesh(a.turtleScuteDomeGeo, a.turtleScuteMat);
+    const s = v === 2 ? 1.08 : v === 1 || v === 3 ? 0.98 : 0.78;
+    dome.scale.set(s * 0.95, s * 0.85, s * 0.92);
+    dome.position.set(0, archY, zPos);
+    dome.rotation.x = zPos * 0.65;
+    group.add(dome);
+  }
+
+  // 3D raised costal scute domes flanking both sides (4 per side)
+  [-1, 1].forEach((side) => {
+    for (let c = 0; c < 4; c++) {
+      const zPos = -0.28 + c * 0.19;
+      const xPos = side * (c === 1 || c === 2 ? 0.27 : 0.22);
+      const distNorm = Math.min(0.92, Math.hypot(xPos / 0.56, zPos / 0.7));
+      const archY = Math.cos(distNorm * Math.PI * 0.48) * 0.36 + 0.03;
+      const dome = new THREE.Mesh(a.turtleScuteDomeGeo, a.turtleScuteMat);
+      dome.scale.set(0.86, 0.78, 0.88);
+      dome.position.set(xPos, archY, zPos);
+      dome.rotation.z = -side * 0.48;
+      dome.rotation.x = zPos * 0.62;
+      group.add(dome);
+    }
+  });
 
   const rim = new THREE.Mesh(a.turtleRimGeo, a.turtleRimMat);
   rim.rotation.x = Math.PI / 2;
-  rim.scale.set(0.96, 1.18, 0.68);
+  rim.scale.set(0.96, 1.2, 0.72);
   rim.position.y = 0.03;
   group.add(rim);
 
-  // Scalloped marginal edge plates around the carapace skirt
-  for (let m = 0; m < 12; m++) {
-    const ang = (m / 12) * Math.PI * 2;
+  // Scalloped marginal edge plates around the flared carapace skirt (14 plates)
+  for (let m = 0; m < 14; m++) {
+    const ang = (m / 14) * Math.PI * 2;
     const bead = new THREE.Mesh(a.turtleScuteBeadGeo, m % 2 === 0 ? a.turtleRimMat : a.turtleBellyMat);
-    bead.scale.set(1.25, 0.42, 0.9);
-    bead.position.set(Math.sin(ang) * 0.54, 0.03, Math.cos(ang) * 0.66);
+    bead.scale.set(1.28, 0.42, 0.92);
+    bead.position.set(Math.sin(ang) * 0.55, 0.025, Math.cos(ang) * 0.68);
     bead.rotation.y = ang;
     group.add(bead);
   }
 
   const plastron = new THREE.Mesh(a.turtlePlastronGeo, a.turtleBellyMat);
   plastron.scale.set(0.92, 1, 1.15);
-  plastron.position.y = -0.02;
+  plastron.position.y = -0.022;
   group.add(plastron);
 
-  // Articulated neck + collar fold + striped head (+Z)
+  // Side shell bridges linking carapace down to plastron
+  [-1, 1].forEach((side) => {
+    const bridge = new THREE.Mesh(a.turtleKeelGeo, a.turtleBellyMat);
+    bridge.scale.set(1.1, 0.95, 0.42);
+    bridge.position.set(side * 0.44, 0.0, 0.0);
+    group.add(bridge);
+  });
+
+  // Articulated wrinkled neck + sculpted armored tortoise head (+Z)
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.05, 0.56);
+  headPivot.position.set(0, 0.05, 0.58);
+
   const collar = new THREE.Mesh(a.turtleCollarGeo, a.turtleSkinMat);
-  collar.position.set(0, 0.01, 0.04);
+  collar.position.set(0, 0.012, 0.035);
   headPivot.add(collar);
+  const collar2 = new THREE.Mesh(a.turtleCollarGeo, a.turtleSkinMat);
+  collar2.scale.setScalar(0.86);
+  collar2.position.set(0, 0.026, 0.125);
+  headPivot.add(collar2);
 
   const neck = new THREE.Mesh(a.turtleNeckGeo, a.turtleSkinMat);
   neck.rotation.x = Math.PI / 2 - 0.16;
-  neck.position.set(0, 0.035, 0.15);
+  neck.position.set(0, 0.036, 0.16);
   headPivot.add(neck);
 
   const head = new THREE.Mesh(a.turtleHeadGeo, a.turtleSkinMat);
-  head.scale.set(0.96, 0.82, 1.28);
-  head.position.set(0, 0.068, 0.33);
+  head.scale.set(0.96, 0.82, 1.3);
+  head.position.set(0, 0.07, 0.34);
   headPivot.add(head);
 
-  // Golden cheek stripes + nostrils + glossy 3-layer eyes
+  // Sculpted beak ridge + cream chin plate
+  const beak = new THREE.Mesh(a.turtleBeakGeo, a.turtleRimMat);
+  beak.rotation.x = Math.PI / 2 + 0.18;
+  beak.scale.set(1.05, 1.0, 0.55);
+  beak.position.set(0, 0.055, 0.51);
+  headPivot.add(beak);
+  const chin = new THREE.Mesh(a.turtleScuteBeadGeo, a.turtleBellyMat);
+  chin.scale.set(1.25, 0.42, 1.45);
+  chin.position.set(0, 0.016, 0.4);
+  headPivot.add(chin);
+
+  // Golden cheek stripes + coral-red painted ear patches + nostrils + brow ridges + glossy ringed eyes
   [-1, 1].forEach((side) => {
     const stripe = new THREE.Mesh(a.turtleStripeGeo, a.turtleStripeMat);
-    stripe.position.set(side * 0.11, 0.055, 0.28);
+    stripe.position.set(side * 0.112, 0.054, 0.29);
     stripe.rotation.y = side * 0.18;
     headPivot.add(stripe);
 
+    const earPatch = new THREE.Mesh(a.turtleStripeGeo, a.turtleRedEarMat);
+    earPatch.scale.set(1.1, 0.85, 0.58);
+    earPatch.position.set(side * 0.118, 0.076, 0.27);
+    earPatch.rotation.y = side * 0.2;
+    headPivot.add(earPatch);
+
     const nostril = new THREE.Mesh(a.nostrilGeo, a.nostrilMat);
     nostril.scale.setScalar(0.75);
-    nostril.position.set(side * 0.03, 0.088, 0.495);
+    nostril.position.set(side * 0.03, 0.088, 0.505);
     headPivot.add(nostril);
 
     const lid = new THREE.Mesh(a.turtleScuteBeadGeo, a.turtleRimMat);
-    lid.scale.set(0.75, 0.65, 0.85);
-    lid.position.set(side * 0.09, 0.115, 0.39);
+    lid.scale.set(0.82, 0.62, 0.92);
+    lid.position.set(side * 0.092, 0.122, 0.4);
     headPivot.add(lid);
 
+    const iris = new THREE.Mesh(a.smallEyeGeo, a.eyeGoldMat);
+    iris.scale.setScalar(1.18);
+    iris.position.set(side * 0.094, 0.11, 0.41);
+    headPivot.add(iris);
+
     const eye = new THREE.Mesh(a.smallEyeGeo, a.eyeBlackMat);
-    eye.position.set(side * 0.096, 0.11, 0.405);
+    eye.scale.setScalar(0.84);
+    eye.position.set(side * 0.101, 0.112, 0.422);
     headPivot.add(eye);
     const glint = new THREE.Mesh(a.glintGeo, a.eyeGlintMat);
-    glint.position.set(side * 0.108, 0.125, 0.432);
+    glint.position.set(side * 0.112, 0.126, 0.442);
     headPivot.add(glint);
   });
   group.add(headPivot);
 
-  // Sculpted tail
+  // Sculpted segmented tail with 3 tiny dorsal crest scales
   const tail = new THREE.Mesh(a.turtleTailGeo, a.turtleSkinMat);
   tail.rotation.x = -Math.PI / 2;
-  tail.position.set(0, 0.02, -0.76);
+  tail.position.set(0, 0.02, -0.78);
   group.add(tail);
+  for (let ts = 0; ts < 3; ts++) {
+    const scale = new THREE.Mesh(a.turtleScuteBeadGeo, a.turtleRimMat);
+    scale.scale.set(0.45, 0.42, 0.55);
+    scale.position.set(0, 0.048 - ts * 0.008, -0.7 - ts * 0.068);
+    group.add(scale);
+  }
 
-  // Four oar-like paddling flippers with ivory claw tips
+  // Four muscular oar-like paddling flippers with armored shoulder scales, webbed ridges & ivory claws
   const flippers: THREE.Group[] = [];
   const flCoords: Array<[number, number, boolean]> = [
     [-0.44, 0.28, true],
@@ -9069,24 +9597,42 @@ export function createRiverTurtle(): RiverTurtleRig {
     const side = fx < 0 ? -1 : 1;
     const pivot = new THREE.Group();
     pivot.position.set(fx, 0.02, fz);
+
     const mesh = new THREE.Mesh(isFront ? a.turtleFlipperGeo : a.turtleBackFootGeo, a.turtleSkinMat);
-    mesh.scale.set(isFront ? 1.62 : 1.2, 0.24, isFront ? 0.68 : 0.74);
-    mesh.position.set(side * 0.19, 0, isFront ? 0.04 : -0.04);
+    mesh.scale.set(isFront ? 1.65 : 1.24, 0.26, isFront ? 0.7 : 0.76);
+    mesh.position.set(side * 0.2, 0, isFront ? 0.04 : -0.04);
     mesh.rotation.y = side * (isFront ? -0.32 : 0.45);
     pivot.add(mesh);
-    // 3 crisp ivory claws along each paddle tip
+
+    // Armored olive leading-edge wrist/elbow scales
+    for (let s = 0; s < 3; s++) {
+      const armor = new THREE.Mesh(a.turtleScuteBeadGeo, a.turtleRimMat);
+      armor.scale.set(0.62, 0.26, 0.48);
+      armor.position.set(side * (0.14 + s * 0.095), 0.048, (isFront ? 0.09 : -0.01) - s * 0.015);
+      pivot.add(armor);
+    }
+
+    // Webbed paddle fan membrane stretched across claw tips
+    const web = new THREE.Mesh(a.turtleWebGeo, a.turtleWebMat);
+    web.rotation.x = -Math.PI / 2;
+    web.rotation.z = side * (isFront ? -0.22 : 0.35);
+    web.scale.set(isFront ? 1.0 : 0.85, isFront ? 1.4 : 1.1, 1);
+    web.position.set(side * (isFront ? 0.42 : 0.29), -0.008, isFront ? 0.065 : -0.05);
+    pivot.add(web);
+
+    // 3 curved ivory claws along each paddle tip
     for (let c = -1; c <= 1; c++) {
       const claw = new THREE.Mesh(a.turtleClawGeo, a.clawMat);
-      claw.rotation.z = side * -Math.PI / 2;
+      claw.rotation.z = side * (-Math.PI / 2);
       claw.rotation.y = side * (isFront ? -0.22 : 0.35);
-      claw.position.set(side * (isFront ? 0.48 : 0.34), 0.0, (isFront ? 0.07 : -0.05) + c * 0.058);
+      claw.position.set(side * (isFront ? 0.5 : 0.35), 0.0, (isFront ? 0.07 : -0.05) + c * 0.06);
       pivot.add(claw);
     }
     group.add(pivot);
     flippers.push(pivot);
   }
 
-  const ripple = makeWildlifeRippleMesh(a, 1.4, 1.62);
+  const ripple = makeWildlifeRippleMesh(a, 1.45, 1.68);
   group.add(ripple);
   return { group, flippers, headPivot, ripple };
 }
@@ -13165,23 +13711,23 @@ export function createChaserDemonRig(): ChaserDemonRig {
   headGroup.add(throatGlow);
 
   // Real dynamic flickering fiery orange PointLight illuminating dragon jaws, water & charred bunny!
-  const fireLight = new THREE.PointLight(0xff7718, 0.0, 10.5, 1.65);
-  fireLight.position.set(0, -0.04, -1.35);
+  const fireLight = new THREE.PointLight(0xff6b12, 0.0, 15.5, 1.45);
+  fireLight.position.set(0, -0.02, -1.65);
   headGroup.add(fireLight);
 
   // Shimmering fiery molten-orange water reflection pool cast right onto the lake under the blast!
   const waterGlowMat = new THREE.MeshBasicMaterial({
     map: glowSpriteTex,
-    color: 0xff6210,
+    color: 0xff5a0c,
     transparent: true,
     opacity: 0.0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const fireWaterGlow = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 4.4), waterGlowMat);
+  const fireWaterGlow = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 5.6), waterGlowMat);
   fireWaterGlow.rotation.x = -Math.PI / 2;
-  fireWaterGlow.position.set(0, 0.08, -2.05);
+  fireWaterGlow.position.set(0, 0.08, -2.25);
   root.add(fireWaterGlow);
 
   // 6 delicate curling nostril smoke/ember wisps drifting right off the dragon's snout nostrils!
@@ -13216,20 +13762,20 @@ export function createChaserDemonRig(): ChaserDemonRig {
       vUv = uv;
       vec3 pos = position;
       float t = uv.y;
-      float waveA = sin(t * 10.5 - uTime * 24.0 + pos.x * 5.2) * 0.085;
-      float waveB = cos(t * 15.0 - uTime * 31.0 + pos.z * 6.4) * 0.070;
-      float ripple = (0.38 + t * 1.35) * uIntensity;
+      float waveA = sin(t * 10.2 - uTime * 21.0 + pos.x * 5.2) * 0.135;
+      float waveB = cos(t * 15.0 - uTime * 27.5 + pos.z * 6.0) * 0.105;
+      float ripple = (0.36 + t * 1.65) * uIntensity;
       if (uIsSheet > 0.5) {
         pos.y += (waveA + waveB) * ripple;
-        pos.x += sin(t * 7.5 - uTime * 19.0) * 0.065 * t * uIntensity;
+        pos.x += sin(t * 7.8 - uTime * 16.5) * 0.11 * t * uIntensity;
       } else {
         float radial = (waveA + waveB) * ripple;
         vec2 radDir = normalize(pos.xy + vec2(0.0001));
         pos.x += radDir.x * radial;
         pos.y += radDir.y * radial;
       }
-      // Authentic hot-gas thermal buoyancy: flames curl gently upward toward the tip!
-      pos.y += t * t * 0.28 * uIntensity;
+      // Natural thermal buoyancy: roaring jet blasts straight through hero then curls UP off the water!
+      pos.y += t * t * 0.42 * uIntensity;
       vLocalPos = pos;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
     }
@@ -13272,58 +13818,78 @@ export function createChaserDemonRig(): ChaserDemonRig {
     void main() {
       float dist = vUv.y; // 0 = dragon mouth, 1 = blast end
 
-      // Helical twisting vortex coordinates so dragon flames spiral & churn like real pressurized fire!
-      float ang = vUv.x * 6.2831853 + dist * 3.1 - uTime * 3.4;
+      // Tighter helical twisting vortex coordinates so dragon flames break into real licking ribbons!
+      float ang = vUv.x * 6.2831853 + dist * 4.4 - uTime * 3.0;
       vec2 baseUv = uIsSheet > 0.5
-        ? vec2((vUv.x - 0.5) * 4.4, dist * 5.1 - uTime * 8.6)
-        : vec2(sin(ang) * 1.68 + cos(ang) * 0.90, dist * 5.2 - uTime * 9.0);
+        ? vec2((vUv.x - 0.5) * 5.4, dist * 6.4 - uTime * 7.6)
+        : vec2(sin(ang) * 2.05 + cos(ang) * 1.12, dist * 6.6 - uTime * 8.0);
 
-      // 2-pass domain-warped FBM: produces authentic rolling vortex curls, razor-fine filaments & cool dark pockets!
+      // 2-pass domain-warped FBM: visceral rolling billows, torn flame wisps & dark smoky gaps
       vec2 q = vec2(
         fbm(baseUv),
-        fbm(baseUv + vec2(5.2, 1.3 - uTime * 1.9))
+        fbm(baseUv + vec2(5.2, 1.3 - uTime * 1.7))
       );
-      float warped = fbm(baseUv + 1.52 * q + vec2(0.0, -uTime * 3.2));
-      float micro = noise(baseUv * 5.2 + q * 2.4 + vec2(uTime * 1.4, -uTime * 10.5));
-      float turb = warped * 0.78 + micro * 0.22;
+      vec2 r = vec2(
+        fbm(baseUv + 1.45 * q + vec2(1.7, 9.2 - uTime * 2.1)),
+        fbm(baseUv + 1.35 * q + vec2(8.3, 2.8 - uTime * 2.4))
+      );
+      float warped = fbm(baseUv + 1.62 * r + vec2(0.0, -uTime * 3.0));
+      float micro = noise(baseUv * 6.2 + r * 2.5 + vec2(uTime * 1.2, -uTime * 9.0));
+      float turb = warped * 0.72 + micro * 0.28;
 
-      // Cross-width ragged flame erosion (creates separated licking tongues!)
+      // Aggressive ragged edge erosion on BOTH sheets & outer shell so zero straight geometric cone edge shows!
       float sideMask = 1.0;
       if (uIsSheet > 0.5) {
         float xDist = abs(vUv.x - 0.5) * 2.0;
-        sideMask = smoothstep(1.02, 0.08 + dist * 0.24, xDist + (0.56 - turb) * 0.74);
+        sideMask = smoothstep(0.92, 0.04 + dist * 0.24, xDist + (0.62 - turb) * 0.92);
+      } else if (uIsCore < 0.5) {
+        // Break up cylinder silhouette organically with rotating FBM turbulence
+        sideMask = smoothstep(0.18, 0.62, warped + (1.0 - dist) * 0.22);
       }
 
       // Soft mouth entry + deeply serrated wispy dissolving flame tail
       float startMask = smoothstep(0.0, 0.06, dist);
-      float endMask = smoothstep(1.0, 0.20, dist + (0.54 - turb) * 0.92);
+      float endMask = smoothstep(0.96, 0.14, dist + (0.62 - turb) * 1.05);
 
-      // Supersonic traveling shock-diamond pressure pulses ripping down the jet!
-      float shock = 0.5 + 0.5 * sin(dist * 22.0 - uTime * 34.0 + warped * 4.2);
-      float shockPulse = smoothstep(0.35, 0.98, shock) * (1.0 - dist * 0.68);
+      // Traveling pressure pulses ripping smoothly down the slow-mo jet
+      float shock = 0.5 + 0.5 * sin(dist * 22.0 - uTime * 24.0 + warped * 4.8);
+      float shockPulse = smoothstep(0.36, 0.98, shock) * (1.0 - dist * 0.65);
 
-      // High-contrast lacy breakup so fiery bright filaments & dark smoky gaps pop cleanly against daylight sky
-      float density = sideMask * startMask * endMask * smoothstep(0.22, 0.66, turb + (1.0 - dist) * 0.46 + shockPulse * 0.14);
-      float filament = smoothstep(0.50, 0.86, micro) * (1.0 - dist * 0.60);
+      // High-contrast lacy flame breakup so individual tongues & dark smoky gaps pop naturally in bright daylight!
+      float lowCut = uIsCore > 0.5 ? 0.28 : 0.34;
+      float density = sideMask * startMask * endMask * smoothstep(lowCut, 0.72, turb + (1.0 - dist) * 0.38 + shockPulse * 0.14);
+      float filament = smoothstep(0.52, 0.88, micro) * (1.0 - dist * 0.58);
       float heat = clamp(
-        (1.0 - dist * 0.80) * (0.42 + turb * 1.06 + filament * 0.38 + shockPulse * 0.24) * (uIsCore > 0.5 ? 1.52 : 1.06),
+        (1.0 - dist * 0.82) * (0.34 + turb * 1.08 + filament * 0.44 + shockPulse * 0.26) * (uIsCore > 0.5 ? 1.48 : 0.98),
         0.0,
         1.0
       );
 
-      // Cinema blackbody color ramp: charred soot -> deep crimson -> fiery orange -> blazing gold -> blinding white-hot!
-      vec3 cSmoke = vec3(0.04, 0.03, 0.03);
-      vec3 cCrimson = vec3(0.84, 0.05, 0.01);
-      vec3 cOrange = vec3(1.00, 0.34, 0.02);
-      vec3 cGold = vec3(1.00, 0.78, 0.14);
-      vec3 cWhite = vec3(1.00, 0.99, 0.90);
+      // Realistic blackbody ramp: dark soot -> blood ember -> deep crimson -> fiery orange -> golden amber -> bright throat white
+      vec3 cSmoke = vec3(0.04, 0.025, 0.022);
+      vec3 cEmber = vec3(0.52, 0.04, 0.01);
+      vec3 cCrimson = vec3(0.88, 0.11, 0.01);
+      vec3 cOrange = vec3(1.00, 0.36, 0.02);
+      vec3 cGold = vec3(1.00, 0.76, 0.14);
+      vec3 cWhite = vec3(1.00, 0.98, 0.86);
 
-      vec3 col = mix(cSmoke, cCrimson, smoothstep(0.05, 0.25, heat));
-      col = mix(col, cOrange, smoothstep(0.21, 0.48, heat));
-      col = mix(col, cGold, smoothstep(0.44, 0.72, heat));
-      col = mix(col, cWhite, smoothstep(0.70, 0.92, heat));
+      vec3 col = mix(cSmoke, cEmber, smoothstep(0.05, 0.22, heat));
+      col = mix(col, cCrimson, smoothstep(0.19, 0.40, heat));
+      col = mix(col, cOrange, smoothstep(0.36, 0.60, heat));
+      col = mix(col, cGold, smoothstep(0.56, 0.82, heat));
+      col = mix(col, cWhite, smoothstep(0.80, 0.96, heat));
 
-      float alpha = clamp(density * uIntensity * (uIsCore > 0.5 ? 0.98 : 0.99), 0.0, 1.0);
+      // Intense white-blue pressurized core flash strictly at the dragon's open fangs
+      if (uIsCore > 0.5) {
+        float throatFlash = smoothstep(0.18, 0.0, dist);
+        col = mix(col, vec3(0.96, 0.98, 1.00), throatFlash * 0.34);
+      }
+
+      // Smoky darkened wisps along outer cooling edges for volumetric real-fire contrast
+      float smokeRim = smoothstep(0.60, 0.10, density) * smoothstep(0.14, 0.72, dist) * (1.0 - uIsCore);
+      col = mix(col, vec3(0.055, 0.032, 0.028), smokeRim * 0.68);
+
+      float alpha = clamp(density * uIntensity * (uIsCore > 0.5 ? 0.92 : 0.96), 0.0, 1.0);
       if (alpha < 0.02) discard;
       gl_FragColor = vec4(col, alpha);
     }
@@ -13338,11 +13904,11 @@ export function createChaserDemonRig(): ChaserDemonRig {
     uIntensity: { value: 0.0 },
   };
 
-  // A. Tapered open turbulent outer flame shell (vertex-rippled cylinder pointing along -Z!)
-  const outerGeo = new THREE.CylinderGeometry(0.84, 0.11, 2.55, 24, 16, true);
+  // A. Tapered open turbulent outer flame shell (sleeker flare so fire rolls cleanly past hero above water!)
+  const outerGeo = new THREE.CylinderGeometry(0.76, 0.11, 2.95, 24, 20, true);
   // Orient cylinder so narrow uv.y=0 end (-Y -> +Z=0) starts at mouth and wide uv.y=1 end (+Y -> -Z) flares outward!
   outerGeo.rotateX(-Math.PI / 2);
-  outerGeo.translate(0, 0, -1.275);
+  outerGeo.translate(0, 0, -1.475);
   const outerShaderMat = new THREE.ShaderMaterial({
     vertexShader: fireVertexShader,
     fragmentShader: fireFragmentShader,
@@ -13359,7 +13925,7 @@ export function createChaserDemonRig(): ChaserDemonRig {
   const outerShell = new THREE.Mesh(outerGeo, outerShaderMat);
   fireGroup.add(outerShell);
 
-  // B. 3 crossed tapered longitudinal turbulent flame-tongue sheets for 360° volumetric richness!
+  // B. 5 crossed tapered longitudinal turbulent flame-tongue sheets for 360° volumetric richness!
   const sheetShaderMat = new THREE.ShaderMaterial({
     vertexShader: fireVertexShader,
     fragmentShader: fireFragmentShader,
@@ -13375,15 +13941,15 @@ export function createChaserDemonRig(): ChaserDemonRig {
   });
   // 5 crossed radial flame-tongue sheets + 2 outer angled upward-licking flare sheets!
   for (let s = 0; s < 5; s++) {
-    const sGeo = new THREE.PlaneGeometry(1.52, 2.70, 8, 18);
+    const sGeo = new THREE.PlaneGeometry(1.42, 3.15, 8, 22);
     const sp = sGeo.attributes.position;
     for (let i = 0; i < sp.count; i++) {
       const yVal = sp.getY(i);
-      const t = THREE.MathUtils.clamp((yVal + 1.35) / 2.70, 0, 1);
-      const flare = THREE.MathUtils.lerp(0.14, 1.28, Math.pow(t, 0.68));
+      const t = THREE.MathUtils.clamp((yVal + 1.575) / 3.15, 0, 1);
+      const flare = THREE.MathUtils.lerp(0.14, 1.24, Math.pow(t, 0.72));
       sp.setX(i, sp.getX(i) * flare);
       sp.setY(i, 0);
-      sp.setZ(i, -t * 2.68);
+      sp.setZ(i, -t * 3.12);
     }
     sGeo.computeVertexNormals();
     const sheetMesh = new THREE.Mesh(sGeo, sheetShaderMat);
@@ -13391,26 +13957,26 @@ export function createChaserDemonRig(): ChaserDemonRig {
     fireGroup.add(sheetMesh);
   }
   for (let f = 0; f < 2; f++) {
-    const fGeo = new THREE.PlaneGeometry(1.36, 2.45, 6, 14);
+    const fGeo = new THREE.PlaneGeometry(1.28, 2.75, 6, 16);
     const fp = fGeo.attributes.position;
     for (let i = 0; i < fp.count; i++) {
       const yVal = fp.getY(i);
-      const t = THREE.MathUtils.clamp((yVal + 1.225) / 2.45, 0, 1);
-      const flare = THREE.MathUtils.lerp(0.20, 1.48, Math.pow(t, 0.72));
+      const t = THREE.MathUtils.clamp((yVal + 1.375) / 2.75, 0, 1);
+      const flare = THREE.MathUtils.lerp(0.20, 1.36, Math.pow(t, 0.74));
       fp.setX(i, fp.getX(i) * flare);
-      fp.setY(i, (f === 0 ? 1 : -1) * t * t * 0.42);
-      fp.setZ(i, -0.35 - t * 2.38);
+      fp.setY(i, f === 0 ? t * t * 0.52 : t * t * 0.14);
+      fp.setZ(i, -0.32 - t * 2.68);
     }
     fGeo.computeVertexNormals();
     const flareMesh = new THREE.Mesh(fGeo, sheetShaderMat);
-    flareMesh.rotation.y = (f === 0 ? 1 : -1) * 0.12;
+    flareMesh.rotation.y = (f === 0 ? 1 : -1) * 0.10;
     fireGroup.add(flareMesh);
   }
 
   // C. Blinding additive white-gold inner core jet bursting out of the open fangs
-  const coreGeo = new THREE.CylinderGeometry(0.34, 0.06, 1.72, 18, 12, true);
+  const coreGeo = new THREE.CylinderGeometry(0.32, 0.06, 1.85, 18, 14, true);
   coreGeo.rotateX(-Math.PI / 2);
-  coreGeo.translate(0, 0, -0.86);
+  coreGeo.translate(0, 0, -0.925);
   const coreShaderMat = new THREE.ShaderMaterial({
     vertexShader: fireVertexShader,
     fragmentShader: fireFragmentShader,
